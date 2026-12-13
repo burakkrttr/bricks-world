@@ -1679,10 +1679,11 @@ window.BF = window.BF || {};
       });
       row.appendChild(box);
       var pic = mk('button', 'mpic' + (pics[n] && pics[n].url !== 'none' ? '' : ' loading')); pic.type = 'button';
-      pic.title = 'See it large';
+      pic.title = 'See it large and zoom in';
       var img = mk('img'); img.dataset.s = n; img.alt = 'The castle after step ' + (n + 1);
       if (pics[n] && pics[n].url !== 'none') img.src = pics[n].url;
       pic.appendChild(img);
+      var mg = mk('span', 'magsym'); mg.innerHTML = MAG_SVG; mg.setAttribute('aria-hidden', 'true'); pic.appendChild(mg);
       if (viewOf(n).turned) { var t = mk('span', 'turnsym'); t.innerHTML = TURN_SVG; t.title = 'The castle is turned'; pic.appendChild(t); }
       pic.addEventListener('click', function (ev) { ev.stopPropagation(); if (n !== sub.step) goStep(n); openLightbox(n); });
       row.appendChild(pic);
@@ -1983,45 +1984,87 @@ window.BF = window.BF || {};
 
   // ---- the large model picture: over the build view, drag to turn, click or Esc to close
   var lb = null;
+  var MAG_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21M10.5 7.8v5.4M7.8 10.5h5.4"/></svg>';
   function openLightbox(n) {
     if (!has(R, 'modelPicture') || !steps[n]) return;
     closeLightbox();
     var v = viewOf(n), m = stepModel(n), h = null;
     try { h = R.modelPicture(m.pieces, m.isNew); } catch (e) { h = null; }
     if (!h) return;
-    lb = { n: n, h: h, yaw: v.yaw, pitch: v.pitch, drag: null, raf: 0, plate: onPlate(m) ? plateNow() : null };
+    lb = { n: n, h: h, yaw: v.yaw, pitch: v.pitch, drag: null, raf: 0, plate: onPlate(m) ? plateNow() : null, zoom: 1, px: 0, py: 0, busy: false };
+    lbPts = {}; if (el.lbZoom) el.lbZoom.textContent = '100%';
     el.lightbox.hidden = false; el.lbNo.textContent = String(n + 1);
     drawLightbox();
     snd('click');
   }
   function drawLightbox() {
     if (!lb) return;
-    var r = el.lightbox.getBoundingClientRect(), k = Math.min(1.5, window.devicePixelRatio || 1) * (lb.drag && lb.drag.moved ? 1 : 1.5);
+    var r = el.lightbox.getBoundingClientRect(), k = Math.min(1.5, window.devicePixelRatio || 1) * (lb.busy ? 1 : 1.5);
     var W = Math.max(100, Math.round((r.width - 40) * k)), H = Math.max(80, Math.round((r.height - 60) * k));
     var cv = el.lbCanvas; cv.width = W; cv.height = H; cv.style.width = (W / k) + 'px'; cv.style.height = (H / k) + 'px';
-    try { lb.h.draw(cv, lb.yaw, lb.pitch, lb.plate ? { plate: lb.plate } : null); } catch (e) { dbg.errors.push('lb ' + (e && e.message)); }
+    var o = { zoom: lb.zoom, panX: lb.px, panY: lb.py }; if (lb.plate) o.plate = lb.plate;
+    try { lb.h.draw(cv, lb.yaw, lb.pitch, o); } catch (e) { dbg.errors.push('lb ' + (e && e.message)); }
     dbg.lbDraws = (dbg.lbDraws || 0) + 1;
   }
   function closeLightbox() {
     if (!lb) return;
     try { lb.h.dispose(); } catch (e) {}
-    cancelAnimationFrame(lb.raf); lb = null; el.lightbox.hidden = true;
+    cancelAnimationFrame(lb.raf); clearTimeout(lbSharp); lb = null; lbPts = {}; el.lightbox.hidden = true;
   }
-  function lbDown(e) { if (!lb) return; e.preventDefault(); lb.drag = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, moved: false, id: e.pointerId }; try { el.lightbox.setPointerCapture(e.pointerId); } catch (er) {} }
-  function lbMove(e) {
-    if (!lb || !lb.drag) return;
-    var d = lb.drag;
-    if (!d.moved && Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 5) d.moved = true;
-    if (!d.moved) return;
-    lb.yaw += (e.clientX - d.x) * 0.012; lb.pitch = clamp(lb.pitch + (e.clientY - d.y) * 0.008, 0.08, 1.35);
-    d.x = e.clientX; d.y = e.clientY;
+  /* the large picture: left drag turns, wheel / pinch / + - zoom, right drag or two fingers move; the X button or Esc closes */
+  var lbPts = {}, lbSharp = 0;
+  function lbRedraw() {
+    if (!lb) return;
+    lb.busy = true; clearTimeout(lbSharp);
     if (!lb.raf) lb.raf = requestAnimationFrame(function () { if (lb) { lb.raf = 0; drawLightbox(); } });
+    lbSharp = setTimeout(function () { if (lb) { lb.busy = false; drawLightbox(); } }, 220);
+    if (el.lbZoom) el.lbZoom.textContent = Math.round(lb.zoom * 100) + '%';
   }
-  function lbUp() {
-    if (!lb || !lb.drag) return;
-    var moved = lb.drag.moved; lb.drag = null;
-    if (!moved) closeLightbox(); else drawLightbox();
+  function lbClampPan() { var m = 1 - 1 / lb.zoom; lb.px = clamp(lb.px, -m, m); lb.py = clamp(lb.py, -m, m); }
+  /* zoom by a factor, keeping the point under (clientX, clientY) in place */
+  function lbZoomAt(f, cx, cy) {
+    if (!lb) return;
+    var r = el.lbCanvas.getBoundingClientRect(), u = 0, v = 0;
+    if (cx != null && r.width > 0) { u = clamp((cx - r.left) / r.width * 2 - 1, -1, 1); v = clamp(-((cy - r.top) / r.height * 2 - 1), -1, 1); }
+    var z0 = lb.zoom, z1 = clamp(z0 * f, 1, 8);
+    lb.px += u * (1 / z0 - 1 / z1); lb.py += v * (1 / z0 - 1 / z1); lb.zoom = z1;
+    lbClampPan(); lbRedraw();
   }
+  function lbPanBy(dx, dy) {
+    var r = el.lbCanvas.getBoundingClientRect(); if (!r.width) return;
+    lb.px -= dx / r.width * 2 / lb.zoom; lb.py += dy / r.height * 2 / lb.zoom; lbClampPan(); lbRedraw();
+  }
+  function lbDown(e) {
+    if (!lb) return;
+    if (e.target && e.target.closest && e.target.closest('.lbbar')) return;
+    e.preventDefault();
+    lbPts[e.pointerId] = { x: e.clientX, y: e.clientY };
+    lb.drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.button === 1 || e.shiftKey, id: e.pointerId };
+    try { el.lightbox.setPointerCapture(e.pointerId); } catch (er) {}
+  }
+  function lbMove(e) {
+    if (!lb || !lbPts[e.pointerId]) return;
+    var ids = Object.keys(lbPts), p = lbPts[e.pointerId], dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (ids.length >= 2) {   // two fingers: pinch zooms, moving together moves the picture
+      var o = lbPts[ids[0] == e.pointerId ? ids[1] : ids[0]];
+      var d0 = Math.hypot(p.x - o.x, p.y - o.y), d1 = Math.hypot(e.clientX - o.x, e.clientY - o.y);
+      p.x = e.clientX; p.y = e.clientY;
+      if (d0 > 8 && d1 > 8) lbZoomAt(d1 / d0, (p.x + o.x) / 2, (p.y + o.y) / 2);
+      lbPanBy(dx / 2, dy / 2);
+      return;
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    if (!lb.drag) return;
+    if (lb.drag.pan) { lbPanBy(dx, dy); return; }
+    lb.yaw += dx * 0.012; lb.pitch = clamp(lb.pitch + dy * 0.008, 0.08, 1.35);
+    lbRedraw();
+  }
+  function lbUp(e) {
+    if (e && e.pointerId != null) delete lbPts[e.pointerId]; else lbPts = {};
+    if (!lb) return;
+    if (!Object.keys(lbPts).length) lb.drag = null;
+  }
+  function lbWheel(e) { if (!lb) return; e.preventDefault(); lbZoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); }
 
   // ---- keyboard
   function onKey(e) {
@@ -2400,7 +2443,7 @@ window.BF = window.BF || {};
       'guide', 'page', 'chStrip', 'rows', 'pagePrev', 'pageNext', 'pageNo', 'chBtn', 'chPop', 'chList',
       'finish', 'finTitle', 'finPic', 'finPct', 'finBar', 'finList', 'finWalk', 'helpFind',
       'view', 'gl', 'labels', 'undoBtn', 'redoBtn', 'eraseBtn', 'compareBtn', 'v3d', 'vTop', 'vFront', 'vSide', 'showStepBtn', 'vhelp', 'vnote', 'nogl', 'slidePad',
-      'lightbox', 'lbCanvas', 'lbNo',
+      'lightbox', 'lbCanvas', 'lbNo', 'lbClose', 'lbIn', 'lbOut', 'lbZoom',
       'tray', 'hand', 'handIcon', 'handCount', 'handName', 'turnBtn', 'flipBtn', 'box', 'boxNav',
       'start', 'howKeys', 'startBtn', 'lookBtn', 'pic1', 'pic2', 'pic3'].forEach(function (id) { el[id] = $(id); });
     el.vlabel = mk('div', 'vlabel'); el.vlabel.hidden = true; el.labels.appendChild(el.vlabel);
@@ -2428,7 +2471,12 @@ window.BF = window.BF || {};
     el.lightbox.addEventListener('pointerdown', lbDown);
     el.lightbox.addEventListener('pointermove', lbMove);
     el.lightbox.addEventListener('pointerup', lbUp);
-    el.lightbox.addEventListener('pointercancel', function () { if (lb) lb.drag = null; });
+    el.lightbox.addEventListener('pointercancel', lbUp);
+    el.lightbox.addEventListener('wheel', lbWheel, { passive: false });
+    el.lightbox.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    if (el.lbClose) el.lbClose.addEventListener('click', function (e) { e.stopPropagation(); closeLightbox(); });
+    if (el.lbIn) el.lbIn.addEventListener('click', function (e) { e.stopPropagation(); lbZoomAt(1.5); });
+    if (el.lbOut) el.lbOut.addEventListener('click', function (e) { e.stopPropagation(); lbZoomAt(1 / 1.5); });
     el.showStepBtn.addEventListener('click', function () { frameStep(false); snd('click'); });
     el.helpFind.addEventListener('change', function () { ui.help = el.helpFind.checked; renderGuide(); saveSoon(); snd('click'); });
     el.undoBtn.addEventListener('click', undo);
@@ -2546,7 +2594,7 @@ window.BF = window.BF || {};
       page: function () { return { page: curPage(), of: pageCount(), steps: pages[curPage()] ? pages[curPage()].steps.slice() : [], finish: !!ui.finish }; },
       views: function () { return clone(computeViews()); },
       pics: function () { return Object.keys(pics).length; },
-      lightbox: function () { return lb ? { n: lb.n, yaw: lb.yaw, pitch: lb.pitch } : null; },
+      lightbox: function () { return lb ? { n: lb.n, yaw: lb.yaw, pitch: lb.pitch, zoom: lb.zoom, px: lb.px, py: lb.py } : null; },
       note: function () { return el.vnote.hidden ? '' : el.vnote.textContent; },
       kindsInfo: function () { return kindIds().map(function (k) { var K = kind(k); return { k: k, sizes: sizesOf(K), name: K.name }; }); },
       pieceName: function (p) { return pieceName(p.k, baseOf(p)); }

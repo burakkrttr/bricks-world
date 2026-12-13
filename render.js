@@ -1818,7 +1818,7 @@ window.BF = window.BF || {};
       if (plate) whole = true;
       var ck = mkey + '|' + W + 'x' + H + '|' + (+yaw).toFixed(3) + ',' + (+pitch).toFixed(3) + (whole ? 'w' : '') + (plate ? 'p' + plate.w + 'x' + plate.d + (plate.b && plate.b.id ? plate.b.id : '') : '');
       var ctx = canvas.getContext('2d');
-      for (var ci = 0; ci < picLRU.length; ci++) if (picLRU[ci].key === ck) {
+      for (var ci = 0; ci < picLRU.length && !(dopts && dopts.zoom > 1.001); ci++) if (picLRU[ci].key === ck) {
         var hit = picLRU.splice(ci, 1)[0]; picLRU.push(hit);
         ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.drawImage(hit.cv, 0, 0);
         stats.px = hit.px; stats.cached = true; stats.frame = hit.frame; return stats;
@@ -1849,6 +1849,9 @@ window.BF = window.BF || {};
           my = (ra[3] - ra[2]) > 2 * hh0 ? clampN(ny, ra[2] + hh0, ra[3] - hh0) : (ra[2] + ra[3]) / 2;
         }
       }
+      // the large picture can zoom in and move: zoom >= 1, panX/panY in half-frames (-1..1), y up
+      var zoomed = dopts && dopts.zoom > 1.001;
+      if (zoomed) { var hw0 = hw, hh0 = hw / asp; hw = hw0 / dopts.zoom; mx += (dopts.panX || 0) * hw0; my += (dopts.panY || 0) * hh0; }
       var hh = hw / asp;
       cam.left = mx - hw; cam.right = mx + hw; cam.top = my + hh; cam.bottom = my - hh; cam.near = 1; cam.far = 700; cam.updateProjectionMatrix();
       // lights follow the camera, so every picture is lit the same way (light from the upper left)
@@ -1910,6 +1913,7 @@ window.BF = window.BF || {};
       ctx.drawImage(rig.cv, 0, 0, W, H); ctx.restore();
       ctx.drawImage(lineCv, 0, 0);
       // keep a copy for the next request of the same picture
+      if (zoomed) { stats.frame = frame; return stats; }   // zoomed views are not kept
       var keepCv = document.createElement('canvas'); keepCv.width = W; keepCv.height = H; keepCv.getContext('2d').drawImage(canvas, 0, 0);
       picLRU.push({ key: ck, cv: keepCv, px: px, frame: frame });
       while (picLRU.length > PIC_MAX) picLRU.shift();

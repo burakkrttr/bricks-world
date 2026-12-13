@@ -1,0 +1,652 @@
+/* Brick Castle - walk.js (Agent B)
+   BF.walk.start({ container, state, save, onExit, at }) / BF.walk.stop()
+   Version 3: walks the CITY when BF.core.CITY, BF.core.cityOccupancy and BF.render.makeCity exist: every plot's bricks at its offset, collision
+   through cityOccupancy (plus the raised ground and the sea as drawn by render), starting at plot `at`'s gate, else at state.city, else CITY.spawn;
+   a label names the plot underfoot; the position is kept in state.city. Without the city API it walks one building as before
+   (BF.walk.start({ container, pieces, building, state, save, onExit })).
+   Walk around the built castle as a small toy figure. Own DOM, renderer and loop inside the container (<section id="walkView">).
+   Collision uses BF.core.occupancy + BF.core.solid only. Units: x, z in cells (studs); the figure's height y is kept in LAYERS.
+   Body: 1.6 cells wide (a square 1.6 x 1.6), 13.5 layers tall, eye 12 layers. Climbs steps up to 3 layers (one brick) by itself.
+   Yaw: three.js convention (0 looks toward -Z; forward = (-sin yaw, 0, -cos yaw)), the same as BF.core.spawn. */
+window.BF = window.BF || {};
+(function () {
+  'use strict';
+  var BF = window.BF;
+  var R = 0.8, HL = 13.5, EYE_L = 12, STEP_L = 3, PAD = 5, CITY_PAD = 14;
+  var WALK = 5.2, RUN = 8.6, ACC_G = 38, ACC_A = 10, GRAV_L = 96, JUMP_V = Math.sqrt(2 * GRAV_L * 4.6), MAXFALL = 110;
+  var S = null;   // the running session
+
+  function C() { return BF.core || null; }
+  function LY() { var c = C(), l = c && c.LY; return (typeof l === 'number' && l > 0 && l <= 1) ? l : 1 / 3; }
+  function dims() { var c = C() || {}; return { GX: c.GX || 48, GY: c.GY || 96, GZ: c.GZ || 48 }; }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function snd(name, o) { try { if (BF.sound && BF.sound.play) BF.sound.play(name, o); } catch (e) {} }
+  function now() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function el(tag, cls, parent, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; }
+  function isTouch() { try { return window.matchMedia('(hover:none),(pointer:coarse)').matches; } catch (e) { return false; } }
+  function hasWebGL() {
+    try { var c = document.createElement('canvas'), g = c.getContext('webgl') || c.getContext('experimental-webgl'); if (!g) return false; var x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return true; } catch (e) { return false; }
+  }
+
+  /* ---------- collision (cells of the occupancy grid; y in layers) ---------- */
+  function makeSolid(occ) {
+    var c = C(), d = dims();
+    var fn = c && typeof c.solid === 'function' ? c.solid : null;
+    var pa = c && typeof c.pieceAt === 'function' ? c.pieceAt : null;
+    return function (x, y, z) {
+      if (y < 0) return true;                                        // the ground, everywhere the figure may go
+      if (x < 0 || z < 0 || x >= d.GX || z >= d.GZ || y >= d.GY) return false;
+      if (!occ) return false;
+      try { return fn ? !!fn(occ, x, y, z) : pa ? pa(occ, x, y, z) >= 0 : occ[x + d.GX * (y + d.GY * z)] >= 0; } catch (e) { return false; }
+    };
+  }
+  // does the body with feet at (x, yl, z) overlap anything solid?
+  function hits(s, x, yl, z) {
+    var x0 = Math.floor(x - R + 1e-4), x1 = Math.floor(x + R - 1e-4), z0 = Math.floor(z - R + 1e-4), z1 = Math.floor(z + R - 1e-4);
+    var y0 = Math.floor(yl + 1e-4), y1 = Math.floor(yl + HL - 1e-4);
+    for (var y = y0; y <= y1; y++) for (var zz = z0; zz <= z1; zz++) for (var xx = x0; xx <= x1; xx++) if (s.solid(xx, y, zz)) return true;
+    return false;
+  }
+  // the highest support top (in layers) under the footprint within `depth` layers below yl, or null
+  function supportBelow(s, x, yl, z, depth) {
+    var x0 = Math.floor(x - R + 1e-4), x1 = Math.floor(x + R - 1e-4), z0 = Math.floor(z - R + 1e-4), z1 = Math.floor(z + R - 1e-4);
+    var yTop = Math.floor(yl + 1e-4) - 1;
+    for (var y = yTop; y >= yTop - depth + 1; y--) {
+      for (var zz = z0; zz <= z1; zz++) for (var xx = x0; xx <= x1; xx++) if (s.solid(xx, y, zz)) return y + 1;
+    }
+    return null;
+  }
+
+  /* ---------- the figure (a generic toy person) ---------- */
+  function makeFigure() {
+    var g = new THREE.Group(), ly = LY(), H = HL * ly;   // 4.5 cells tall
+    function mat(hex, sh) { return new THREE.MeshPhongMaterial({ color: hex, shininess: sh === undefined ? 50 : sh, specular: 0x2a2a2a }); }
+    var tunic = mat('#2a66b8'), trim = mat('#f2c230'), pants = mat('#5a4632'), boots = mat('#3a2a20'), skin = mat('#f0c48e'), hair = mat('#6b3e1f'), dark = mat('#1d2430', 10), belt = mat('#4a2f1c');
+    function mesh(geo, m, x, y, z, parent) { var o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.castShadow = true; (parent || g).add(o); return o; }
+    var rb = function (w, h, d, b) { var c = BF.render && BF.render._chamferBox; if (c) { var geo = c(w, h, d, b).clone(); geo.translate(-w / 2, -h / 2, -d / 2); return geo; } return new THREE.BoxGeometry(w, h, d); };
+    // legs hang from hip pivots
+    var hipY = H * 0.36, legs = [];
+    [-1, 1].forEach(function (sd) {
+      var piv = new THREE.Group(); piv.position.set(sd * 0.32, hipY, 0); g.add(piv);
+      mesh(rb(0.56, hipY - 0.32, 0.62, 0.08), pants, 0, -(hipY - 0.32) / 2, 0, piv);
+      mesh(rb(0.6, 0.34, 0.76, 0.08), boots, 0, -hipY + 0.17, -0.06, piv);
+      legs.push(piv);
+    });
+    mesh(rb(1.3, 0.36, 0.68, 0.08), pants, 0, hipY + 0.1, 0);
+    var torsoH = H * 0.33, ty = hipY + 0.28 + torsoH / 2;
+    var tg = new THREE.CylinderGeometry(0.55, 0.7, torsoH, 4, 1); tg.rotateY(Math.PI / 4);
+    var torso = mesh(tg, tunic, 0, ty, 0); torso.scale.set(1.08, 1, 0.62);
+    mesh(rb(1.42, 0.16, 0.74, 0.05), belt, 0, hipY + 0.34, 0);
+    mesh(rb(0.22, 0.2, 0.06, 0.03), trim, 0, hipY + 0.34, -0.38);
+    // a little emblem on the chest (front = -z)
+    mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.05, 12), trim, 0, ty + 0.12, -0.33).rotation.x = Math.PI / 2;
+    var shY = ty + torsoH / 2 - 0.12, arms = [];
+    [-1, 1].forEach(function (sd) {
+      var piv = new THREE.Group(); piv.position.set(sd * 0.72, shY, 0); g.add(piv);
+      mesh(new THREE.SphereGeometry(0.24, 12, 8), tunic, 0, 0, 0, piv);
+      var arm = mesh(new THREE.CylinderGeometry(0.19, 0.17, 1.05, 10), tunic, sd * 0.06, -0.55, 0, piv); arm.rotation.z = sd * 0.08;
+      mesh(new THREE.SphereGeometry(0.17, 10, 8), skin, sd * 0.1, -1.12, 0, piv);
+      arms.push(piv);
+    });
+    mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.18, 10), skin, 0, ty + torsoH / 2 + 0.06, 0);
+    var headY = H - 0.55, head = new THREE.Group(); head.position.set(0, headY, 0); g.add(head);
+    mesh(new THREE.SphereGeometry(0.5, 20, 14), skin, 0, 0, 0, head).scale.set(1, 1.05, 0.98);
+    var cap = mesh(new THREE.SphereGeometry(0.53, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), hair, 0, 0.04, 0.04, head); cap.rotation.x = -0.25;
+    mesh(new THREE.SphereGeometry(0.06, 8, 6), dark, -0.17, 0.05, -0.46, head); mesh(new THREE.SphereGeometry(0.06, 8, 6), dark, 0.17, 0.05, -0.46, head);
+    var smile = mesh(new THREE.TorusGeometry(0.13, 0.025, 6, 12, Math.PI), dark, 0, -0.14, -0.45, head); smile.rotation.z = Math.PI;
+    // a soft round shadow blob under the feet (helps reading the height while jumping)
+    var cv = document.createElement('canvas'); cv.width = cv.height = 64;
+    var cx = cv.getContext('2d'), rg = cx.createRadialGradient(32, 32, 2, 32, 32, 30); rg.addColorStop(0, 'rgba(0,0,0,.4)'); rg.addColorStop(1, 'rgba(0,0,0,0)'); cx.fillStyle = rg; cx.fillRect(0, 0, 64, 64);
+    var blob = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 2.2), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+    blob.rotation.x = -Math.PI / 2; blob.renderOrder = 1;
+    g.traverse(function (o) { if (o.isMesh) o.userData.fig = true; });
+    return { group: g, legs: legs, arms: arms, head: head, blob: blob, mats: [tunic, trim, pants, boots, skin, hair, dark, belt] };
+  }
+
+  /* ---------- DOM ---------- */
+  function buildDom(container) {
+    container.innerHTML = '';
+    var root = el('div', 'bw-root', container);
+    var stage = el('div', 'bw-stage', root);
+    stage.setAttribute('tabindex', '-1');
+    var top = el('div', 'bw-top', root);
+    var back = el('button', 'bw-btn bw-back', top, 'Back to building'); back.type = 'button';
+    back.insertBefore(el('span', 'bw-arrow', null, '←'), back.firstChild);
+    var right = el('div', 'bw-right', top);
+    var dayBtn = el('button', 'bw-btn bw-day', right, 'Night'); dayBtn.type = 'button';
+    var viewBtn = el('button', 'bw-btn bw-viewbtn', right, 'First person'); viewBtn.type = 'button';
+    var capBtn = el('button', 'bw-btn bw-capture', right, 'Capture mouse'); capBtn.type = 'button';
+    capBtn.title = 'Turn by moving the mouse without holding a button. Esc gives the mouse back.';
+    var hint = el('div', 'bw-hint', root);
+    var lockNote = el('div', 'bw-locknote', root, 'Mouse captured: move it to look around. Click or press Esc to get it back.'); lockNote.hidden = true;
+    var place = el('div', 'bw-place', root); place.hidden = true;
+    var touch = el('div', 'bw-touch', root);
+    var stick = el('div', 'bw-stick', touch); stick.setAttribute('aria-label', 'Move');
+    var knob = el('div', 'bw-knob', stick);
+    var tbtns = el('div', 'bw-tbtns', touch);
+    var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, 'Jump'); jumpBtn.type = 'button';
+    var tview = el('button', 'bw-btn bw-tview', tbtns, 'View'); tview.type = 'button';
+    return { root: root, stage: stage, back: back, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+  }
+  function setHint(s) {
+    var t = s.touchMode;
+    s.dom.hint.innerHTML = '';
+    var items = t ? [['Left stick', 'walk'], ['Drag', 'look'], ['Jump', 'jump'], ['View', 'first / third person']]
+      : [['W A S D', 'walk'], ['Drag', 'look'], ['Space', 'jump'], ['Shift', 'run'], ['V', 'view'], ['N', 'night'], ['Esc', 'back']];
+    items.forEach(function (it) { var sp = el('span', 'bw-hk', s.dom.hint); el('b', null, sp, it[0]); sp.appendChild(document.createTextNode(' ' + it[1])); });
+    s.dom.hint.classList.remove('bw-fade');
+    s.hintAt = now();
+  }
+
+  /* ---------- start / stop ---------- */
+  function start(o) {
+    o = o || {};
+    if (S) stop();
+    var container = o.container || document.getElementById('walkView');
+    if (!container) return false;
+    var s = S = { o: o, container: container, keys: {}, touch: { x: 0, y: 0 }, listeners: [], raf: 0, alive: true };
+    s.dom = buildDom(container);
+    s.touchMode = isTouch();
+    s.dom.root.classList.toggle('bw-is-touch', s.touchMode);
+    on(s.dom.back, 'click', function () { snd('click'); exit(); });
+    if (typeof THREE === 'undefined' || !hasWebGL()) {
+      var msg = el('div', 'bw-nogl', s.dom.root);
+      el('p', null, msg, 'Walking needs 3D graphics (WebGL), and this browser or device has it switched off.');
+      s.dom.hint.hidden = true; s.dom.touch.hidden = true; s.dom.dayBtn.hidden = s.dom.viewBtn.hidden = s.dom.capBtn.hidden = true;
+      on(window, 'keydown', function (e) { if (e.key === 'Escape') exit(); });
+      return true;
+    }
+    try { setup(s); } catch (err) {
+      try { console.warn('walk: setup failed', err); } catch (e2) {}
+      var m2 = el('div', 'bw-nogl', s.dom.root); el('p', null, m2, 'Walking could not start on this device.');
+      return true;
+    }
+    return true;
+  }
+  function on(target, type, fn, opt) { target.addEventListener(type, fn, opt || false); if (S) S.listeners.push([target, type, fn, opt || false]); }
+
+  function cityReady(o) {
+    var c = C();
+    return !!(c && c.CITY && Array.isArray(c.CITY.plots) && typeof c.cityOccupancy === 'function' && BF.render && typeof BF.render.makeCity === 'function' && o && o.state && typeof o.state === 'object');
+  }
+  // collision in the city: the ground, the raised ground and the sea as render draws them, then the bricks through cityOccupancy
+  function makeCitySolid(occ, forCamera) {
+    var top = BF.render._cityTop, wet = BF.render._cityWet, fn = occ && typeof occ.solid === 'function' ? occ.solid : null;
+    return function (x, y, z) {
+      if (y < 0) return true;
+      if (wet && wet(x, z)) return !forCamera && y < 60;                 // the sea: the walker stops at the shore; the camera may pass over it
+      if (top && y < top(x, z)) return true;
+      if (!fn) return false;
+      try { return !!fn(x, y, z); } catch (e) { return false; }
+    };
+  }
+  function plotById(id) {
+    var c = C(), P = c && c.CITY && c.CITY.plots || [];
+    if (id && typeof id === 'object') id = id.id;
+    for (var i = 0; i < P.length; i++) if (P[i].id === id) return P[i];
+    for (i = 0; i < P.length; i++) if (P[i].set === id) return P[i];
+    return null;
+  }
+  function plotName(p) {
+    var c = C(), b = p && p.set && c && c.BUILDINGS ? c.BUILDINGS.filter(function (x) { return x.id === p.set; })[0] : null;
+    return (p && p.name) || (b && b.name) || '';
+  }
+  // where a city walk starts: the gate of plot `at`, else state.city, else CITY.spawn
+  function citySpawn(o) {
+    var c = C(), CY = c.CITY, R2 = BF.render, plot = o.at ? plotById(o.at) : null, sp = null;
+    if (plot) {
+      var b = plot.set && c.BUILDINGS ? c.BUILDINGS.filter(function (x) { return x.id === plot.set; })[0] : null, raise = R2.plotRaise ? R2.plotRaise(plot) : 0, bs = null;
+      if (b && c.spawn) { try { bs = c.spawn(b); } catch (e) { bs = null; } }
+      if (bs && isFinite(bs.x) && isFinite(bs.z)) sp = { x: plot.x + +bs.x, y: (+bs.y || 0) + raise, z: plot.z + +bs.z, yaw: isFinite(+bs.yaw) ? +bs.yaw : 0 };
+      else sp = { x: plot.x + plot.w / 2, y: raise, z: plot.z + plot.d - 3, yaw: 0 };
+    }
+    var st = o.state && o.state.city;
+    if (!sp && st && isFinite(st.x) && isFinite(st.z)) sp = { x: +st.x, y: +st.y || 0, z: +st.z, yaw: isFinite(+st.yaw) ? +st.yaw : 0 };
+    if (!sp && CY.spawn && isFinite(CY.spawn.x) && isFinite(CY.spawn.z)) sp = { x: +CY.spawn.x, y: +CY.spawn.y || 0, z: +CY.spawn.z, yaw: isFinite(+CY.spawn.yaw) ? +CY.spawn.yaw : 0 };
+    if (!sp) sp = { x: 4, y: 0, z: 4, yaw: 0 };
+    sp.y = Math.max(sp.y, R2._cityTop ? R2._cityTop(sp.x, sp.z) : 0);
+    return sp;
+  }
+
+  function setup(s) {
+    var o = s.o, c = C(), d = dims(), ly = LY();
+    s.cityMode = cityReady(o);
+    // renderer
+    var q = BF.render && BF.render.quality ? BF.render.quality() : { pixelRatio: 1, shadows: false };
+    var rd = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    rd.setPixelRatio(Math.min(1.5, q.pixelRatio || 1));
+    rd.shadowMap.enabled = !!q.shadows; rd.shadowMap.type = THREE.PCFSoftShadowMap;
+    rd.domElement.className = 'bw-canvas';
+    s.dom.stage.appendChild(rd.domElement);
+    s.renderer = rd;
+    var scene = s.scene = new THREE.Scene();
+    var cam = s.cam = new THREE.PerspectiveCamera(60, 1, 0.06, 1400);
+    var t0 = now(), sp = null;
+    if (s.cityMode) {
+      var CY = c.CITY, occ = null;
+      try { occ = c.cityOccupancy(o.state); } catch (e) { occ = null; }
+      s.solid = makeCitySolid(occ, false); s.camSolid = makeCitySolid(occ, true);
+      s.world = BF.render.makeCity(o.state, { shadows: !!q.shadows });
+      if (!s.world) s.cityMode = false;
+    }
+    if (s.cityMode) {
+      var bnd = s.world.bounds, W = +CY.size.w || bnd.x1, D = +CY.size.d || bnd.z1;
+      s.bounds = { x0: Math.min(0, bnd.x0 + 12) - CITY_PAD, z0: Math.min(0, bnd.z0 + 12) - CITY_PAD, x1: Math.max(W, bnd.x1 - 12) + CITY_PAD, z1: Math.max(D, bnd.z1 - 12) + CITY_PAD };
+      s.sky = BF.render.makeSky(scene, { center: [W / 2, D / 2] });
+      scene.add(s.world.group);
+      s.dom.back.lastChild.textContent = o.backLabel || 'Back';
+      sp = citySpawn(o);
+    } else {
+      s.pieces = Array.isArray(o.pieces) ? o.pieces : (o.state && Array.isArray(o.state.pieces) ? o.state.pieces : []);
+      s.building = o.building || (c && c.BUILDINGS && c.BUILDINGS[0]) || null;
+      var occ1 = null;
+      try { occ1 = c && c.occupancy ? c.occupancy(s.pieces) : null; } catch (e) { occ1 = null; }
+      s.solid = s.camSolid = makeSolid(occ1);
+      var pw = s.building && s.building.plate && s.building.plate.w || d.GX, pd = s.building && s.building.plate && s.building.plate.d || d.GZ;
+      s.bounds = { x0: -PAD, z0: -PAD, x1: pw + PAD, z1: pd + PAD };
+      s.plate = { w: pw, d: pd };
+      s.sky = BF.render.makeSky(scene, { center: [pw / 2, pd / 2] });
+      s.ground = BF.render.makeGround(s.building || undefined); scene.add(s.ground);
+      s.world = BF.render.buildWorld(s.pieces); scene.add(s.world.group);
+      try { sp = c && c.spawn ? c.spawn(s.building) : null; } catch (e) { sp = null; }
+      if (!sp || !isFinite(sp.x) || !isFinite(sp.z)) sp = { x: pw / 2, y: 0, z: pd - 4, yaw: 0 };
+    }
+    s.fig = makeFigure(); scene.add(s.fig.group); scene.add(s.fig.blob);
+    s.buildMs = now() - t0;
+    var day = !(o.state && o.state.day === false);
+    s.sky.setDay(day, true);
+    s.day = day;
+    s.spawn = { x: +sp.x, y: Math.max(0, +sp.y || 0), z: +sp.z, yaw: isFinite(+sp.yaw) ? +sp.yaw : 0 };
+    respawn(s);
+    s.openK = 0; s.openAt = 0; s.placeAt = 0; s.saveAt = now(); s.placeText = null;
+    s.view = 3; s.camDist = 7.5; s.wantDist = 7.5; s.curDist = 7.5;
+    s.pitch = -0.2;
+    s.walkPhase = 0; s.lastFootSign = 0; s.smoothY = 0; s.groundDrop = 0;
+    s.frames = []; s.cpu = []; s.lastFrame = now(); s.started = now(); s.autoChecked = false;
+    updateButtons(s);
+    setHint(s);
+    // input
+    on(window, 'keydown', function (e) { onKey(s, e, true); });
+    on(window, 'keyup', function (e) { onKey(s, e, false); });
+    on(window, 'blur', function () { s.keys = {}; s.touch.x = s.touch.y = 0; });
+    lookInput(s);
+    stickInput(s);
+    on(s.dom.dayBtn, 'click', function () { snd('click'); toggleDay(s); });
+    on(s.dom.viewBtn, 'click', function () { snd('click'); toggleView(s); });
+    on(s.dom.tview, 'click', function () { snd('click'); toggleView(s); });
+    on(s.dom.jumpBtn, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); s.jumpReq = true; s.firstInput = s.firstInput || now(); });
+    on(s.dom.capBtn, 'click', function () {
+      snd('click');
+      try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); else if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {}
+    });
+    on(document, 'pointerlockchange', function () { var lk = document.pointerLockElement === s.dom.stage; s.locked = lk; if (lk) s.lockedAt = now(); s.dom.lockNote.hidden = !lk; s.dom.capBtn.textContent = lk ? 'Release mouse' : 'Capture mouse'; });
+    on(document, 'mousemove', function (e) {
+      if (!s.locked) return;
+      var mx = e.movementX || 0, my = e.movementY || 0;
+      if (now() - (s.lockedAt || 0) < 150) return;                 // the browser often reports one wild jump right after capture
+      if (Math.abs(mx) > 160 || Math.abs(my) > 160) return;        // ...and now and then later: ignore jumps no hand makes
+      turn(s, mx * 0.0019, my * 0.0016);
+    });
+    // a click gives the mouse back, as Esc does
+    on(document, 'mousedown', function () { if (s.locked && now() - (s.lockedAt || 0) > 400) { try { document.exitPointerLock(); } catch (e) {} } });
+    on(s.dom.stage, 'wheel', function (e) { e.preventDefault(); s.wantDist = clamp(s.wantDist * (e.deltaY > 0 ? 1.12 : 0.89), 3.5, 16); }, { passive: false });
+    on(s.dom.root, 'contextmenu', function (e) { e.preventDefault(); });
+    // first touch anywhere switches to the touch layout (and a mouse move back)
+    on(s.dom.root, 'pointerdown', function (e) { var t = e.pointerType === 'touch'; if (t !== s.touchMode && (t || e.pointerType === 'mouse')) { s.touchMode = t; s.dom.root.classList.toggle('bw-is-touch', t); setHint(s); } });
+    // size
+    s.resize = function () {
+      if (!s.alive) return;
+      var w = Math.max(1, s.dom.stage.clientWidth || s.container.clientWidth || 1), h = Math.max(1, s.dom.stage.clientHeight || s.container.clientHeight || 1);
+      if (w === s.w && h === s.h) return;
+      s.w = w; s.h = h; rd.setSize(w, h, false); cam.aspect = w / h; cam.fov = w < h ? 70 : 60; cam.updateProjectionMatrix();
+    };
+    if (window.ResizeObserver) { s.ro = new ResizeObserver(function () { s.resize(); }); s.ro.observe(s.dom.stage); }
+    on(window, 'resize', function () { s.resize(); });
+    s.resize();
+    try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {}
+    s.raf = requestAnimationFrame(function loop() { if (!s.alive) return; s.raf = requestAnimationFrame(loop); frame(s); });
+  }
+
+  function respawn(s) {
+    var sp = s.spawn, x = sp.x, z = sp.z, yl = Math.round(sp.y);
+    // find a free spot: straight up first, then rings around
+    var found = false;
+    for (var ring = 0; ring <= 6 && !found; ring++) {
+      for (var a = 0; a < Math.max(1, ring * 8) && !found; a++) {
+        var ang = a / Math.max(1, ring * 8) * Math.PI * 2, xx = x + Math.cos(ang) * ring, zz = z + Math.sin(ang) * ring;
+        for (var y = yl; y < yl + 60; y++) if (!hits(s, xx, y, zz)) { x = xx; z = zz; yl = y; found = true; break; }
+      }
+    }
+    s.p = { x: x, y: yl, z: z }; s.v = { x: 0, y: 0, z: 0 };
+    s.yaw = sp.yaw; s.figYaw = sp.yaw; s.grounded = false; s.coyote = 0; s.smoothY = 0;
+  }
+
+  function stop() {
+    var s = S; if (!s) return;
+    s.alive = false; S = null;
+    try { cancelAnimationFrame(s.raf); } catch (e) {}
+    s.listeners.forEach(function (l) { try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {} });
+    try { if (document.pointerLockElement && s.dom && document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
+    try { if (s.ro) s.ro.disconnect(); } catch (e) {}
+    try {
+      if (s.world) s.world.dispose();
+      if (s.sky && s.sky.dispose) s.sky.dispose();
+      if (s.scene) s.scene.traverse(function (o) {
+        if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose();
+        if (o.userData && o.userData.fig && o.material) o.material.dispose();
+      });
+      if (s.renderer) { s.renderer.dispose(); if (s.renderer.forceContextLoss) s.renderer.forceContextLoss(); }
+    } catch (e) {}
+    try { s.container.innerHTML = ''; } catch (e) {}
+  }
+  function exit() {
+    var s = S; if (!s) return;
+    var cb = s.o.onExit;
+    if (s.cityMode && s.p && s.o.state && typeof s.o.state === 'object') {
+      s.o.state.city = { x: Math.round(s.p.x * 100) / 100, y: Math.round(s.p.y * 100) / 100, z: Math.round(s.p.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      if (typeof s.o.save === 'function') { try { s.o.save(s.o.state); } catch (e) {} }
+    }
+    stop();
+    if (typeof cb === 'function') { try { cb(); } catch (e) {} }
+  }
+
+  /* ---------- input ---------- */
+  function isTyping(t) { return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); }
+  var MOVE_CODES = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
+  function onKey(s, e, down) {
+    if (isTyping(e.target)) return;
+    var code = e.code || '', key = e.key || '';
+    if (!code && key.indexOf('Arrow') === 0) code = key;
+    if (down && (key === 'Escape' || code === 'Escape')) { if (!s.locked) { e.preventDefault(); exit(); } return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var handled = true;
+    if (MOVE_CODES[code]) { s.keys[code] = down; if (down) s.firstInput = s.firstInput || now(); }
+    else if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'Shift') s.keys.shift = down;
+    else if (code === 'Space' || key === ' ') { if (down && !e.repeat) s.jumpReq = true; }
+    else if (code === 'KeyV') { if (down && !e.repeat) toggleView(s); }
+    else if (code === 'KeyN') { if (down && !e.repeat) toggleDay(s); }
+    else handled = false;
+    if (handled) e.preventDefault();
+  }
+  function turn(s, dx, dy) {
+    s.yaw -= dx; s.pitch = clamp(s.pitch - dy, -1.25, 0.95);
+  }
+  function lookInput(s) {
+    var st = s.dom.stage, id = null, lx = 0, ly = 0, kind = 'mouse';
+    on(st, 'pointerdown', function (e) {
+      if (id !== null || s.locked) return;
+      id = e.pointerId; lx = e.clientX; ly = e.clientY; kind = e.pointerType;
+      try { st.setPointerCapture(e.pointerId); } catch (er) {}
+      st.classList.add('bw-dragging');
+      try { st.focus({ preventScroll: true }); } catch (er) {}
+    });
+    on(st, 'pointermove', function (e) {
+      if (e.pointerId !== id) return;
+      var dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
+      var k = kind === 'touch' ? 0.0068 : 0.0048;
+      turn(s, dx * k, dy * k * 0.85);
+    });
+    function end(e) { if (e.pointerId !== id) return; id = null; st.classList.remove('bw-dragging'); }
+    on(st, 'pointerup', end); on(st, 'pointercancel', end); on(st, 'lostpointercapture', end);
+  }
+  function stickInput(s) {
+    var stick = s.dom.stick, knob = s.dom.knob, id = null;
+    function set(e) {
+      var r = stick.getBoundingClientRect(), Rr = r.width / 2;
+      var dx = (e.clientX - (r.left + Rr)) / Rr, dy = (e.clientY - (r.top + Rr)) / Rr, l = Math.hypot(dx, dy);
+      if (l > 1) { dx /= l; dy /= l; }
+      knob.style.transform = 'translate(' + (dx * Rr * 0.55) + 'px,' + (dy * Rr * 0.55) + 'px)';
+      s.touch.x = dx; s.touch.y = -dy;
+    }
+    function end() { id = null; s.touch.x = s.touch.y = 0; knob.style.transform = ''; stick.classList.remove('bw-on'); }
+    on(stick, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); id = e.pointerId; stick.classList.add('bw-on'); try { stick.setPointerCapture(e.pointerId); } catch (er) {} set(e); s.firstInput = s.firstInput || now(); });
+    on(stick, 'pointermove', function (e) { if (e.pointerId === id) set(e); });
+    on(stick, 'pointerup', end); on(stick, 'pointercancel', end); on(stick, 'lostpointercapture', end);
+  }
+  function toggleView(s) { s.view = s.view === 3 ? 1 : 3; updateButtons(s); }
+  function toggleDay(s) {
+    s.day = !s.day; s.sky.setDay(s.day, false);
+    var st = s.o.state;
+    if (st && typeof st === 'object') { st.day = s.day; if (typeof s.o.save === 'function') { try { s.o.save(st); } catch (e) {} } }
+    updateButtons(s);
+  }
+  function updateButtons(s) {
+    s.dom.dayBtn.textContent = s.day ? 'Night' : 'Day';
+    s.dom.dayBtn.setAttribute('aria-label', s.day ? 'Make it night' : 'Make it day');
+    s.dom.viewBtn.textContent = s.view === 3 ? 'First person' : 'Third person';
+    s.dom.tview.textContent = s.view === 3 ? '1st person' : '3rd person';
+    s.dom.root.classList.toggle('bw-night', !s.day);
+  }
+
+  /* ---------- physics ---------- */
+  function physics(s, dt) {
+    var k = s.keys, d = dims();
+    var f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + s.touch.y;
+    var r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + s.touch.x;
+    var m = Math.hypot(f, r); if (m > 1) { f /= m; r /= m; m = 1; }
+    var run = k.shift || (s.touch.x * s.touch.x + s.touch.y * s.touch.y > 0.85);
+    var sp = (run ? RUN : WALK) * m * (1 + 0.2 * (s.openK || 0));   // a little quicker out in the open (the city's roads are long)
+    var sy = Math.sin(s.yaw), cy = Math.cos(s.yaw);
+    // forward = (-sin yaw, -cos yaw); right = (cos yaw, -sin yaw)
+    var wx = (-sy * f + cy * r), wz = (-cy * f - sy * r), wl = Math.hypot(wx, wz);
+    if (wl > 1e-6) { wx = wx / wl * sp; wz = wz / wl * sp; } else { wx = 0; wz = 0; }
+    var acc = s.grounded ? ACC_G : ACC_A;
+    var dvx = wx - s.v.x, dvz = wz - s.v.z, dl = Math.hypot(dvx, dvz), mx = acc * dt;
+    if (dl > mx) { dvx *= mx / dl; dvz *= mx / dl; }
+    s.v.x += dvx; s.v.z += dvz;
+    // jump (with a short grace time after leaving a ledge)
+    if (s.jumpReq) {
+      if (s.grounded || s.coyote > 0) { s.v.y = JUMP_V; s.grounded = false; s.coyote = 0; snd('jump', { level: 0.8 }); }
+      s.jumpReq = false;
+    }
+    var p = s.p, ox = p.x, oz = p.z;
+    moveAxis(s, 'x', s.v.x * dt, wx, wz);
+    moveAxis(s, 'z', s.v.z * dt, wx, wz);
+    // stay near the plate
+    var B = s.bounds, nx = clamp(p.x, B.x0, B.x1), nz = clamp(p.z, B.z0, B.z1);
+    if (nx !== p.x) { p.x = nx; s.v.x = 0; } if (nz !== p.z) { p.z = nz; s.v.z = 0; }
+    // vertical
+    var wasGround = s.grounded;
+    s.v.y = Math.max(-MAXFALL, s.v.y - GRAV_L * dt);
+    var ny = p.y + s.v.y * dt;
+    if (s.v.y <= 0) {
+      if (hits(s, p.x, ny, p.z)) {
+        var land = Math.floor(ny + 1e-4) + 1, guard = 0;
+        while (hits(s, p.x, land, p.z) && guard++ < 6) land++;
+        if (!hits(s, p.x, land, p.z) && land <= p.y + 1e-3 + 1) {
+          if (!wasGround && s.v.y < -40) snd('land', { level: Math.min(1, -s.v.y / 110) });
+          p.y = land; s.v.y = 0; s.grounded = true;
+        } else { s.v.y = 0; s.grounded = true; }
+      } else {
+        // walking down a step: snap to the support just below instead of falling (keeps stairs smooth)
+        var snap = wasGround ? supportBelow(s, p.x, p.y, p.z, STEP_L) : null;
+        if (snap !== null && snap <= p.y + 1e-6) { s.smoothY += p.y - snap; p.y = snap; s.v.y = 0; s.grounded = true; }
+        else { p.y = ny; s.grounded = false; }
+      }
+    } else {
+      if (hits(s, p.x, ny, p.z)) { s.v.y = 0; } else p.y = ny;
+      s.grounded = false;
+    }
+    if (wasGround && !s.grounded) s.coyote = 0.12; else s.coyote = Math.max(0, s.coyote - dt);
+    if (p.y < -60) respawn(s);
+    s.moved = Math.hypot(p.x - ox, p.z - oz);
+  }
+  function moveAxis(s, ax, dd, wx, wz) {
+    if (!dd) return;
+    var p = s.p, x = p.x, z = p.z;
+    var tx = ax === 'x' ? x + dd : x, tz = ax === 'z' ? z + dd : z;
+    if (!hits(s, tx, p.y, tz)) { p.x = tx; p.z = tz; return; }
+    // automatic step up (one brick at most); in the air only a plate, so ledges never snag a jump
+    var base = Math.floor(p.y + 1e-4), maxLift = (s.grounded || s.coyote > 0) ? STEP_L : 1;
+    for (var kk = 1; kk <= 3; kk++) {
+      var yl = base + kk;
+      if (yl - p.y > maxLift + 1e-3) break;
+      if (!hits(s, tx, yl, tz) && !hits(s, x, yl, z)) {
+        s.smoothY -= yl - p.y; p.y = yl; p.x = tx; p.z = tz; if (s.v.y < 0) s.v.y = 0;
+        s.grounded = true; return;
+      }
+    }
+    // blocked: move up to the wall, then slide (the other axis moves on its own)
+    var c;
+    if (ax === 'x') {
+      c = dd > 0 ? Math.floor(x + R + dd) - R - 1e-3 : Math.floor(x - R + dd) + 1 + R + 1e-3;
+      if ((dd > 0 ? c > x : c < x) && !hits(s, c, p.y, z)) p.x = c;
+      s.v.x = 0;
+    } else {
+      c = dd > 0 ? Math.floor(z + R + dd) - R - 1e-3 : Math.floor(z - R + dd) + 1 + R + 1e-3;
+      if ((dd > 0 ? c > z : c < z) && !hits(s, x, p.y, c)) p.z = c;
+      s.v.z = 0;
+    }
+    // doorway help: when the wanted way is blocked only by a corner, ease sideways into the opening
+    var want = ax === 'x' ? wx : wz;
+    if (Math.abs(want) < 0.5 || Math.sign(want) !== Math.sign(dd)) return;
+    var probe = Math.sign(dd) * 0.12;
+    for (var off = 0.06; off <= 0.62; off += 0.08) {
+      for (var sg = -1; sg <= 1; sg += 2) {
+        var o2 = off * sg, ax2 = ax === 'x' ? p.x + probe : p.x + o2, az2 = ax === 'x' ? p.z + o2 : p.z + probe;
+        var sx = ax === 'x' ? p.x : p.x + o2, sz = ax === 'x' ? p.z + o2 : p.z;
+        if (!hits(s, ax2, p.y, az2) && !hits(s, sx, p.y, sz)) {
+          var stepAmt = Math.min(Math.abs(o2), 2.5 / 120) * sg;
+          if (ax === 'x') { if (!hits(s, p.x, p.y, p.z + stepAmt)) p.z += stepAmt; } else { if (!hits(s, p.x + stepAmt, p.y, p.z)) p.x += stepAmt; }
+          return;
+        }
+      }
+    }
+  }
+
+  /* ---------- camera ---------- */
+  function camFree(s, x, y, z) {   // y in cells; a small box around the camera
+    var ly = LY(), rr = 0.22;
+    for (var a = -1; a <= 1; a += 2) for (var b = -1; b <= 1; b += 2) for (var c = -1; c <= 1; c += 2)
+      if (s.camSolid(Math.floor(x + a * rr), Math.floor((y + c * rr) / ly), Math.floor(z + b * rr))) return false;
+    return true;
+  }
+  var _dir = new THREE.Vector3();
+  function placeCamera(s, dt, fx, fy, fz) {
+    var cam = s.cam, ly = LY(), cp = Math.cos(s.pitch);
+    _dir.set(-Math.sin(s.yaw) * cp, Math.sin(s.pitch), -Math.cos(s.yaw) * cp);
+    if (s.view === 1) {
+      cam.position.set(fx, fy + EYE_L * ly, fz);
+      cam.lookAt(fx + _dir.x, fy + EYE_L * ly + _dir.y, fz + _dir.z);
+      s.curDist = 0;
+      return;
+    }
+    var px = fx, py = fy + 3.7, pz = fz, want = s.wantDist * (1 + 0.4 * (s.openK || 0)), dist = want;   // pulled back a little out in the open
+    // march from the head back toward the wanted camera spot; stop short of the first solid cell
+    if (!camFree(s, px, py, pz)) dist = 0.4;
+    else for (var t = 0.25; t <= want + 1e-6; t += 0.12) {
+      if (!camFree(s, px - _dir.x * t, py - _dir.y * t, pz - _dir.z * t)) { dist = Math.max(0.4, t - 0.3); break; }
+    }
+    // in at once when something blocks, out gently when it clears
+    if (dist < s.curDist) s.curDist = dist; else s.curDist += (dist - s.curDist) * (1 - Math.exp(-dt * 3.5));
+    var cy = Math.max(0.35, py - _dir.y * s.curDist);
+    cam.position.set(px - _dir.x * s.curDist, cy, pz - _dir.z * s.curDist);
+    cam.lookAt(px + _dir.x * 2, py + _dir.y * 2 + 0.2, pz + _dir.z * 2);
+  }
+
+  /* ---------- frame ---------- */
+  function frame(s) {
+    var tn = now(), dt = Math.min(0.06, Math.max(0.001, (tn - s.lastFrame) / 1000)), t0 = tn;
+    s.frames.push(tn - s.lastFrame); if (s.frames.length > 120) s.frames.shift();
+    s.lastFrame = tn;
+    var n = Math.ceil(dt / (1 / 150)), h = dt / n;
+    for (var i = 0; i < n; i++) physics(s, h);
+    var ly = LY(), d = dims(), p = s.p, sp2 = Math.hypot(s.v.x, s.v.z);
+    // visual smoothing of step-ups and step-downs; the plate stands a little above the grass
+    s.smoothY *= Math.exp(-dt * 13); if (Math.abs(s.smoothY) < 1e-3) s.smoothY = 0;
+    var outside;
+    if (s.cityMode) { var gnd = BF.render.cityGround(p.x, p.z); outside = p.y < gnd.top + 0.5 ? gnd.drop : 0; }
+    else outside = (p.x < 0 || p.z < 0 || p.x > s.plate.w || p.z > s.plate.d) && p.y < 0.5 ? -0.3 : 0;
+    s.groundDrop += (outside - s.groundDrop) * (1 - Math.exp(-dt * 10));
+    var fx = p.x, fy = (p.y + s.smoothY) * ly + s.groundDrop, fz = p.z;
+    // figure: face the way it walks (third person) or the view (first person)
+    if (sp2 > 0.3) { var tyaw = Math.atan2(-s.v.x, -s.v.z), dy = tyaw - s.figYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; s.figYaw += dy * (1 - Math.exp(-dt * 12)); }
+    if (s.view === 1) s.figYaw = s.yaw;
+    var F = s.fig;
+    F.group.position.set(fx, fy, fz); F.group.rotation.y = s.figYaw;
+    // walk cycle
+    var amt = s.grounded ? Math.min(1, sp2 / WALK) : 0.35;
+    s.walkPhase += dt * (s.grounded ? sp2 * 1.75 : 0);
+    var sw = Math.sin(s.walkPhase) * 0.75 * amt;
+    if (!s.grounded) sw = 0.45;
+    F.legs[0].rotation.x = sw; F.legs[1].rotation.x = s.grounded ? -sw : -0.25;
+    F.arms[0].rotation.x = s.grounded ? -sw * 0.8 : -0.9; F.arms[1].rotation.x = s.grounded ? sw * 0.8 : -0.9;
+    F.group.position.y += s.grounded ? Math.abs(Math.cos(s.walkPhase)) * 0.06 * amt : 0;
+    var sg = Math.sin(s.walkPhase) >= 0 ? 1 : -1;
+    if (s.grounded && sp2 > 1 && sg !== s.lastFootSign) snd('foot', { level: sp2 > WALK + 0.5 ? 0.9 : 0.65 });
+    s.lastFootSign = sg;
+    // shadow blob on the support below
+    var sup = supportBelow(s, p.x, p.y + 0.5, p.z, 96), by = sup === null ? 0 : sup;
+    F.blob.position.set(fx, by * ly + 0.02 + (sup === null || (s.cityMode ? by <= BF.render._cityTop(p.x, p.z) : sup === 0) ? s.groundDrop : 0) + 0.17, fz);
+    var hgt = Math.max(0, p.y - by) * ly; F.blob.material.opacity = Math.max(0.15, 1 - hgt * 0.12); F.blob.scale.setScalar(Math.max(0.55, 1 - hgt * 0.05));
+    placeCamera(s, dt, fx, fy, fz);
+    // close to a wall the camera comes in behind the head: fade the figure out smoothly (a first-person-like view) instead of popping it away
+    var fade = s.view === 3 ? clamp((s.curDist - 0.9) / 1.5, 0, 1) : 0;
+    if (Math.abs(fade - (s.figFade == null ? -1 : s.figFade)) > 0.01 || (fade === 1 && s.figFade !== 1) || (fade === 0 && s.figFade !== 0)) {
+      var tr = fade < 0.999;
+      F.mats.forEach(function (m) { if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; } m.opacity = fade; m.depthWrite = !tr; });
+      s.figFade = fade;
+    }
+    F.group.visible = fade > 0.02;
+    F.blob.visible = s.view === 3;
+    // sky, torches
+    var t = (tn - s.started) / 1000;
+    s.sky.update(t);
+    if (s.sky.follow) s.sky.follow(p.x, p.z);
+    s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p });
+    cityTick(s, tn);
+    // hint fades after the first moves or after a while
+    if (!s.hintGone && ((s.firstInput && tn - s.firstInput > 3500) || tn - s.hintAt > 9000)) { s.hintGone = true; s.dom.hint.classList.add('bw-fade'); }
+    s.renderer.render(s.scene, s.cam);
+    s.cpu.push(now() - t0); if (s.cpu.length > 120) s.cpu.shift();
+    // 'auto' graphics: after a few seconds of slow frames, drop shadows and pixel ratio
+    if (!s.autoChecked && tn - s.started > 4000 && s.frames.length >= 30) {
+      s.autoChecked = true;
+      var avg = s.frames.reduce(function (a, b) { return a + b; }, 0) / s.frames.length;
+      var q = BF.render.quality();
+      if (q.mode === 'auto' && avg > 40) {
+        q = BF.render._autoDown(true);
+        s.renderer.setPixelRatio(q.pixelRatio);
+        if (!q.shadows && s.renderer.shadowMap.enabled) { s.renderer.shadowMap.enabled = false; s.scene.traverse(function (o) { if (o.material) { (Array.isArray(o.material) ? o.material : [o.material]).forEach(function (mm) { mm.needsUpdate = true; }); } }); }
+        s.w = 0; s.resize(); s.autoDown = true;
+      }
+    }
+  }
+
+  // a few times a second: how open the surroundings are (camera pull-back, pace), the plot label, the saved position
+  function cityTick(s, tn) {
+    var p = s.p;
+    if (tn - s.openAt > 250) {
+      s.openAt = tn;
+      var open = 1, y0 = Math.floor(p.y), n = 0;
+      for (var dz = -6; dz <= 6 && open; dz += 2) for (var dx = -6; dx <= 6; dx += 2) {
+        for (var y = y0 + 3; y <= y0 + 21; y += 6) if (s.camSolid(Math.floor(p.x + dx), y, Math.floor(p.z + dz))) { n++; break; }
+        if (n > 1) { open = 0; break; }
+      }
+      s.openTarget = open;
+    }
+    s.openK += ((s.openTarget || 0) - s.openK) * 0.03;
+    if (!s.cityMode) return;
+    if (tn - s.placeAt > 300) {
+      s.placeAt = tn;
+      var g = BF.render.cityGround(p.x, p.z), txt = '';
+      if (g.plot) txt = plotName(g.plot);
+      else if (g.kind === 'road') txt = 'On the road';
+      if (txt !== s.placeText) { s.placeText = txt; s.dom.place.textContent = txt; s.dom.place.hidden = !txt; }
+      var st = s.o.state;
+      if (st && typeof st === 'object') st.city = { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, z: Math.round(p.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      if (tn - s.saveAt > 10000 && typeof s.o.save === 'function') { s.saveAt = tn; try { s.o.save(st); } catch (e) {} }
+    }
+  }
+  function info() {
+    var s = S; if (!s || !s.p) return null;
+    var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
+    return { x: s.p.x, y: s.p.y, z: s.p.z, yaw: s.yaw, pitch: s.pitch, figYaw: s.figYaw, view: s.view, grounded: s.grounded, day: s.day, night: s.sky ? s.sky.night() : 0,
+      camDist: s.curDist, cam: s.cam ? s.cam.position.toArray() : null, city: !!s.cityMode, place: s.placeText || '', open: s.openK, frameMs: avg(s.frames), cpuMs: avg(s.cpu), buildMs: s.buildMs, autoDown: !!s.autoDown, touch: s.touchMode,
+      studs: s.world ? s.world.studCount : 0 };
+  }
+  // test hook: put the figure somewhere (x, z in cells, y in layers)
+  function teleport(x, y, z, yaw) { var s = S; if (!s) return; s.p.x = x; s.p.y = y; s.p.z = z; s.v.x = s.v.y = s.v.z = 0; if (yaw !== undefined) s.yaw = yaw; s.smoothY = 0; }
+
+  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; } };
+})();

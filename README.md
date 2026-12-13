@@ -1,0 +1,18 @@
+# Brick Castle
+
+A 3D browser game: build brick buildings from a picture-only instruction booklet, then walk around inside them and through your city.
+
+- **Sets:** Castle gatehouse (173 bricks) and Small castle (745 bricks). More plots are reserved, including Kız Kulesi.
+- **How it plays:** look at the booklet page, find the brick in the box, put it in place. The box holds exactly the bricks the set needs.
+- **City:** every finished building stands on its plot, and walk mode lets you stroll between them.
+
+## Run it
+
+No build step. Open `index.html` in a browser, or serve the folder with any static server.
+
+With GitHub Pages (Settings → Pages → branch `main`, folder `/ (root)`), the game is served at
+`https://burakkrttr.github.io/bricks-world/`.
+
+## Tech
+
+Plain HTML, CSS and JavaScript with three.js r128 (in `vendor/`). Progress is saved in the browser's local storage.

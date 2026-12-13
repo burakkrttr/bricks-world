@@ -1,0 +1,1301 @@
+/* Brick Castle - game core (BF.core). No DOM, no THREE; also usable from Node.
+   Space: right-handed, +X east, +Y up, +Z south. Cell (x,y,z): x,z in studs, y in LAYERS (one plate; a brick is 3 layers; LY = 1/3).
+   piece = { k, x, y, z, sx, sy, sz, r, u, c }: min corner, box AFTER orientation, r = direction (0 +X, 1 +Z, 2 -X, 3 -Z), u = upside-down, c = colour.
+   pieceCells(piece) is the single source of truth for which cells a piece fills.
+
+   Orientation rule for shaped pieces (render must match): a shape is defined at r=0 in a local frame
+   i = along the piece's direction (0..L-1, L = sx at r=0), dy = up (0..sy-1), j = across (0..W-1, W = sz at r=0).
+   World offset of local (i, dy, j):  r0: (i, j)   r1: x = W-1-j, z = i   r2: x = L-1-i, z = W-1-j   r3: x = j, z = L-1-i
+   This is a turn of -r*90 degrees about +Y (three.js: mesh.rotation.y = -r * Math.PI / 2 about the box centre).
+   u = 1 (flip kinds only) mirrors the shape top to bottom. */
+var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
+(function () {
+  'use strict';
+  var GX = 72, GY = 120, GZ = 72, LY = 1 / 3, NC = GX * GY * GZ;   // version 3: the volume grew from 48 x 96 x 48
+  var BODY_W = 2, BODY_H = 14, STEP_UP = 3;      // walk figure in cells (1.6 studs wide -> 2, 13.5 layers tall -> 14), climbs 1 brick
+
+  var COLORS = [
+    { name: 'White plaster', hex: '#f2eee4' }, { name: 'Light stone', hex: '#cdc6b6' }, { name: 'Stone grey', hex: '#9b9c98' },
+    { name: 'Dark stone', hex: '#5e6168' }, { name: 'Sand', hex: '#d8bd84' }, { name: 'Brick red', hex: '#a4442f' },
+    { name: 'Roof red', hex: '#c4372a' }, { name: 'Dark wood brown', hex: '#5a3a24' }, { name: 'Black', hex: '#24262b' },
+    { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' }
+  ];
+  var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
+  var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
+
+  /* ---------------- kinds ----------------
+     sizes are [sx, sy (layers), sz] at r=0. Extra fields beyond the contract:
+       rot   = how many r values are different (1: no turn, 2: r is 0/1 = along X / along Z, 4: four directions)
+       shape = one line for the renderer saying what is filled */
+  function K(id, name, group, sizes, rot, flip, colorable, desc, shape) {
+    return { id: id, name: name, group: group, sizes: sizes, turn: rot > 1, flip: flip, colorable: colorable, desc: desc, rot: rot, shape: shape };
+  }
+  function B3(list) { return list.map(function (s) { return [s[0], 3, s[1]]; }); }
+  function P1(list) { return list.map(function (s) { return [s[0], 1, s[1]]; }); }
+  var KINDS = {
+    brick: K('brick', 'Brick', 'Bricks', B3([[1,1],[2,1],[3,1],[4,1],[6,1],[8,1],[2,2],[3,2],[4,2],[6,2],[8,2]]), 2, false, true,
+      'The basic building block. Walls are made of rows of bricks.', 'full box'),
+    column: K('column', 'Round column', 'Bricks', [[1,3,1],[1,6,1],[1,9,1],[1,12,1]], 1, false, true,
+      'A round pillar, one stud thick and 1 to 4 bricks tall.', 'full box, drawn as an upright cylinder'),
+    crenel: K('crenel', 'Battlement', 'Bricks', [[4,9,1],[2,9,1]], 4, false, true,
+      'The top of a castle wall: a solid lower part with two raised teeth to hide behind.',
+      'dy 0-5 full; dy 6-8 only at even i (1x4: i = 0 and 2, two merlons; 1x2: i = 0, one merlon). Turn twice to move the teeth one stud along'),
+    stair: K('stair', 'Stairs', 'Bricks', [[3,9,2]], 4, false, true,
+      'Three steps in one piece, solid underneath. It climbs toward the side it faces.',
+      'column i is 3*(i+1) layers tall: rises 1 brick per stud toward r'),
+    plate: K('plate', 'Plate', 'Plates', P1([[1,1],[2,1],[3,1],[4,1],[6,1],[8,1],[2,2],[3,2],[4,2],[6,2],[8,2],[4,4],[8,4],[8,6],[8,8],[16,8],[16,16]]), 2, false, true,
+      'A thin flat piece, a third of a brick tall. Big plates make floors and bases.', 'full box'),
+    tile: K('tile', 'Smooth tile', 'Plates', P1([[2,1],[2,2],[4,2]]), 2, false, true,
+      'A thin plate with a smooth top, for floors and roads.', 'full box, no studs'),
+    slope: K('slope', 'Slope', 'Slopes and roofs', [[2,3,1],[2,3,2],[3,3,2]], 4, true, true,
+      'A brick with a slanted top that falls toward the side it faces. Flip it to slant the bottom.',
+      'full height over i=0, then falls to a 1-layer lip at the far end; a cell is filled when its centre is under the slant'),
+    roof: K('roof', 'Steep roof', 'Slopes and roofs', [[2,6,1],[2,6,2],[2,6,4]], 4, true, true,
+      'A steep roof piece, two bricks tall, that falls toward the side it faces.',
+      'like slope: full height over i=0, falling to a 1-layer lip at i=L; cells under the slant'),
+    ridge: K('ridge', 'Roof ridge', 'Slopes and roofs', [[2,6,2],[4,6,2]], 2, false, true,
+      'The peak of a roof: it falls both ways across its length.',
+      'triangle across j with the apex at the middle; cells whose centre is under it (lower half)'),
+    cone: K('cone', 'Cone', 'Slopes and roofs', [[2,6,2],[4,9,4],[6,12,6]], 1, false, true,
+      'A round pointed roof for the top of a tower.',
+      'round, narrowing to a point at the top; a cell is filled when its centre is inside the cone'),
+    arch: K('arch', 'Arch', 'Arches and windows', [[4,6,1],[6,6,1],[8,9,1]], 2, false, true,
+      'A brick bridge with an opening underneath: the top of a gate or a passage.',
+      'top 3 layers full; below them only the end legs i=0 and i=L-1; the 1x8 also fills i=1 and i=6 at dy 3-5 (the curve)'),
+    window: K('window', 'Window', 'Arches and windows', [[2,6,1]], 2, false, true,
+      'A window frame two bricks tall that you can look through.', 'dy 0 and dy 5 full (sill and lintel); dy 1-4 open'),
+    door: K('door', 'Doorway', 'Arches and windows', [[4,15,1]], 2, false, true,
+      'A doorway five bricks tall. The door stands open, so you can walk through.', 'i=0 and i=3 full (posts), dy 14 full (lintel); i=1-2 open below'),
+    fence: K('fence', 'Railing', 'Details', [[2,6,1],[4,6,1]], 2, false, true,
+      'A low railing that stops you from falling off a walkway.', 'full box, drawn as posts and rails'),
+    torch: K('torch', 'Wall torch', 'Details', [[1,3,1]], 4, false, false,
+      'A torch on a bracket. Fix it to a wall; it glows at night.', 'full box; the bracket is on the side away from r (against the wall), the flame leans toward r'),
+    flag: K('flag', 'Flag', 'Details', [[3,12,1]], 4, false, true,
+      'A pole with a flag on top. The flag flies toward the side it faces.', 'only the pole (i=0, all layers) is filled; the cloth hangs over i=1-2 at the top and is not solid')
+  };
+  var KIND_ORDER = ['brick', 'column', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'cone', 'arch', 'window', 'door', 'fence', 'torch', 'flag'];
+
+  /* ---------------- helpers ---------------- */
+  function num(v, d) { v = +v; return isFinite(v) ? v : d; }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function isInt(v) { return typeof v === 'number' && v === (v | 0); }
+  function cidx(x, y, z) { return x + GX * (y + GY * z); }
+  // the box size at r=0 of an oriented piece
+  function baseSize(k, r, sx, sy, sz) { return (r & 1) ? [sz, sy, sx] : [sx, sy, sz]; }
+  function normR(d, r) { r = r | 0; return d.rot === 4 ? (r & 3) : d.rot === 2 ? (r & 1) : 0; }
+  function shapeOk(p) {
+    if (!p || typeof p !== 'object') return false;
+    var d = KINDS.hasOwnProperty(p.k) ? KINDS[p.k] : null; if (!d) return false;
+    if (!isInt(p.x) || !isInt(p.y) || !isInt(p.z) || !isInt(p.sx) || !isInt(p.sy) || !isInt(p.sz)) return false;
+    var r = p.r == null ? 0 : p.r; if (!isInt(r) || r < 0 || r > 3) return false;
+    var b = baseSize(p.k, normR(d, r), p.sx, p.sy, p.sz);
+    for (var i = 0; i < d.sizes.length; i++) { var s = d.sizes[i]; if (s[0] === b[0] && s[1] === b[1] && s[2] === b[2]) return true; }
+    return false;
+  }
+  function inside(p) { return p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x + p.sx <= GX && p.y + p.sy <= GY && p.z + p.sz <= GZ; }
+  function validPiece(p) { return shapeOk(p) && inside(p); }
+  function normPiece(p) {
+    var d = KINDS[p.k];
+    return { k: p.k, x: p.x, y: p.y, z: p.z, sx: p.sx, sy: p.sy, sz: p.sz, r: normR(d, p.r), u: d.flip && p.u === 1 ? 1 : 0,
+      c: d.colorable ? clamp(Math.floor(num(p.c, 0)), 0, COLORS.length - 1) : 0 };
+  }
+
+  /* ---------------- shapes ---------------- */
+  // local cells [i, dy, j] at r=0 of kind k with base size L (along), H (layers), W (across); null = full box
+  function localShape(k, L, H, W) {
+    var o = [], i, j, dy;
+    function prof(len, h) {   // slope/roof profile height at the centre of column i
+      var out = [];
+      for (var c = 0; c < len; c++) {
+        var t = c + 0.5, hh = t <= 1 ? h : h - (h - 1) * (t - 1) / Math.max(1e-9, len - 1);
+        out.push(hh);
+      }
+      return out;
+    }
+    switch (k) {
+      case 'slope': case 'roof': {
+        var pr = prof(L, H);
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) if (dy + 0.5 <= pr[i] + 1e-9) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        return o;
+      }
+      case 'ridge':
+        for (j = 0; j < W; j++) {
+          var hc = H * (1 - Math.abs(j + 0.5 - W / 2) / (W / 2));
+          for (dy = 0; dy < H; dy++) if (dy + 0.5 <= hc + 1e-9) for (i = 0; i < L; i++) o.push([i, dy, j]);
+        }
+        return o;
+      case 'cone':
+        for (dy = 0; dy < H; dy++) {
+          var R = (W / 2) * (1 - (dy + 0.5) / H);
+          for (i = 0; i < L; i++) for (j = 0; j < W; j++) {
+            var a = i + 0.5 - L / 2, b = j + 0.5 - W / 2;
+            if (a * a + b * b <= R * R + 1e-9) o.push([i, dy, j]);
+          }
+        }
+        return o;
+      case 'arch':
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) {
+          var fill = dy >= H - 3 || i === 0 || i === L - 1 || (H >= 9 && L >= 8 && dy >= H - 6 && (i === 1 || i === L - 2));
+          if (fill) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        }
+        return o;
+      case 'window':
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) if (dy === 0 || dy === H - 1) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        return o;
+      case 'door':
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) if (i === 0 || i === L - 1 || dy === H - 1) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        return o;
+      case 'crenel':
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) if (dy < H - 3 || i % 2 === 0) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        return o;
+      case 'stair':
+        for (i = 0; i < L; i++) for (dy = 0; dy < Math.min(H, 3 * (i + 1)); dy++) for (j = 0; j < W; j++) o.push([i, dy, j]);
+        return o;
+      case 'flag':
+        for (dy = 0; dy < H; dy++) for (j = 0; j < W; j++) o.push([0, dy, j]);
+        return o;
+    }
+    return null;
+  }
+  var _shape = {};
+  // local box offsets [dx,dy,dz,...] of an oriented shaped piece, or null when it fills its whole box
+  function shapeOffs(k, sx, sy, sz, r, u) {
+    var d = KINDS[k]; if (!d) return null;
+    r = normR(d, r); u = d.flip && u === 1 ? 1 : 0;
+    var key = k + ',' + sx + ',' + sy + ',' + sz + ',' + r + ',' + u;
+    if (_shape.hasOwnProperty(key)) return _shape[key];
+    var b = baseSize(k, r, sx, sy, sz), L = b[0], H = b[1], W = b[2];
+    var loc = localShape(k, L, H, W), out = null;
+    if (loc) {
+      out = [];
+      for (var t = 0; t < loc.length; t++) {
+        var i = loc[t][0], dy = loc[t][1], j = loc[t][2], x, z;
+        if (u) dy = H - 1 - dy;
+        if (r === 0) { x = i; z = j; } else if (r === 1) { x = W - 1 - j; z = i; } else if (r === 2) { x = L - 1 - i; z = W - 1 - j; } else { x = j; z = L - 1 - i; }
+        out.push(x, dy, z);
+      }
+    }
+    _shape[key] = out;
+    return out;
+  }
+  function cellsOf(p, out) {
+    var off = shapeOffs(p.k, p.sx, p.sy, p.sz, p.r | 0, p.u | 0), x, y, z;
+    if (off) { for (var t = 0; t < off.length; t += 3) out.push(cidx(p.x + off[t], p.y + off[t + 1], p.z + off[t + 2])); }
+    else for (z = p.z; z < p.z + p.sz; z++) for (y = p.y; y < p.y + p.sy; y++) for (x = p.x; x < p.x + p.sx; x++) out.push(cidx(x, y, z));
+    return out;
+  }
+  function pieceCells(p) {
+    var out = []; if (!p || !KINDS.hasOwnProperty(p.k)) return out;
+    var sx = Math.max(0, p.sx | 0), sy = Math.max(0, p.sy | 0), sz = Math.max(0, p.sz | 0), x0 = p.x | 0, y0 = p.y | 0, z0 = p.z | 0;
+    var off = shapeOffs(p.k, sx, sy, sz, p.r | 0, p.u | 0);
+    if (off) { for (var t = 0; t < off.length; t += 3) out.push({ x: x0 + off[t], y: y0 + off[t + 1], z: z0 + off[t + 2] }); return out; }
+    for (var dz = 0; dz < sz; dz++) for (var dy = 0; dy < sy; dy++) for (var dx = 0; dx < sx; dx++) out.push({ x: x0 + dx, y: y0 + dy, z: z0 + dz });
+    return out;
+  }
+  var _mark = new Int32Array(NC), _stamp = 0;
+  function boxesMeet(a, b) {
+    return a.x < b.x + b.sx && b.x < a.x + a.sx && a.y < b.y + b.sy && b.y < a.y + a.sy && a.z < b.z + b.sz && b.z < a.z + a.sz;
+  }
+  // building (optional): also refuse pieces outside that set's own plate
+  function canPlace(pieces, piece, building) {
+    if (!validPiece(piece)) return false;
+    var pl = building && building.plate;
+    if (pl && (piece.x + piece.sx > pl.w || piece.z + piece.sz > pl.d)) return false;
+    var n = Array.isArray(pieces) ? pieces.length : 0, mine = cellsOf(piece, []), i, j;
+    _stamp++; if (_stamp > 2e9) { _mark.fill(0); _stamp = 1; }
+    for (i = 0; i < mine.length; i++) _mark[mine[i]] = _stamp;
+    var buf = [];
+    for (i = 0; i < n; i++) {
+      var q = pieces[i]; if (!q || q === piece || !validPiece(q) || !boxesMeet(piece, q)) continue;
+      buf.length = 0; cellsOf(q, buf);
+      for (j = 0; j < buf.length; j++) if (_mark[buf[j]] === _stamp) return false;
+    }
+    return true;
+  }
+  // Int16Array of piece indices (-1 = empty); invalid pieces and pieces clashing with earlier ones are left out
+  function occupancy(pieces) {
+    var occ = new Int16Array(NC).fill(-1), cb = [];
+    if (!Array.isArray(pieces)) return occ;
+    for (var i = 0; i < pieces.length && i < 32000; i++) {
+      var p = pieces[i]; if (!validPiece(p)) continue;
+      cb.length = 0; cellsOf(p, cb);
+      var clash = false, t;
+      for (t = 0; t < cb.length; t++) if (occ[cb[t]] >= 0) { clash = true; break; }
+      if (clash) continue;
+      for (t = 0; t < cb.length; t++) occ[cb[t]] = i;
+    }
+    return occ;
+  }
+  function pieceAt(occ, x, y, z) {
+    x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+    if (!occ || x < 0 || y < 0 || z < 0 || x >= GX || y >= GY || z >= GZ) return -1;
+    return occ[cidx(x, y, z)];
+  }
+  function solid(occ, x, y, z) {
+    x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+    if (y < 0) return true;                                  // the ground
+    if (x < 0 || z < 0 || x >= GX || y >= GY || z >= GZ) return false;
+    return !!occ && occ[cidx(x, y, z)] >= 0;
+  }
+  // same kind, box, position and (where it changes the shape) direction and flip; colour ignored
+  function samePiece(a, b) {
+    if (!a || !b || a.k !== b.k || !KINDS.hasOwnProperty(a.k)) return false;
+    if (a.x !== b.x || a.y !== b.y || a.z !== b.z || a.sx !== b.sx || a.sy !== b.sy || a.sz !== b.sz) return false;
+    var d = KINDS[a.k];
+    if (d.flip && ((a.u | 0) === 1) !== ((b.u | 0) === 1)) return false;
+    if (d.rot === 4 && ((a.r | 0) & 3) !== ((b.r | 0) & 3)) return false;
+    return true;
+  }
+  function keyOf(p) { var d = KINDS[p.k]; return p.k + ':' + p.x + ',' + p.y + ',' + p.z + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
+
+  /* ================= the gatehouse ================= */
+  // Designed in local studs: lx 0..19 (west to east), lz 0..13 (north/courtyard to south/front); the visitor comes from the south.
+  // Gate block lx 0..13, lz 4..11 (walls 1 stud thick, 7 bricks tall); tower lx 13..18, lz 8..13 (11 bricks + roof);
+  // stairs in the courtyard behind (lz 2..3) climbing west to the wall walk on top of the gate block.
+  var OX = 14, OZ = 17;     // where the footprint's min corner sits on the 48 x 48 plate
+  function makeGatehouse() {
+    var P = [], steps = [], chapters = [], cur = null;
+    function pc(k, lx, y, lz, base, r, c, u) {
+      r = r | 0; var s = (r & 1) ? [base[2], base[1], base[0]] : base;
+      return { k: k, x: OX + lx, y: y, z: OZ + lz, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, hint, list) {
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      var st = { title: title, pieces: idx }; if (hint) st.hint = hint;
+      cur.steps.push(st);
+    }
+    function typeKey(p) { var b = baseSize(p.k, p.r, p.sx, p.sy, p.sz); return p.k + ' ' + b.join('x') + ' c' + p.c; }
+    // split a list into steps of at most `max` pieces and 3 types, at least 2 pieces each
+    function chunked(title, hint, list, max) {
+      max = max || 6;
+      var parts = [], curp = [], types = {};
+      list.forEach(function (p) {
+        var t = typeKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= max || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      // a last part of one piece borrows one from the part before it
+      if (parts.length > 1 && parts[parts.length - 1].length === 1) {
+        var prev = parts[parts.length - 2], last = parts[parts.length - 1];
+        last.unshift(prev.pop());
+      }
+      parts.forEach(function (pp, n) { step(parts.length > 1 ? title + ' (' + (n + 1) + ' of ' + parts.length + ')' : title, n === 0 ? hint : null, pp); });
+    }
+
+    /* ---- walls: cells per course, minus openings; split into bonded bricks ---- */
+    var NCOURSE_GATE = 7, NCOURSE_TOWER = 12;
+    function wallCells(c) {
+      var cells = {};
+      function add(x, z) { cells[x + ',' + z] = [x, z]; }
+      var x, z;
+      if (c < NCOURSE_GATE) {
+        for (z = 4; z <= 11; z++) add(0, z);          // left (west) wall
+        for (x = 0; x <= 13; x++) add(x, 4);          // back wall
+        for (x = 0; x <= 12; x++) add(x, 11);         // front wall
+        for (z = 4; z <= 7; z++) add(13, z);          // right wall behind the tower
+      }
+      for (z = 8; z <= 13; z++) { add(13, z); add(18, z); }   // tower west (shared with the gate block) and east walls
+      for (x = 13; x <= 18; x++) { add(x, 8); add(x, 13); }   // tower north and south walls
+      return cells;
+    }
+    // openings and special pieces: which (x,z) cells of course c they take
+    var openings = [];
+    function opening(c0, c1, cells) { openings.push({ c0: c0, c1: c1, cells: cells }); }
+    var gap = []; for (var gx = 4; gx <= 9; gx++) { gap.push([gx, 11], [gx, 4]); }
+    opening(0, 3, gap);                                             // the gate passage below the arches
+    var archCells = []; for (gx = 3; gx <= 10; gx++) archCells.push([gx, 11], [gx, 4]);
+    opening(4, 6, archCells);                                       // front and back arches
+    opening(0, 4, [[13, 8], [13, 9], [13, 10], [13, 11]]);          // tower doorway
+    opening(3, 4, [[0, 7], [0, 8]]);                                // window in the left wall
+    opening(3, 4, [[14, 13], [15, 13]]);                            // tower front window
+    opening(3, 4, [[18, 9], [18, 10]]);                             // tower side window
+    opening(9, 10, [[14, 13], [15, 13]]);                            // tower upper window
+    function courseRuns(c) {
+      var cells = wallCells(c);
+      openings.forEach(function (o) { if (c >= o.c0 && c <= o.c1) o.cells.forEach(function (q) { delete cells[q[0] + ',' + q[1]]; }); });
+      var has = function (x, z) { return cells.hasOwnProperty(x + ',' + z); };
+      var runs = [], owner = {};
+      function take(alongX) {
+        Object.keys(cells).map(function (k) { return cells[k]; }).sort(function (a, b) { return alongX ? (a[1] - b[1] || a[0] - b[0]) : (a[0] - b[0] || a[1] - b[1]); })
+          .forEach(function (q) {
+            var k = q[0] + ',' + q[1]; if (owner[k]) return;
+            var px = alongX ? q[0] - 1 : q[0], pz = alongX ? q[1] : q[1] - 1;
+            if (has(px, pz) && !owner[px + ',' + pz]) return;    // not the start of a run
+            var run = [];
+            while (true) {
+              var xx = alongX ? q[0] + run.length : q[0], zz = alongX ? q[1] : q[1] + run.length;
+              if (!has(xx, zz) || owner[xx + ',' + zz]) break;
+              run.push([xx, zz]);
+            }
+            if (run.length >= 2) { var R = { cells: run, alongX: alongX }; run.forEach(function (rq) { owner[rq[0] + ',' + rq[1]] = R; }); runs.push(R); }
+          });
+      }
+      // bonding: even courses let the walls along X run through the corners, odd courses the walls along Z
+      take(c % 2 === 0); take(c % 2 !== 0);
+      // a lone cell next to the end of a run: extend that run, or take its end cell to make a 2-stud brick round the corner
+      Object.keys(cells).forEach(function (k) {
+        if (owner[k]) return;
+        var q = cells[k], best = null;
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (dv) {
+          if (best) return;
+          var nk = (q[0] + dv[0]) + ',' + (q[1] + dv[1]), R = owner[nk]; if (!R) return;
+          var first = R.cells[0], last = R.cells[R.cells.length - 1], atEnd = (first[0] + ',' + first[1]) === nk || (last[0] + ',' + last[1]) === nk;
+          if (!atEnd) return;
+          var axisX = dv[0] !== 0;
+          if (R.alongX === axisX) { best = { R: R, extend: true, atStart: (first[0] + ',' + first[1]) === nk }; }
+          else if (R.cells.length >= 3) best = { R: R, extend: false, atStart: (first[0] + ',' + first[1]) === nk, axisX: axisX, nk: nk };
+        });
+        if (!best) { var S = { cells: [q], alongX: true }; owner[k] = S; runs.push(S); return; }
+        if (best.extend) { if (best.atStart) best.R.cells.unshift(q); else best.R.cells.push(q); owner[k] = best.R; return; }
+        var n = best.atStart ? best.R.cells.shift() : best.R.cells.pop();
+        var pair = [q, n].sort(function (a, b) { return (a[0] - b[0]) || (a[1] - b[1]); });
+        var T = { cells: pair, alongX: best.axisX }; owner[k] = T; owner[best.nk] = T; runs.push(T);
+      });
+      return runs.map(function (R) { return { x: R.cells[0][0], z: R.cells[0][1], len: R.cells.length, alongX: R.alongX }; });
+    }
+    var OK_LEN = { 1: 1, 2: 1, 3: 1, 4: 1, 6: 1, 8: 1 };
+    // cut a run into bricks: joints on a 4-stud grid that shifts by 2 every course, so joints never line up
+    function splitRun(a, len, c) {
+      var cuts = [0];
+      for (var k = a + 1; k < a + len; k++) if (((k + 2 * (c % 2)) % 4 + 4) % 4 === 0) cuts.push(k - a);
+      cuts.push(len);
+      var ls = []; for (var i = 1; i < cuts.length; i++) ls.push(cuts[i] - cuts[i - 1]);
+      // no lone 1x1 at the ends of a run when it can join its neighbour
+      if (ls.length > 1 && ls[0] === 1 && OK_LEN[ls[1] + 1]) { ls[1] += 1; ls.shift(); }
+      if (ls.length > 1 && ls[ls.length - 1] === 1 && OK_LEN[ls[ls.length - 2] + 1]) { ls[ls.length - 2] += 1; ls.pop(); }
+      // otherwise borrow a stud from the neighbour (4+1 -> 3+2)
+      if (ls.length > 1 && ls[0] === 1 && ls[1] >= 3) { ls[0] = 2; ls[1] -= 1; }
+      if (ls.length > 1 && ls[ls.length - 1] === 1 && ls[ls.length - 2] >= 3) { ls[ls.length - 1] = 2; ls[ls.length - 2] -= 1; }
+      var out = [];
+      ls.forEach(function (l) { if (OK_LEN[l]) out.push(l); else if (l === 5) out.push(3, 2); else if (l === 7) out.push(4, 3); else out.push(l); });
+      return out;
+    }
+    function zoneOf(x, z) { return (x >= 13 && z >= 8) ? 'tower' : z === 4 ? 'back' : z === 11 ? 'front' : x === 0 ? 'left' : 'right'; }
+    function colourOf(c, zone) { if (c === 0) return C_DARK; if (c === 6) return C_SAND; if (zone === 'tower' && c >= 7) return C_WHITE; return C_LIGHT; }
+    function courseBricks(c) {
+      var runs = courseRuns(c), out = { left: [], back: [], front: [], right: [], tower: [] };
+      runs.forEach(function (rn) {
+        var a = rn.alongX ? rn.x : rn.z, off = 0;
+        splitRun(a, rn.len, c).forEach(function (l) {
+          var lx = rn.alongX ? rn.x + off : rn.x, lz = rn.alongX ? rn.z : rn.z + off;
+          var zone = zoneOf(lx, lz);
+          out[zone].push(pc('brick', lx, 1 + 3 * c, lz, [l, 3, 1], rn.alongX ? 0 : 1, colourOf(c, zone)));
+          off += l;
+        });
+      });
+      Object.keys(out).forEach(function (k) { out[k].sort(function (p, q) { return (p.z - q.z) || (p.x - q.x); }); });
+      return out;
+    }
+    function wallSteps(c, extras) {
+      var b = courseBricks(c), n = c + 1, y = 1 + 3 * c;
+      var gate = b.left.concat(b.back), gate2 = b.front.concat(b.right);
+      if (gate.length) chunked('Course ' + n + ': back and left walls', extras.hintGate, gate);
+      if (gate2.length) chunked('Course ' + n + ': front and right walls', extras.hintFront, gate2);
+      if (b.tower.length) chunked('Course ' + n + ': tower' + (c >= NCOURSE_GATE ? '' : ' walls'), extras.hintTower, b.tower);
+      return y;
+    }
+
+    /* ---- chapter 1: foundation ---- */
+    chapter('Foundation');
+    step('The back base plates', 'Lay the big grey plates flat on the green ground, side by side.', [
+      pc('plate', 0, 0, 0, [8, 1, 8], 0, C_GREY), pc('plate', 8, 0, 0, [8, 1, 8], 0, C_GREY), pc('plate', 16, 0, 0, [8, 1, 4], 1, C_GREY)]);
+    step('The front base plates', 'These go in front of the first row, closing the gaps.', [
+      pc('plate', 0, 0, 8, [8, 1, 6], 0, C_GREY), pc('plate', 8, 0, 8, [8, 1, 6], 0, C_GREY), pc('plate', 16, 0, 8, [4, 1, 4], 0, C_GREY), pc('plate', 16, 0, 12, [4, 1, 2], 0, C_GREY)]);
+    step('A sandy road through the gate', 'Smooth tiles make the road; the gate will stand over it.', [
+      pc('tile', 4, 1, 5, [4, 1, 2], 0, C_SAND), pc('tile', 8, 1, 5, [2, 1, 2], 0, C_SAND), pc('tile', 4, 1, 7, [2, 1, 2], 0, C_SAND),
+      pc('tile', 6, 1, 7, [4, 1, 2], 0, C_SAND), pc('tile', 4, 1, 9, [4, 1, 2], 0, C_SAND), pc('tile', 8, 1, 9, [2, 1, 2], 0, C_SAND)]);
+    step('The road out front', 'Two more tiles lead the road out of the gate.', [
+      pc('tile', 4, 1, 12, [4, 1, 2], 0, C_SAND), pc('tile', 8, 1, 12, [2, 1, 2], 0, C_SAND)]);
+
+    /* ---- chapter 2: walls (courses 1 to 4) ---- */
+    chapter('Walls');
+    step('The tower doorway', 'The doorway stands on the base plate. The walls will be built around it.', [
+      pc('door', 13, 1, 8, [4, 15, 1], 1, C_WOOD)].concat(courseBricks(0).tower.slice(0, 2)));
+    var b0 = courseBricks(0), firstTower = b0.tower.slice(2);
+    chunked('Course 1: back and left walls', 'Dark bricks for the bottom row. Leave the gap in the middle: the road runs through it.', b0.left.concat(b0.back));
+    chunked('Course 1: front and right walls', 'Leave the same gap here: this is the front of the gate.', b0.front.concat(b0.right));
+    if (firstTower.length) chunked('Course 1: tower walls', 'The tower is a hollow square next to the gate.', firstTower);
+    wallSteps(1, { hintGate: 'Each brick covers a joint of the row below, like a real wall.', hintFront: null, hintTower: null });
+    wallSteps(2, { hintGate: null, hintFront: null, hintTower: null });
+    step('Three windows', 'One in the left wall and two in the tower, three bricks above the floor.', [
+      pc('window', 0, 10, 7, [2, 6, 1], 1, C_WOOD), pc('window', 14, 10, 13, [2, 6, 1], 0, C_WOOD), pc('window', 18, 10, 9, [2, 6, 1], 1, C_WOOD)]);
+    wallSteps(3, { hintGate: 'Build the row around the windows; they are two bricks tall.', hintFront: 'The gate posts are now four bricks tall.', hintTower: null });
+
+    /* ---- chapter 3: gate arch (courses 5 to 7 of the gate) ---- */
+    chapter('Gate arch');
+    step('The two gate arches', 'Each arch rests on the gate posts, front and back.', [
+      pc('arch', 3, 13, 11, [8, 9, 1], 0, C_SAND), pc('arch', 3, 13, 4, [8, 9, 1], 0, C_SAND)]);
+    wallSteps(4, { hintGate: 'The bricks butt up against the ends of the arches.', hintFront: null, hintTower: null });
+    wallSteps(5, { hintGate: 'This row closes over the window.', hintFront: null, hintTower: 'This row closes over the doorway and the windows.' });
+    wallSteps(6, { hintGate: 'The last row of the gate walls: now they are level with the top of the arches.', hintFront: null, hintTower: null });
+
+    /* ---- chapter 4: wall walk ---- */
+    chapter('Wall walk');
+    step('The wall walk floor', 'Two big plates roof over the gate. This is the floor of the wall walk.', [
+      pc('plate', 0, 22, 4, [8, 1, 8], 0, C_GREY), pc('plate', 8, 22, 4, [8, 1, 4], 1, C_GREY)]);
+    step('Finish the floor edges', 'Thin plates fill the last strip next to the tower.', [
+      pc('plate', 12, 22, 4, [8, 1, 1], 1, C_GREY), pc('plate', 13, 22, 4, [4, 1, 1], 1, C_GREY)]);
+    step('Battlements over the gate', 'The teeth line up with the tower; the last tooth touches the tower wall.', [
+      pc('crenel', 1, 23, 11, [4, 9, 1], 2, C_LIGHT), pc('crenel', 5, 23, 11, [4, 9, 1], 2, C_LIGHT), pc('crenel', 9, 23, 11, [4, 9, 1], 2, C_LIGHT)]);
+    step('Battlements on the left side', 'These run along the left edge; the corner gets a tooth.', [
+      pc('crenel', 0, 23, 4, [4, 9, 1], 3, C_LIGHT), pc('crenel', 0, 23, 8, [4, 9, 1], 3, C_LIGHT)]);
+    step('Railings at the back', 'Leave the two-stud gap open: the stairs will arrive there.', [
+      pc('fence', 1, 23, 4, [4, 6, 1], 0, C_WOOD), pc('fence', 5, 23, 4, [4, 6, 1], 0, C_WOOD), pc('fence', 11, 23, 4, [2, 6, 1], 0, C_WOOD), pc('fence', 13, 23, 4, [4, 6, 1], 1, C_WOOD)]);
+    step('Stair base', 'Stack the wide bricks behind the gate: a low block and a tall pillar of four.', [
+      pc('brick', 16, 1, 2, [2, 3, 2], 0, C_GREY), pc('brick', 13, 1, 2, [3, 3, 2], 0, C_GREY),
+      pc('brick', 10, 1, 2, [3, 3, 2], 0, C_GREY), pc('brick', 10, 4, 2, [3, 3, 2], 0, C_GREY), pc('brick', 10, 7, 2, [3, 3, 2], 0, C_GREY), pc('brick', 10, 10, 2, [3, 3, 2], 0, C_GREY)]);
+    step('Two flights of stairs', 'Both flights climb toward the gate side, up to the gap in the railing.', [
+      pc('stair', 13, 4, 2, [3, 9, 2], 2, C_GREY), pc('stair', 10, 13, 2, [3, 9, 2], 2, C_GREY)]);
+
+    /* ---- chapter 5: tower ---- */
+    chapter('Tower');
+    wallSteps(7, { hintTower: 'Above the wall walk the tower is white plaster.' });
+    wallSteps(8, { hintTower: null });
+    step('The high window', 'It looks out over the road, high above the gate.', [pc('window', 14, 28, 13, [2, 6, 1], 0, C_WOOD)].concat(courseBricks(9).tower.slice(0, 1)));
+    chunked('Course 10: tower', null, courseBricks(9).tower.slice(1));
+    wallSteps(10, { hintTower: null });
+    wallSteps(11, { hintTower: 'The top row of the tower.' });
+
+    /* ---- chapter 6: roof and details ---- */
+    chapter('Roof and details');
+    step('The pointed roof', 'The big plate sticks out one stud all round; the cone sits in the middle.', [
+      pc('plate', 12, 37, 7, [8, 1, 8], 0, C_WOOD), pc('cone', 13, 38, 8, [6, 12, 6], 0, C_ROOF)]);
+    step('Torches and a flag', 'The torches hang on the front wall beside the arch; the flag stands on the corner tooth.', [
+      pc('torch', 2, 16, 12, [1, 3, 1], 1, 0), pc('torch', 11, 16, 12, [1, 3, 1], 1, 0), pc('flag', 0, 32, 11, [3, 12, 1], 0, C_ROOF)]);
+
+    // size and bounds
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      if (p.k === 'flag') { maxy = Math.max(maxy, p.y + p.sy); return; }   // the cloth is not part of the footprint
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz); maxy = Math.max(maxy, p.y + p.sy);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'gatehouse', name: 'Castle gatehouse',
+      blurb: 'A stone gatehouse with a tall arch, a wall walk with battlements and a tower with a pointed red roof.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: OX, y: 0, z: OZ },
+      // extras: the gate passage cells (absolute) and the total step count
+      gate: { x0: OX + 4, x1: OX + 9, z0: OZ + 4, z1: OZ + 11, side: 'south', spawnZ: OZ + 17.5 },
+      stepCount: nSteps,
+      // version 3
+      plate: { w: 48, d: 48 }, icon: 'arch', difficulty: 1
+    };
+  }
+
+  /* ================= the castle (version 3) =================
+     A complete small castle on its own 72 x 72 plate. Absolute plate studs: x 0..71 west to east, z 0..71 north to south (the gate faces +Z).
+     Heights in layers (a brick = 3 layers). Colours: stone grey walls on a dark stone course, sand trim, white plaster keep, brick-red roofs, slate cone.
+     PLAN (footprint x 8..63, z 4..59, 56 x 56 studs, on 16x16 dark stone plates):
+       - four 8 x 8 corner towers, 10 courses (y 1..30) and a floor plate at 31: NW (x 8..15, z 4..11), NE (56..63, 4..11), SW (8..15, 52..59), SE (56..63, 52..59);
+       - curtain walls 2 studs thick between them, 7 courses (y 1..21): north z 7..8, south z 55..56, west x 11..12, east x 59..60;
+       - the gate in the south wall: opening x 33..38 under two 1x8 sand arches (y 13..21); a sand road runs from the plate edge through it to the keep;
+       - the keep against the north wall (x 23..48, z 7..18): a hall (light stone, door at x 34..37) with an arcade of six sand columns and three arches
+         (z 14), wooden stairs (z 11..12) up to the upper floor (plates at y 22); a white upper storey (z 7..14, y 23..37) that the north wall walk
+         passes through (doors at both ends), a terrace with battlements over the front aisle (z 15..18), and a steep brick-red roof
+         (three rows of roof pieces a side, a ridge at y 56) between two stepped white gables with flags;
+       - the wall walk (plates at y 22, stand at 23, battlements on the outer line) runs round all four walls; a stair at each end climbs into the
+         tower tops (stand at 32): SW and SE open with battlements and flags, NE a lookout of columns and railings under a red cone, NW taller with a
+         room (doors from both walks, 7 courses) under a slate cone (tip at layer 65);
+       - courtyard: a roofed well and two stairs (west and east) up to the wall walk.
+     NEW SIZES (existing kinds; sizes are [length, layers, width] at r = 0):
+       - plate [16, 1, 16] and [16, 1, 8]: big flat plates, full boxes with studs on top (the foundation).
+       - crenel [2, 9, 1]: a 1x2 battlement: layers 0-5 solid across both studs, layers 6-8 only at i = 0 (one merlon at the start of the
+         piece, as the 1x4 has merlons at i = 0 and 2). r = 2 puts the merlon at the other end.
+     No new kinds. */
+  function makeCastle() {
+    var P = [], chapters = [], cur = null;
+    var C_BRICKRED = 5, C_GREEN = 9, C_SKY = 10, C_YELLOW = 11;
+    // a piece from its oriented box: finds the size and r (r 0 or 1 for two-way kinds)
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('castle: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    // a turned piece from its r = 0 size
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = (r & 1) ? [base[2], base[1], base[0]] : base;
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    // split a list into steps of at most `max` pieces and 3 distinct parts, sizes as even as possible, never a lone piece
+    function steps(title, list, max) {
+      max = max || 8;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      if (parts.length === 1 && parts[0].length === 1) throw new Error('castle: a step of one piece: ' + title);
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+    function byType(list) { return list.slice().sort(function (a, b) { return partKey(a) < partKey(b) ? -1 : partKey(a) > partKey(b) ? 1 : 0; }); }
+
+    /* ---- run splitting: joints on a grid of G studs that shifts by G/2 each course (bonded like brickwork) ---- */
+    var LEN_OK = { 1: 1, 2: 1, 3: 1, 4: 1, 6: 1, 8: 1 };
+    function dec(n) { if (LEN_OK[n]) return [n]; if (n === 5) return [3, 2]; if (n === 7) return [4, 3]; return [8].concat(dec(n - 8)); }
+    function splitRun(a, b, off, G) {
+      var cuts = [a], k, i;
+      for (k = a + 1; k <= b; k++) if (((k + off) % G + G) % G === 0) cuts.push(k);
+      cuts.push(b + 1);
+      var ls = []; for (i = 1; i < cuts.length; i++) ls.push(cuts[i] - cuts[i - 1]);
+      if (ls.length > 1 && ls[0] === 1 && LEN_OK[ls[1] + 1]) { ls[1] += 1; ls.shift(); }
+      if (ls.length > 1 && ls[ls.length - 1] === 1 && LEN_OK[ls[ls.length - 2] + 1]) { ls[ls.length - 2] += 1; ls.pop(); }
+      var out = []; ls.forEach(function (l) { out = out.concat(dec(l)); });
+      return out;
+    }
+    function minus(a, b, gaps) {   // [a,b] minus gap intervals -> list of [a,b]
+      var iv = [[a, b]];
+      (gaps || []).forEach(function (g) {
+        var nx = [];
+        iv.forEach(function (r) {
+          if (g[1] < r[0] || g[0] > r[1]) { nx.push(r); return; }
+          if (g[0] > r[0]) nx.push([r[0], g[0] - 1]);
+          if (g[1] < r[1]) nx.push([g[1] + 1, r[1]]);
+        });
+        iv = nx;
+      });
+      return iv;
+    }
+    // all ways to cut n studs into brick lengths, with at most `most` pieces
+    var _comps = {};
+    function comps(n, most) {
+      var key = n + ',' + most; if (_comps[key]) return _comps[key];
+      var out = [];
+      (function rec(left, acc) {
+        if (left === 0) { out.push(acc.slice()); return; }
+        if (acc.length >= most) return;
+        [8, 6, 4, 3, 2, 1].forEach(function (l) { if (l <= left) { acc.push(l); rec(left - l, acc); acc.pop(); } });
+      })(n, []);
+      return (_comps[key] = out);
+    }
+    // bricks for a straight wall: along X (o = z of its first row) or along Z (o = x), w = 1 or 2 studs thick.
+    // Each run is cut into as few bricks as it can be while its joints miss the joints of the course below on the same line (bonding).
+    var lastJoints = {};
+    function wall(alongX, a, b, o, w, y, gaps, off, G, c) {
+      var out = [], line = (alongX ? 'x' : 'z') + o + ':' + w, prev = lastJoints[line] && lastJoints[line].y === y - 3 ? lastJoints[line].j : {}, joints = {};
+      minus(a, b, gaps).forEach(function (r) {
+        var n = r[1] - r[0] + 1, minP = Math.ceil(n / 8) + (n % 8 === 5 || n % 8 === 7 ? 1 : 0), best = null;
+        comps(n, minP + 1).forEach(function (ls) {
+          var at = r[0], hit = 0, ones = 0;
+          for (var i = 0; i < ls.length; i++) { if (ls[i] === 1) ones++; at += ls[i]; if (i < ls.length - 1 && prev[at]) hit++; }
+          var score = ls.length * 2 + hit * 5 + ones * 1.5 + (ls[0] === 1 || ls[ls.length - 1] === 1 ? 1 : 0);
+          if (!best || score < best.score) best = { score: score, ls: ls };
+        });
+        var at = r[0];
+        best.ls.forEach(function (l, i) {
+          out.push(alongX ? box('brick', at, y, o, l, 3, w, c) : box('brick', o, y, at, w, 3, l, c));
+          at += l; if (i < best.ls.length - 1) joints[at] = 1;
+        });
+      });
+      lastJoints[line] = { y: y, j: joints };
+      return out;
+    }
+    function gapsAt(list, c) { return list.filter(function (g) { return c >= g.c0 && c <= g.c1; }).map(function (g) { return [g.a, g.b]; }); }
+
+    /* ---- layout ---- */
+    var WALL_C = 7, TOWER_C = 10, WALK_Y = 22, TOP_Y = 31;          // curtain courses, tower courses, wall walk plate, tower platform plate
+    var TW = { NW: [8, 4], NE: [56, 4], SW: [8, 52], SE: [56, 52] };
+    function courseY(c) { return 1 + 3 * c; }
+    function wallColour(c) { return c === 0 ? C_DARK : c === WALL_C - 1 ? C_SAND : C_GREY; }
+    function towerColour(c) { return c === 0 ? C_DARK : c === TOWER_C - 1 ? C_SAND : C_GREY; }
+    // curtain walls: {alongX, a, b, o} and their openings per course
+    var WALLS = {
+      S: { alongX: true, a: 16, b: 55, o: 55, gaps: [{ c0: 0, c1: 3, a: 33, b: 38 }, { c0: 4, c1: 6, a: 32, b: 39 }] },
+      W: { alongX: false, a: 12, b: 51, o: 11, gaps: [] },
+      N: { alongX: true, a: 16, b: 55, o: 7, gaps: [] },
+      E: { alongX: false, a: 12, b: 51, o: 59, gaps: [] }
+    };
+    function curtainCourse(id, c) { var W = WALLS[id]; return wall(W.alongX, W.a, W.b, W.o, 2, courseY(c), gapsAt(W.gaps, c), c % 2 ? 4 : 0, 8, wallColour(c)); }
+    // tower openings: side letter, interval along the side, courses
+    var TOWER_GAPS = {
+      NW: [{ side: 'N', c0: 4, c1: 5, a: 11, b: 12 }, { side: 'W', c0: 4, c1: 5, a: 7, b: 8 }],
+      NE: [{ side: 'N', c0: 4, c1: 5, a: 59, b: 60 }, { side: 'E', c0: 4, c1: 5, a: 7, b: 8 }],
+      SW: [{ side: 'W', c0: 4, c1: 5, a: 55, b: 56 }],
+      SE: [{ side: 'E', c0: 4, c1: 5, a: 55, b: 56 }]
+    };
+    // one course of an 8 x 8 ring (1 stud thick). Even courses: north and south sides run the full 8; odd: west and east.
+    function ringCourse(tx, tz, c, y, gaps, col) {
+      var even = c % 2 === 0, out = [];
+      function g(side) { return gaps.filter(function (q) { return q.side === side && c >= q.c0 && c <= q.c1; }).map(function (q) { return [q.a, q.b]; }); }
+      var xa = even ? tx : tx + 1, xb = even ? tx + 7 : tx + 6, za = even ? tz + 1 : tz, zb = even ? tz + 6 : tz + 7;
+      out = out.concat(wall(true, xa, xb, tz, 1, y, g('N'), 0, 0, col), wall(true, xa, xb, tz + 7, 1, y, g('S'), 0, 0, col),
+        wall(false, za, zb, tx, 1, y, g('W'), 0, 0, col), wall(false, za, zb, tx + 7, 1, y, g('E'), 0, 0, col));
+      return out;
+    }
+    function towerCourse(id, c) { var t = TW[id]; return ringCourse(t[0], t[1], c, courseY(c), TOWER_GAPS[id], towerColour(c)); }
+    function towerWindows(id) {
+      return TOWER_GAPS[id].map(function (q) {
+        var t = TW[id], y = courseY(q.c0);
+        if (q.side === 'N') return pc('window', q.a, y, t[1], [2, 6, 1], 0, C_WOOD);
+        if (q.side === 'S') return pc('window', q.a, y, t[1] + 7, [2, 6, 1], 0, C_WOOD);
+        if (q.side === 'W') return pc('window', t[0], y, q.a, [2, 6, 1], 1, C_WOOD);
+        return pc('window', t[0] + 7, y, q.a, [2, 6, 1], 1, C_WOOD);
+      });
+    }
+    // battlements round a ring of cells: try every way of giving the four corners to a side, keep the one with fewest bare studs
+    function crenelRing(tx, tz, y, gapCells, col) {
+      var gap = {}; gapCells.forEach(function (q) { gap[q[0] + ',' + q[1]] = 1; });
+      var best = null;
+      for (var m = 0; m < 16; m++) {
+        // corner ownership bits: NW, NE, SW, SE -> 1 = the north/south side owns it, 0 = the west/east side
+        var nw = m & 1, ne = (m >> 1) & 1, sw = (m >> 2) & 1, se = (m >> 3) & 1;
+        var sides = [
+          { alongX: true, o: tz, a: tx + (nw ? 0 : 1), b: tx + 7 - (ne ? 0 : 1) },
+          { alongX: true, o: tz + 7, a: tx + (sw ? 0 : 1), b: tx + 7 - (se ? 0 : 1) },
+          { alongX: false, o: tx, a: tz + (nw ? 1 : 0), b: tz + 7 - (sw ? 1 : 0) },
+          { alongX: false, o: tx + 7, a: tz + (ne ? 1 : 0), b: tz + 7 - (se ? 1 : 0) }];
+        var pieces = [], bare = 0;
+        sides.forEach(function (s) {
+          var run = [];
+          function flush() {
+            if (!run.length) return;
+            var at = run[0], L = run.length;
+            while (L >= 4) { pieces.push(s.alongX ? pc('crenel', at, y, s.o, [4, 9, 1], 0, col) : pc('crenel', s.o, y, at, [4, 9, 1], 1, col)); at += 4; L -= 4; }
+            if (L >= 2) { pieces.push(s.alongX ? pc('crenel', at, y, s.o, [2, 9, 1], 0, col) : pc('crenel', s.o, y, at, [2, 9, 1], 1, col)); at += 2; L -= 2; }
+            bare += L; run = [];
+          }
+          for (var v = s.a; v <= s.b; v++) {
+            var key = s.alongX ? v + ',' + s.o : s.o + ',' + v;
+            if (gap[key]) flush(); else run.push(v);
+          }
+          flush();
+        });
+        var score = bare * 100 + pieces.length;
+        if (!best || score < best.score) best = { score: score, pieces: pieces };
+      }
+      return best.pieces;
+    }
+
+    function tooth(list, far) {   // the merlon cell (top layer) of a battlement list that lies farthest from `far` (x, z)
+      var best = null, bd = -1;
+      list.forEach(function (p) {
+        pieceCells(p).forEach(function (q) {
+          if (q.y !== p.y + p.sy - 1) return;
+          var d = Math.abs(q.x + 0.5 - far[0]) + Math.abs(q.z + 0.5 - far[1]);
+          if (d > bd) { bd = d; best = q; }
+        });
+      });
+      return best;
+    }
+
+    /* ================= 1: foundation ================= */
+    chapter('Foundation');
+    function F16(x, z) { return box('plate', x, 0, z, 16, 1, 16, C_DARK); }
+    step('Three big plates', [F16(8, 36), F16(24, 36), F16(40, 36)]);
+    step('Three more behind them', [F16(8, 20), F16(24, 20), F16(40, 20)]);
+    step('The back row', [F16(8, 4), F16(24, 4), F16(40, 4)]);
+    step('The front strip', [box('plate', 8, 0, 52, 16, 1, 8, C_DARK), box('plate', 24, 0, 52, 16, 1, 8, C_DARK), box('plate', 40, 0, 52, 16, 1, 8, C_DARK)]);
+    step('The east strip and the corner', [box('plate', 56, 0, 4, 8, 1, 16, C_DARK), box('plate', 56, 0, 20, 8, 1, 16, C_DARK),
+      box('plate', 56, 0, 36, 8, 1, 16, C_DARK), box('plate', 56, 0, 52, 8, 1, 8, C_DARK)]);
+    var road = []; for (var rz = 68; rz >= 60; rz -= 4) road.push(box('tile', 35, 0, rz, 2, 1, 4, C_SAND));
+    road.push(box('tile', 35, 1, 57, 2, 1, 2, C_SAND), box('tile', 34, 1, 55, 4, 1, 2, C_SAND));
+    step('The road to the gate', road);
+
+    /* ================= 2: south wall and gate ================= */
+    chapter('South wall and gate');
+    for (var c = 0; c < WALL_C; c++) {
+      if (c === 4) {
+        step('The two gate arches', [pc('arch', 32, 13, 55, [8, 9, 1], 0, C_SAND), pc('arch', 32, 13, 56, [8, 9, 1], 0, C_SAND)]);
+        step('Windows in the front towers', towerWindows('SW').concat(towerWindows('SE')));
+      }
+      steps('South wall, course ' + (c + 1), curtainCourse('S', c));
+      steps('Front towers, course ' + (c + 1), byType(towerCourse('SW', c).concat(towerCourse('SE', c))));
+    }
+
+    /* ================= 3: west wall ================= */
+    chapter('West wall');
+    for (c = 0; c < WALL_C; c++) {
+      steps('West wall, course ' + (c + 1), curtainCourse('W', c));
+      if (c % 2 === 1) steps('North-west tower, courses ' + c + ' and ' + (c + 1), towerCourse('NW', c - 1).concat(towerCourse('NW', c)));
+      if (c === 3) step('Windows in the north-west tower', towerWindows('NW'));
+    }
+    steps('North-west tower, course 7', towerCourse('NW', 6));
+
+    /* ================= 4: north wall ================= */
+    chapter('North wall');
+    for (c = 0; c < WALL_C; c++) {
+      if (c % 2 === 1) steps('North-east tower, courses ' + c + ' and ' + (c + 1), towerCourse('NE', c - 1).concat(towerCourse('NE', c)));
+      if (c === 3) step('Windows in the north-east tower', towerWindows('NE'));
+      steps('North wall, course ' + (c + 1), curtainCourse('N', c));
+    }
+    steps('North-east tower, course 7', towerCourse('NE', 6));
+
+    /* ================= 5: east wall and the well ================= */
+    chapter('East wall and the well');
+    function well(k) {
+      var y = 1 + 3 * k, c0 = C_LIGHT;
+      return k % 2 === 0 ? [box('brick', 22, y, 30, 4, 3, 1, c0), box('brick', 22, y, 33, 4, 3, 1, c0), box('brick', 22, y, 31, 1, 3, 2, c0), box('brick', 25, y, 31, 1, 3, 2, c0)]
+        : [box('brick', 22, y, 30, 1, 3, 4, c0), box('brick', 25, y, 30, 1, 3, 4, c0), box('brick', 23, y, 30, 2, 3, 1, c0), box('brick', 23, y, 33, 2, 3, 1, c0)];
+    }
+    var WELL = [];
+    WELL.push(['The other side of the well roof', [pc('roof', 22, 17, 32, [2, 6, 4], 1, C_BRICKRED), box('ridge', 22, 23, 31, 4, 6, 2, C_DARK)]]);
+    WELL.push(['A round well: the first ring', well(0).concat([box('plate', 23, 1, 31, 2, 1, 2, C_SKY)])]);
+    WELL.push(['The second ring and two posts', well(1).concat([box('column', 22, 7, 31, 1, 9, 1, C_WOOD), box('column', 25, 7, 31, 1, 9, 1, C_WOOD)])]);
+    WELL.push(['A little roof over the well', [box('plate', 22, 16, 30, 4, 1, 4, C_WOOD), pc('roof', 22, 17, 30, [2, 6, 4], 3, C_BRICKRED)]]);
+    for (c = 0; c < WALL_C; c++) {
+      steps('East wall, course ' + (c + 1), curtainCourse('E', c));
+      if (c >= 1 && c <= 3) step(WELL[c][0], WELL[c][1]);
+      if (c === 4) step(WELL[0][0], WELL[0][1]);
+    }
+
+    /* ================= 6: corner towers ================= */
+    chapter('Corner towers');
+    for (c = WALL_C; c < TOWER_C; c++) steps('Front towers, course ' + (c + 1), byType(towerCourse('SW', c).concat(towerCourse('SE', c))));
+    step('Tower floors at the front', [box('plate', 8, TOP_Y, 52, 8, 1, 8, C_GREY), box('plate', 56, TOP_Y, 52, 8, 1, 8, C_GREY)]);
+    for (c = WALL_C; c < TOWER_C; c++) steps('Back towers, course ' + (c + 1), byType(towerCourse('NW', c).concat(towerCourse('NE', c))));
+    step('Tower floors at the back', [box('plate', 8, TOP_Y, 4, 8, 1, 8, C_GREY), box('plate', 56, TOP_Y, 4, 8, 1, 8, C_GREY)]);
+
+    /* ================= 7: courtyard ================= */
+    chapter('Courtyard');
+    var path = []; for (var pz = 51; pz >= 23; pz -= 4) path.push(box('tile', 35, 1, pz, 2, 1, 4, C_SAND));
+    path.push(box('tile', 35, 1, 21, 2, 1, 2, C_SAND));
+    step('The road into the courtyard', path.slice(0, 4));
+    step('The road to the keep', path.slice(4));
+    function yardStair(x) {
+      return [[box('plate', x, 1, 40, 2, 1, 8, C_DARK), box('brick', x, 2, 40, 2, 3, 3, C_GREY), box('brick', x, 5, 40, 2, 3, 3, C_GREY), box('brick', x, 8, 40, 2, 3, 3, C_GREY)],
+        [pc('stair', x, 2, 43, [3, 9, 2], 3, C_GREY), pc('stair', x, 11, 40, [3, 9, 2], 3, C_GREY)]];
+    }
+    var ws = yardStair(14), es = yardStair(56);
+    step('Stairs to the west wall: the base', ws[0]);
+    step('Stairs to the west wall: two flights', ws[1]);
+    step('Stairs to the east wall: the base', es[0]);
+    step('Stairs to the east wall: two flights', es[1]);
+
+    /* ================= 8: the keep hall ================= */
+    chapter('Keep: the great hall');
+    var KG = { front: [{ c0: 0, c1: 4, a: 34, b: 37 }, { c0: 2, c1: 3, a: 27, b: 28 }, { c0: 2, c1: 3, a: 43, b: 44 }], side: [] };
+    function keepCourse(c) {
+      var y = courseY(c), even = c % 2 === 0, col = C_LIGHT;
+      var front = even ? wall(true, 23, 48, 18, 1, y, gapsAt(KG.front, c), 0, 8, col) : wall(true, 24, 47, 18, 1, y, gapsAt(KG.front, c), 4, 8, col);
+      var zb = even ? 17 : 18;
+      return { front: front, sides: wall(false, 9, zb, 23, 1, y, gapsAt(KG.side, c), even ? 0 : 4, 8, col).concat(wall(false, 9, zb, 48, 1, y, gapsAt(KG.side, c), even ? 0 : 4, 8, col)) };
+    }
+    function keepSteps(c) { var k = keepCourse(c); steps('Keep, course ' + (c + 1) + ': front', k.front); steps('Keep, course ' + (c + 1) + ': sides', k.sides); }
+    step('The keep door', [pc('door', 34, 1, 18, [4, 15, 1], 0, C_WOOD)].concat(keepCourse(0).front.filter(function (p) { return p.x < 34; }).slice(-1)));
+    (function () {
+      var k = keepCourse(0), first = k.front.filter(function (p) { return p.x < 34; }).slice(-1)[0];
+      steps('Keep, course 1: front', k.front.filter(function (p) { return p !== first; }));
+      steps('Keep, course 1: sides', k.sides);
+    })();
+    keepSteps(1);
+    var cols = [24, 31, 32, 39, 40, 47].map(function (x) { return box('column', x, 1, 14, 1, 12, 1, C_SAND); });
+    step('Columns for the hall', cols);
+    step('Windows of the hall', [pc('window', 27, 7, 18, [2, 6, 1], 0, C_WOOD), pc('window', 43, 7, 18, [2, 6, 1], 0, C_WOOD)]);
+    keepSteps(2);
+    step('Stairs in the hall: the base', [box('plate', 39, 1, 11, 8, 1, 2, C_WOOD), box('brick', 44, 2, 11, 3, 3, 2, C_WOOD), box('brick', 44, 5, 11, 3, 3, 2, C_WOOD), box('brick', 44, 8, 11, 3, 3, 2, C_WOOD)]);
+    step('Stairs in the hall: two flights', [pc('stair', 41, 2, 11, [3, 9, 2], 0, C_WOOD), pc('stair', 44, 11, 11, [3, 9, 2], 0, C_WOOD)]);
+    keepSteps(3);
+    step('Arches over the columns', [24, 32, 40].map(function (x) { return pc('arch', x, 13, 14, [8, 9, 1], 0, C_SAND); }));
+    keepSteps(4); keepSteps(5); keepSteps(6);
+
+    /* ================= 9: the keep's upper floor ================= */
+    chapter('Keep: the upper floor');
+    step('The floor: the back strip', [box('plate', 23, WALK_Y, 7, 8, 1, 4, C_WOOD), box('plate', 31, WALK_Y, 7, 8, 1, 4, C_WOOD), box('plate', 39, WALK_Y, 7, 8, 1, 4, C_WOOD), box('plate', 47, WALK_Y, 7, 2, 1, 4, C_WOOD)]);
+    step('The floor: the front, round the stairs', [box('plate', 23, WALK_Y, 11, 8, 1, 8, C_WOOD), box('plate', 31, WALK_Y, 11, 8, 1, 8, C_WOOD), box('plate', 39, WALK_Y, 13, 8, 1, 6, C_WOOD), box('plate', 47, WALK_Y, 11, 2, 1, 8, C_WOOD)]);
+    step('Railings round the stairs', [pc('fence', 39, 23, 13, [4, 6, 1], 0, C_WOOD), pc('fence', 43, 23, 13, [4, 6, 1], 0, C_WOOD), pc('fence', 38, 23, 11, [2, 6, 1], 1, C_WOOD)]);
+    // the upper storey stands on the back of the floor (z 7..14); in front of it, over the hall's front aisle, an open terrace with battlements
+    var KU = { front: [{ c0: 0, c1: 4, a: 34, b: 37 }, { c0: 1, c1: 2, a: 27, b: 28 }, { c0: 1, c1: 2, a: 43, b: 44 }], back: [] };
+    function upperCourse(c) {
+      var y = 23 + 3 * c, even = c % 2 === 0, col = C_WHITE;
+      var front = even ? wall(true, 23, 48, 14, 1, y, gapsAt(KU.front, c), 0, 8, col) : wall(true, 24, 47, 14, 1, y, gapsAt(KU.front, c), 4, 8, col);
+      var back = wall(true, 24, 47, 7, 1, y, gapsAt(KU.back, c), even ? 4 : 0, 8, col);
+      var zb = even ? 13 : 14;
+      var sides = wall(false, 11, zb, 23, 1, y, [], 0, 0, col).concat(wall(false, 11, zb, 48, 1, y, [], 0, 0, col));
+      return { front: front, back: back, sides: sides };
+    }
+    step('Three doors: two to the wall walk, one to the terrace', [pc('door', 23, 23, 7, [4, 15, 1], 1, C_WOOD), pc('door', 48, 23, 7, [4, 15, 1], 1, C_WOOD), pc('door', 34, 23, 14, [4, 15, 1], 0, C_WOOD)]);
+    for (c = 0; c < 5; c++) {
+      if (c === 1) step('Upper windows', [27, 43].map(function (x) { return pc('window', x, 26, 14, [2, 6, 1], 0, C_WOOD); }));
+      var u = upperCourse(c);
+      steps('Upper floor, course ' + (c + 1) + ': front', u.front);
+      steps('Upper floor, course ' + (c + 1) + ': back and sides', u.back.concat(u.sides));
+      if (c === 1) {
+        var terr = []; for (var tx = 23; tx <= 43; tx += 4) terr.push(pc('crenel', tx, 23, 18, [4, 9, 1], 0, C_WHITE));
+        steps('Battlements round the terrace', terr.concat([pc('crenel', 47, 23, 18, [2, 9, 1], 2, C_WHITE), pc('crenel', 23, 23, 16, [2, 9, 1], 1, C_WHITE), pc('crenel', 48, 23, 16, [2, 9, 1], 1, C_WHITE)]));
+      }
+    }
+
+    /* ================= 10: wall walk ================= */
+    chapter('Wall walk');
+    function crenelLine(alongX, a, b, o) {
+      var out = [];
+      for (var v = a; v + 3 <= b; v += 4) out.push(alongX ? pc('crenel', v, WALK_Y, o, [4, 9, 1], 0, C_GREY) : pc('crenel', o, WALK_Y, v, [4, 9, 1], 1, C_GREY));
+      return out;
+    }
+    var cS = crenelLine(true, 16, 55, 56), cW = crenelLine(false, 12, 51, 11), cE = crenelLine(false, 12, 51, 60);
+
+    step('Battlements beside the keep', [pc('crenel', 16, WALK_Y, 7, [4, 9, 1], 0, C_GREY), pc('crenel', 20, WALK_Y, 7, [2, 9, 1], 0, C_GREY),
+      pc('crenel', 50, WALK_Y, 7, [2, 9, 1], 2, C_GREY), pc('crenel', 52, WALK_Y, 7, [4, 9, 1], 0, C_GREY)]);
+    function walkPlates(alongX, a, b, o) {
+      var out = [];
+      for (var v = a; v <= b; v += 8) out.push(alongX ? box('plate', v, WALK_Y, o, Math.min(8, b - v + 1), 1, 2, C_DARK) : box('plate', o, WALK_Y, v, 2, 1, Math.min(8, b - v + 1), C_DARK));
+      return out;
+    }
+    steps('Battlements over the gate', cS);
+    steps('The walkway over the gate', walkPlates(true, 16, 55, 54));
+    steps('Battlements on the west wall', cW);
+    steps('The walkway on the west wall', walkPlates(false, 12, 51, 12));
+    steps('Battlements on the east wall', cE);
+    steps('The walkway on the east wall', walkPlates(false, 12, 51, 58));
+    step('The walkway west of the keep', [box('plate', 16, WALK_Y, 8, 4, 1, 2, C_DARK), box('plate', 20, WALK_Y, 8, 3, 1, 2, C_DARK)]);
+    step('The walkway east of the keep', [box('plate', 49, WALK_Y, 8, 3, 1, 2, C_DARK), box('plate', 52, WALK_Y, 8, 4, 1, 2, C_DARK)]);
+    step('Steps up to the front towers', [pc('stair', 16, 23, 54, [3, 9, 2], 2, C_GREY), pc('stair', 53, 23, 54, [3, 9, 2], 0, C_GREY),
+      pc('stair', 12, 23, 49, [3, 9, 2], 1, C_GREY), pc('stair', 58, 23, 49, [3, 9, 2], 1, C_GREY)]);
+    step('Steps up to the back towers', [pc('stair', 16, 23, 8, [3, 9, 2], 2, C_GREY), pc('stair', 53, 23, 8, [3, 9, 2], 0, C_GREY),
+      pc('stair', 12, 23, 12, [3, 9, 2], 3, C_GREY), pc('stair', 58, 23, 12, [3, 9, 2], 3, C_GREY)]);
+
+    /* ================= 11: tower tops ================= */
+    chapter('Tower tops');
+    var swc = crenelRing(8, 52, 32, [[12, 52], [13, 52], [15, 54], [15, 55]], C_GREY);
+    var sec = crenelRing(56, 52, 32, [[58, 52], [59, 52], [56, 54], [56, 55]], C_GREY);
+    steps('Battlements on the south-west tower', swc);
+    steps('Battlements on the south-east tower', sec);
+    var t1 = tooth(swc, [36, 32]), t2 = tooth(sec, [36, 32]);
+    function flagAt(t, col) { return t.x < 36 ? pc('flag', t.x - 2, t.y + 1, t.z, [3, 12, 1], 2, col) : pc('flag', t.x, t.y + 1, t.z, [3, 12, 1], 0, col); }   // the pole stands on the merlon, the cloth flies outward
+    step('Two flags', [flagAt(t1, C_SKY), flagAt(t2, C_YELLOW)]);
+    // north-east: a lookout with railings and a red cone on four columns
+    step('Lookout: four columns', [[56, 4], [63, 4], [56, 11], [63, 11]].map(function (q) { return box('column', q[0], 32, q[1], 1, 12, 1, C_WHITE); }));
+    step('Lookout: railings', [pc('fence', 57, 32, 4, [4, 6, 1], 0, C_WOOD), pc('fence', 61, 32, 4, [2, 6, 1], 0, C_WOOD), pc('fence', 63, 32, 5, [4, 6, 1], 1, C_WOOD),
+      pc('fence', 63, 32, 9, [2, 6, 1], 1, C_WOOD)]);
+    step('Lookout: short columns on top', [[56, 4], [63, 4], [56, 11], [63, 11]].map(function (q) { return box('column', q[0], 44, q[1], 1, 3, 1, C_WHITE); }));
+    step('Lookout: the roof', [box('plate', 56, 47, 4, 8, 1, 8, C_WOOD), box('cone', 57, 48, 5, 6, 12, 6, C_BRICKRED)]);
+    // north-west: the tall tower, a room above the wall walk with two doors, then a slate cone
+    var NWG = [{ side: 'E', c0: 0, c1: 4, a: 7, b: 10 }, { side: 'S', c0: 0, c1: 4, a: 11, b: 14 }, { side: 'N', c0: 5, c1: 6, a: 11, b: 12 }, { side: 'W', c0: 5, c1: 6, a: 7, b: 8 }];
+    step('Tall tower: two doors', [pc('door', 15, 32, 7, [4, 15, 1], 1, C_WOOD), pc('door', 11, 32, 11, [4, 15, 1], 0, C_WOOD)]);
+    for (c = 0; c < 7; c++) {
+      if (c === 5) step('Tall tower: windows', [pc('window', 11, 47, 4, [2, 6, 1], 0, C_WOOD), pc('window', 8, 47, 7, [2, 6, 1], 1, C_WOOD)]);
+      var rc = ringCourse(8, 4, c, 32 + 3 * c, NWG, C_GREY);
+      if (c % 2 === 1 && c < 6 && rc.length <= 4) {
+        var rc2 = ringCourse(8, 4, c + 1, 35 + 3 * c, NWG, C_GREY);
+        if (rc.length + rc2.length <= 8 && c + 1 !== 5) { steps('Tall tower, courses ' + (c + 1) + ' and ' + (c + 2), byType(rc).concat(byType(rc2))); c++; continue; }
+      }
+      steps('Tall tower, course ' + (c + 1), rc);
+    }
+    step('Tall tower: the slate roof', [box('plate', 8, 53, 4, 8, 1, 8, C_DARK), box('cone', 9, 54, 5, 6, 12, 6, C_DARK)]);
+
+    /* ================= 12: keep roof and details ================= */
+    chapter('Keep roof and details');
+    function gable(k, second) {   // stepped gables at x = 23 and x = 48: row k is 8 - 2k long
+      var y = 38 + 6 * k + (second ? 3 : 0), a = 7 + k, b = 14 - k, out = [];
+      [23, 48].forEach(function (x) { out = out.concat(wall(false, a, b, x, 1, y, [], second ? 0 : 4, 8, C_WHITE)); });
+      return out;
+    }
+    function roofRow(k, south) {
+      var out = [];
+      for (var x = 24; x <= 44; x += 4) out.push(south ? pc('roof', x, 38 + 6 * k, 13 - k, [2, 6, 4], 1, C_BRICKRED) : pc('roof', x, 38 + 6 * k, 7 + k, [2, 6, 4], 3, C_BRICKRED));
+      return out;
+    }
+    for (var k = 0; k < 3; k++) {
+      steps('Gables, row ' + (k + 1), gable(k, false).concat(gable(k, true)));
+      step('Roof, row ' + (k + 1) + ': back', roofRow(k, false));
+      step('Roof, row ' + (k + 1) + ': front', roofRow(k, true));
+    }
+    steps('The tops of the gables', gable(3, false).concat(gable(3, true)));
+    var ridge = []; for (var rx = 24; rx <= 44; rx += 4) ridge.push(box('ridge', rx, 56, 10, 4, 6, 2, C_DARK));
+    step('The roof ridge', ridge);
+    step('Torches at the gates', [pc('torch', 31, 7, 57, [1, 3, 1], 1, 0), pc('torch', 40, 7, 57, [1, 3, 1], 1, 0), pc('torch', 33, 7, 19, [1, 3, 1], 1, 0), pc('torch', 38, 7, 19, [1, 3, 1], 1, 0)]);
+    step('Flags on the keep', [pc('flag', 21, 62, 10, [3, 12, 1], 2, C_SKY), pc('flag', 48, 62, 11, [3, 12, 1], 0, C_YELLOW)]);
+
+    // size (the castle without the road in front and without flag cloth)
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      if (p.k === 'flag' || (p.k === 'tile' && p.y === 0)) return;
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'castle', name: 'Small castle',
+      blurb: 'A walled castle with four corner towers, a gate, a keep with a great hall and a steep red roof, and a wall walk all the way round.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      gate: { x0: 33, x1: 38, z0: 55, z1: 56, side: 'south', spawnZ: 64.5, spawnY: 1 },
+      stepCount: nSteps,
+      plate: { w: 72, d: 72 }, icon: 'cone', difficulty: 2
+    };
+  }
+  var BUILDINGS = [makeGatehouse(), makeCastle()];
+  function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
+  function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
+
+  /* ---------------- the guide ---------------- */
+  // match expected pieces against placed ones (samePiece; the same colour first)
+  // The booklet cannot show where on the big plate the first plate goes, so a player may build the whole set a few studs off the middle.
+  // Everything after the first plate is placed against what is built, so the whole building is then shifted by the same amount.
+  // Find that shift (the one most placed pieces agree with; ties go to no shift, then the smallest) and match against the shifted booklet.
+  var _shiftMemo = { b: null, sig: '', d: null };
+  function shapeKey(p) { var d = KINDS[p.k]; return p.k + ':' + p.y + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
+  function buildShift(building, pieces) {
+    var list = Array.isArray(pieces) ? pieces : [], sig = list.length + '|', i;
+    for (i = 0; i < list.length; i++) { var q = list[i]; if (q) sig += (q.x | 0) + ',' + (q.y | 0) + ',' + (q.z | 0) + ';'; }
+    if (_shiftMemo.b === building && _shiftMemo.sig === sig) return _shiftMemo.d;
+    var groups = {}, votes = {}, best = [0, 0], bestN = 0;
+    building.pieces.forEach(function (e) { var k = shapeKey(e); (groups[k] = groups[k] || []).push(e); });
+    list.forEach(function (p) {
+      if (!validPiece(p)) return;
+      var g = groups[shapeKey(p)]; if (!g) return;
+      for (var j = 0; j < g.length; j++) { var k = (p.x - g[j].x) + ',' + (p.z - g[j].z); votes[k] = (votes[k] || 0) + 1; }
+    });
+    bestN = votes['0,0'] || 0;
+    Object.keys(votes).forEach(function (k) {
+      var n = votes[k], d = k.split(',').map(Number);
+      if (n > bestN || (n === bestN && n > 0 && Math.abs(d[0]) + Math.abs(d[1]) < Math.abs(best[0]) + Math.abs(best[1]))) { bestN = n; best = d; }
+    });
+    _shiftMemo = { b: building, sig: sig, d: best };
+    return best;
+  }
+  function shifted(e, d) { if (!d[0] && !d[1]) return e; var o = {}; for (var k in e) o[k] = e[k]; o.x += d[0]; o.z += d[1]; return o; }
+  function matchAll(building, pieces) {
+    var exp = building.pieces, byKey = {}, res = new Array(exp.length), usedPlaced = {}, d = buildShift(building, pieces);
+    (Array.isArray(pieces) ? pieces : []).forEach(function (p, i) {
+      if (!validPiece(p)) return; var k = keyOf(p); (byKey[k] = byKey[k] || []).push(i);
+    });
+    // exact colour first, then any colour
+    for (var pass = 0; pass < 2; pass++) for (var e = 0; e < exp.length; e++) {
+      if (res[e]) continue;
+      var list = byKey[keyOf(shifted(exp[e], d))]; if (!list) continue;
+      for (var t = 0; t < list.length; t++) {
+        var pi = list[t]; if (usedPlaced[pi]) continue;
+        var same = (pieces[pi].c | 0) === exp[e].c;
+        if (pass === 0 && !same) continue;
+        res[e] = { placed: pi, same: same }; usedPlaced[pi] = 1; break;
+      }
+    }
+    return { res: res, used: usedPlaced, shift: d };
+  }
+  function stepStatus(building, stepIndex, pieces) {
+    var steps = stepList(building), st = steps[stepIndex | 0];
+    var out = { done: [], colour: [], missing: [], wrong: [], total: 0, ok: false };
+    if (!st) return out;
+    var m = matchAll(building, pieces), cellsMissing = {};
+    out.total = st.pieces.length;
+    st.pieces.forEach(function (ei, i) {
+      var r = m.res[ei];
+      if (r && r.same) out.done.push(i);
+      else if (r) out.colour.push({ i: i, placed: r.placed });
+      else { out.missing.push(i); cellsOf(shifted(building.pieces[ei], m.shift), []).forEach(function (c) { cellsMissing[c] = 1; }); }
+    });
+    if (out.missing.length && Array.isArray(pieces)) {
+      pieces.forEach(function (p, pi) {
+        if (!validPiece(p) || m.used[pi]) return;
+        var cs = cellsOf(p, []);
+        for (var t = 0; t < cs.length; t++) if (cellsMissing[cs[t]]) { out.wrong.push(pi); break; }
+      });
+    }
+    out.ok = out.done.length === out.total;
+    return out;
+  }
+  function progress(building, pieces) {
+    var steps = stepList(building), m = matchAll(building, pieces), done = 0, colour = 0, total = building.pieces.length;
+    m.res.forEach(function (r) { if (r) { if (r.same) done++; else colour++; } });
+    var perStep = steps.map(function (s) {
+      var d = 0; s.pieces.forEach(function (ei) { if (m.res[ei] && m.res[ei].same) d++; });
+      return { done: d, total: s.pieces.length };
+    });
+    var first = -1; for (var i = 0; i < perStep.length; i++) if (perStep[i].done < perStep[i].total) { first = i; break; }
+    var nPlaced = 0; (Array.isArray(pieces) ? pieces : []).forEach(function (p) { if (validPiece(p)) nPlaced++; });
+    return { placed: done + colour, total: total, match: total ? (done + 0.5 * colour) / total : 0, perStep: perStep, firstOpenStep: first,
+      done: done, colour: colour, extra: nPlaced - done - colour };
+  }
+
+  /* ---------------- walking ---------------- */
+  // a good place to start walking: on the ground, 4 studs in front of the gate, facing it.
+  // x, z = the figure's centre in cells; y = feet height in layers (0 = on the ground); yaw in radians about +Y, 0 = looking toward -Z
+  // (three.js convention: forward = (-sin yaw, 0, -cos yaw)).
+  function spawn(building) {
+    var b = building && building.gate ? building : BUILDINGS[0], g = b.gate;
+    return { x: (g.x0 + g.x1 + 1) / 2, y: g.spawnY || 0, z: g.spawnZ != null ? g.spawnZ : g.z1 + 6.5, yaw: 0 };
+  }
+
+  /* ---------------- the brick box (version 2) ---------------- */
+  // one key per distinct part: kind + canonical (r=0) size + colour; independent of position, r and u
+  function partKey(p) {
+    if (!p || !KINDS.hasOwnProperty(p.k)) return '';
+    var d = KINDS[p.k], b = baseSize(p.k, normR(d, p.r), p.sx, p.sy, p.sz);
+    var c = d.colorable ? clamp(Math.floor(num(p.c, 0)), 0, COLORS.length - 1) : 0;
+    return p.k + ':' + b[0] + 'x' + b[1] + 'x' + b[2] + ':' + c;
+  }
+  var invCache = {};
+  // [{ key, k, sx, sy, sz (r=0), c, count }] sorted like a parts tray: group, kind, size (width, length, height), colour
+  function inventory(building) {
+    if (!building || !Array.isArray(building.pieces)) return [];
+    if (invCache[building.id] && invCache[building.id].src === building.pieces) return invCache[building.id].list.map(function (e) { var o = {}; for (var k in e) o[k] = e[k]; return o; });
+    var by = {}, list = [];
+    building.pieces.forEach(function (p) {
+      var key = partKey(p); if (!key) return;
+      var e = by[key];
+      if (!e) {
+        var d = KINDS[p.k], b = baseSize(p.k, normR(d, p.r), p.sx, p.sy, p.sz);
+        e = by[key] = { key: key, k: p.k, sx: b[0], sy: b[1], sz: b[2], c: d.colorable ? p.c | 0 : 0, count: 0 };
+        list.push(e);
+      }
+      e.count++;
+    });
+    function rank(e) {
+      var d = KINDS[e.k];
+      return [GROUPS.indexOf(d.group), KIND_ORDER.indexOf(e.k), Math.min(e.sx, e.sz), Math.max(e.sx, e.sz), e.sy, e.c];
+    }
+    list.sort(function (a, b) { var ra = rank(a), rb = rank(b); for (var i = 0; i < ra.length; i++) if (ra[i] !== rb[i]) return ra[i] - rb[i]; return 0; });
+    invCache[building.id] = { src: building.pieces, list: list };
+    return inventory(building);
+  }
+  // { key: count left } = what the box holds minus the player's placed pieces of that part (may go below 0 for pieces from an old save)
+  function remaining(building, pieces) {
+    var out = {};
+    inventory(building).forEach(function (e) { out[e.key] = e.count; });
+    (Array.isArray(pieces) ? pieces : []).forEach(function (p) { var k = partKey(p); if (out.hasOwnProperty(k)) out[k]--; });
+    return out;
+  }
+
+  /* ---------------- state (version 2) ----------------
+     { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city:{x,y,z,yaw}|null }
+     A version 1 state (top-level building, step, pieces, cam) is moved into sets[its building] with every brick. */
+  function emptySet() { return { step: 0, page: 0, pieces: [], cam: null, done: false }; }
+  function defaultState() {
+    var sets = {}; BUILDINGS.forEach(function (b) { sets[b.id] = emptySet(); });
+    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: null };
+  }
+  function cleanPieces(arr) {
+    var out = []; if (!Array.isArray(arr)) return out;
+    var occ = new Int16Array(NC).fill(-1), cb = [];
+    for (var i = 0; i < arr.length && out.length < 4000; i++) {
+      var p = arr[i]; if (!validPiece(p)) continue;
+      var q = normPiece(p), clash = false, t;
+      cb.length = 0; cellsOf(q, cb);
+      for (t = 0; t < cb.length; t++) if (occ[cb[t]] >= 0) { clash = true; break; }
+      if (clash) continue;
+      for (t = 0; t < cb.length; t++) occ[cb[t]] = out.length;
+      out.push(q);
+    }
+    return out;
+  }
+  function plain(v, limit) {
+    try { var s = JSON.stringify(v); if (typeof s === 'string' && s.length <= limit) return JSON.parse(s); } catch (e) { /* dropped */ }
+    return undefined;
+  }
+  // fields other modules may add: kept when small, plain and JSON-safe
+  function extras(src, dst, known, limit) {
+    Object.keys(src).forEach(function (k) {
+      if (known[k] || dst.hasOwnProperty(k) || k.length > 40 || k === '__proto__') return;
+      var val = src[k], t = typeof val;
+      if (t === 'string') dst[k] = val.slice(0, 200);
+      else if (t === 'boolean' || (t === 'number' && isFinite(val))) dst[k] = val;
+      else if (val && t === 'object') { var pv = plain(val, limit); if (pv !== undefined) dst[k] = pv; }
+    });
+  }
+  function cleanCam(c) { var v = c && typeof c === 'object' && !Array.isArray(c) ? plain(c, 2000) : undefined; return v && typeof v === 'object' ? v : null; }
+  var SET_KNOWN = { step: 1, page: 1, pieces: 1, cam: 1, done: 1 };
+  function cleanSet(q, b) {
+    var o = emptySet(); if (!q || typeof q !== 'object' || Array.isArray(q)) return o;
+    o.pieces = cleanPieces(q.pieces);
+    o.step = clamp(Math.floor(num(q.step, 0)), 0, b ? Math.max(0, stepList(b).length - 1) : 100000);
+    o.page = clamp(Math.floor(num(q.page, 0)), 0, 100000);
+    o.cam = cleanCam(q.cam);
+    o.done = q.done === true;
+    extras(q, o, SET_KNOWN, 2000);
+    return o;
+  }
+  function cleanCity(c) {
+    if (!c || typeof c !== 'object') return null;
+    var v = [num(c.x, NaN), num(c.y, NaN), num(c.z, NaN), num(c.yaw, NaN)];
+    if (!v.every(isFinite)) return null;
+    return { x: clamp(v[0], -50, CITY.size.w + 50), y: clamp(v[1], 0, GY), z: clamp(v[2], -50, CITY.size.d + 50), yaw: v[3] % (2 * Math.PI) };
+  }
+  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1 };
+  function validId(id) { return typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_-]+$/.test(id); }
+  function sanitize(s) {
+    var d = defaultState();
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return d;
+    var o = { v: 2 };
+    var hasSets = s.sets && typeof s.sets === 'object' && !Array.isArray(s.sets);
+    o.current = validId(s.current) && buildingById(s.current) ? s.current : validId(s.building) && buildingById(s.building) ? s.building : 'gatehouse';
+    o.sets = {};
+    if (hasSets) Object.keys(s.sets).forEach(function (id) { if (validId(id)) o.sets[id] = cleanSet(s.sets[id], buildingById(id)); });
+    // version 1: the top-level bricks, step and camera belong to s.building (the gatehouse); never lose a brick
+    if (Array.isArray(s.pieces) && s.pieces.length) {
+      var id = validId(s.building) && buildingById(s.building) ? s.building : 'gatehouse', b = buildingById(id);
+      if (!o.sets[id] || !o.sets[id].pieces.length) {
+        var m = cleanSet({ step: s.step, page: s.page, pieces: s.pieces, cam: s.cam }, b);
+        var pr = progress(b, m.pieces); m.done = pr.total > 0 && pr.done === pr.total;
+        o.sets[id] = m;
+      }
+    }
+    BUILDINGS.forEach(function (b) { if (!o.sets[b.id]) o.sets[b.id] = emptySet(); });
+    o.seenStart = typeof s.seenStart === 'boolean' ? s.seenStart : false;
+    o.sound = typeof s.sound === 'boolean' ? s.sound : true;
+    o.gfx = s.gfx === 'low' || s.gfx === 'high' ? s.gfx : 'auto';
+    o.day = typeof s.day === 'boolean' ? s.day : true;
+    o.city = cleanCity(s.city);
+    extras(s, o, KNOWN, 8000);
+    return o;
+  }
+  // that set's sub-state, created (empty) when missing; the same object stays in state.sets
+  function setState(state, id) {
+    if (!state || typeof state !== 'object' || !validId(id)) return null;
+    if (!state.sets || typeof state.sets !== 'object' || Array.isArray(state.sets)) state.sets = {};
+    var q = state.sets[id];
+    if (!q || typeof q !== 'object' || Array.isArray(q)) q = state.sets[id] = emptySet();
+    if (!Array.isArray(q.pieces)) q.pieces = [];
+    if (typeof q.step !== 'number' || !isFinite(q.step)) q.step = 0;
+    if (typeof q.page !== 'number' || !isFinite(q.page)) q.page = 0;
+    if (q.cam === undefined) q.cam = null;
+    if (typeof q.done !== 'boolean') q.done = false;
+    return q;
+  }
+
+  /* ---------------- the city (version 3) ----------------
+     City studs: x east, z south, 320 x 232. A main street runs west to east (z 124..131) with three plots north of it; a cross street at the east
+     end leads to a south street (z 204..211) with two more plots north of it, the second on a hill (6 layers up). East of x = 248 is the sea,
+     with Kiz Kulesi's islet (x 264..311, z 76..123) joined to the main street by a causeway (the street's last 44 studs, over the water).
+     Every plot's gate faces +Z (south) toward its street; plot.gate = { x, z } is where its short path meets the plot edge (city studs). */
+  var CITY = (function () {
+    function plot(id, set, name, x, z, w, d, gx, extra) {
+      var p = { id: id, set: set, name: name, x: x, z: z, w: w, d: d, yaw: 0, y: 0, gate: { x: x + gx, z: z + d } };
+      for (var k in extra) p[k] = extra[k];
+      return p;
+    }
+    var plots = [
+      plot('gatehouse', 'gatehouse', 'Castle gatehouse', 8, 72, 48, 48, 21),
+      plot('castle', 'castle', 'Small castle', 64, 48, 72, 72, 36),
+      plot('plot3', null, 'Coming soon', 144, 64, 56, 56, 28),
+      plot('plot4', null, 'Coming soon', 8, 148, 48, 48, 24),
+      plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
+      plot('kizkulesi', null, 'Kız Kulesi', 268, 80, 40, 40, 20, { water: true })
+    ];
+    var road = [
+      { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
+      { x: 248, z: 124, w: 44, d: 8 },                                    // causeway over the sea to the islet
+      { x: 208, z: 132, w: 8, d: 80 },                                    // cross street
+      { x: 0, z: 204, w: 216, d: 8 }                                      // south street
+    ];
+    plots.forEach(function (p) {   // a 6-stud path from each plot's gate to its street
+      var zs = p.z + p.d, ze = p.id === 'plot4' || p.id === 'fortress' ? 204 : 124;
+      road.push({ x: p.gate.x - 3, z: zs, w: 6, d: ze - zs, plot: p.id });
+    });
+    return {
+      size: { w: 320, d: 232 },
+      road: road,
+      plots: plots,
+      spawn: { x: 32, y: 0, z: 128, yaw: 0 },                              // on the main street in front of the gatehouse, facing it (north)
+      water: [{ x: 248, z: 0, w: 72, d: 76 }, { x: 248, z: 76, w: 16, d: 48 }, { x: 312, z: 76, w: 8, d: 48 },
+        { x: 292, z: 124, w: 28, d: 8 }, { x: 248, z: 132, w: 72, d: 100 }],
+      // raised ground (solid from layer 0 to y-1): the fortress hill and two steps up its path from the south street
+      hills: [{ x: 68, z: 136, w: 88, d: 62, y: 6 }, { x: 109, z: 198, w: 6, d: 3, y: 4 }, { x: 109, z: 201, w: 6, d: 3, y: 2 }],
+      islet: { x: 264, z: 76, w: 48, d: 48 },
+      waterWall: 24          // water cells are solid from layer 0 up to this layer: an invisible shore wall the figure cannot pass
+    };
+  })();
+  function plotAt(x, z) {
+    for (var i = 0; i < CITY.plots.length; i++) { var p = CITY.plots[i]; if (x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d) return p; }
+    return null;
+  }
+  function setPieces(state, id) {
+    if (!state || typeof state !== 'object') return [];
+    var q = state.sets && typeof state.sets === 'object' ? state.sets[id] : null;
+    if (q && Array.isArray(q.pieces)) return q.pieces;
+    if (!state.sets && id === (state.building || 'gatehouse') && Array.isArray(state.pieces)) return state.pieces;   // a version 1 state
+    return [];
+  }
+  // [{ plot, building, pieces, ox, oy, oz }] for the plots whose set has at least one brick (piece coordinates + (ox, oy, oz) = city studs / layers)
+  function cityPieces(state) {
+    var out = [];
+    CITY.plots.forEach(function (p) {
+      if (!p.set) return;
+      var b = buildingById(p.set), ps = setPieces(state, p.set);
+      if (b && ps.length) out.push({ plot: p, building: b, pieces: ps, ox: p.x, oy: p.y || 0, oz: p.z });
+    });
+    return out;
+  }
+  // collision over the whole city, built once per change of the sets' bricks and answered from typed arrays
+  var cityCache = null;
+  function cityKey(state) {
+    return CITY.plots.map(function (p) {
+      if (!p.set) return null;
+      var ps = setPieces(state, p.set), last = ps[ps.length - 1];
+      return { ref: ps, n: ps.length, last: last ? last.k + last.x + ',' + last.y + ',' + last.z : '' };
+    });
+  }
+  function sameKey(a, b) {
+    for (var i = 0; i < a.length; i++) { var x = a[i], y = b[i]; if (!x !== !y) return false; if (x && (x.ref !== y.ref || x.n !== y.n || x.last !== y.last)) return false; }
+    return true;
+  }
+  function cityOccupancy(state, force) {
+    var key = cityKey(state);
+    if (!force && cityCache && sameKey(cityCache.key, key)) return cityCache.api;
+    var W = CITY.size.w, D = CITY.size.d, WW = CITY.waterWall;
+    var ground = new Int16Array(W * D), wet = new Uint8Array(W * D), plotIx = new Int8Array(W * D).fill(-1), top = new Int16Array(W * D).fill(-1);
+    function fill(r, f) { for (var z = Math.max(0, r.z); z < Math.min(D, r.z + r.d); z++) for (var x = Math.max(0, r.x); x < Math.min(W, r.x + r.w); x++) f(x + W * z); }
+    CITY.water.forEach(function (r) { fill(r, function (i) { wet[i] = 1; }); });
+    CITY.hills.forEach(function (r) { fill(r, function (i) { if (r.y > ground[i]) ground[i] = r.y; }); });
+    var occs = [];
+    CITY.plots.forEach(function (p, pi) {
+      fill(p, function (i) { plotIx[i] = pi; if ((p.y || 0) > ground[i]) ground[i] = p.y || 0; });
+      var ps = p.set ? setPieces(state, p.set) : [];
+      occs[pi] = ps.length ? occupancy(ps) : null;
+    });
+    for (var z = 0; z < D; z++) for (var x = 0; x < W; x++) {
+      var i = x + W * z, t = ground[i] - 1, pi = plotIx[i];
+      if (wet[i]) { top[i] = -1; continue; }
+      var o = pi >= 0 ? occs[pi] : null;
+      if (o) {
+        var p = CITY.plots[pi], lx = x - p.x, lz = z - p.z, oy = p.y || 0;
+        if (lx < GX && lz < GZ) for (var y = GY - 1; y >= 0; y--) if (o[cidx(lx, y, lz)] >= 0) { t = Math.max(t, y + oy); break; }
+      }
+      top[i] = t;
+    }
+    function solidAt(x, y, z) {
+      x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
+      if (x < 0 || z < 0 || x >= W || z >= D) return y < 0;
+      var i = x + W * z;
+      if (wet[i]) return y < WW;
+      if (y < ground[i]) return true;
+      if (y > top[i]) return false;
+      var pi = plotIx[i], o = pi >= 0 ? occs[pi] : null;
+      if (!o) return false;
+      var p = CITY.plots[pi], lx = x - p.x, ly = y - (p.y || 0), lz = z - p.z;
+      if (lx >= GX || lz >= GZ || ly < 0 || ly >= GY) return false;
+      return o[cidx(lx, ly, lz)] >= 0;
+    }
+    var api = {
+      solid: solidAt,
+      top: function (x, z) { x = Math.floor(x); z = Math.floor(z); if (x < 0 || z < 0 || x >= W || z >= D) return -1; return top[x + W * z]; },
+      water: function (x, z) { x = Math.floor(x); z = Math.floor(z); return x >= 0 && z >= 0 && x < W && z < D && wet[x + W * z] === 1; },
+      ground: function (x, z) { x = Math.floor(x); z = Math.floor(z); return x >= 0 && z >= 0 && x < W && z < D ? ground[x + W * z] : 0; },
+      plotAt: plotAt
+    };
+    cityCache = { key: key, api: api };
+    return api;
+  }
+
+  BF.core = {
+    GX: GX, GY: GY, GZ: GZ, LY: LY, COLORS: COLORS, KINDS: KINDS, KIND_ORDER: KIND_ORDER, GROUPS: GROUPS,
+    pieceCells: pieceCells, canPlace: canPlace, occupancy: occupancy, pieceAt: pieceAt, samePiece: samePiece,
+    BUILDINGS: BUILDINGS, defaultState: defaultState, sanitize: sanitize, stepStatus: stepStatus, progress: progress,
+    solid: solid, spawn: spawn,
+    // extras (not in the contract, safe to ignore)
+    BODY: { w: BODY_W, h: BODY_H, step: STEP_UP }, validPiece: validPiece, stepList: stepList,
+    // version 2: the brick box
+    partKey: partKey, inventory: inventory, remaining: remaining,
+    // version 3: sets, state v2, the city
+    setState: setState, CITY: CITY, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt
+  };
+})();
+if (typeof module !== 'undefined') module.exports = BF.core;

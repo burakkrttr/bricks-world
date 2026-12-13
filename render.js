@@ -854,6 +854,15 @@ window.BF = window.BF || {};
     for (k = 0; k < 40; k++) { cx.fillStyle = 'rgba(80,140,55,.18)'; cx.beginPath(); cx.arc(r2() * W, r2() * H, 6 + r2() * 18, 0, PI * 2); cx.fill(); }
   }
   // makeGround(building, size): size {w, d} overrides the building's plate
+  /* the sand path on a set's plate, from the building's front edge to the plate edge: { x0, z0, w, d } in studs */
+  function pathRect(arg, size) {
+    var pl = plateOf(arg, size), GX = pl.w, GZ = pl.d, gi = gateInfo(arg, size), dir = gi.dir, pw = 4;
+    var along = dir[0] !== 0, pc = Math.round((along ? gi.sp.z : gi.sp.x) - pw / 2), pa0, pa1;
+    if (gi.gate) { if (along) { pc = gi.gate.z0; pw = gi.gate.z1 - gi.gate.z0 + 1; } else { pc = gi.gate.x0; pw = gi.gate.x1 - gi.gate.x0 + 1; } }
+    if (along) { pa0 = dir[0] > 0 ? Math.ceil(gi.bb.x1) : 0; pa1 = dir[0] > 0 ? GX : Math.floor(gi.bb.x0); }
+    else { pa0 = dir[1] > 0 ? Math.ceil(gi.bb.z1) : 0; pa1 = dir[1] > 0 ? GZ : Math.floor(gi.bb.z0); }
+    return along ? { x0: pa0, z0: pc, w: pa1 - pa0, d: pw } : { x0: pc, z0: pa0, w: pw, d: pa1 - pa0 };
+  }
   function makeGround(arg, size) {
     var pl = plateOf(arg, size), GX = pl.w, GZ = pl.d, g = new THREE.Group(), m = mats(), rnd = seeded(7);
     g.name = 'ground';
@@ -874,6 +883,9 @@ window.BF = window.BF || {};
       var tone = rnd() < 0.5 ? '#d9c69a' : '#cfbb8c';
       bt.add(chamferBox(2 - 0.06, 0.07, 2 - 0.06, 0.02), M(x0 + 0.03, 0, z0 + 0.03), tone);
     }
+    // a faint line every 8 studs, like squares on graph paper: places can be counted in squares instead of single studs
+    for (var gx8 = 8; gx8 < GX; gx8 += 8) bt.add(chamferBox(0.14, 0.02, GZ, 0.004), M(gx8 - 0.07, 0, 0), '#2f7f3f');
+    for (var gz8 = 8; gz8 < GZ; gz8 += 8) bt.add(chamferBox(GX, 0.02, 0.14, 0.004), M(0, 0, gz8 - 0.07), '#2f7f3f');
     var body = new THREE.Mesh(bt.geometry(), m.plastic);
     body.receiveShadow = true;
     g.add(body);
@@ -1765,6 +1777,31 @@ window.BF = window.BF || {};
     while (asmLRU.length > ASM_MAX) asmLRU.shift().a.dispose();
     return a;
   }
+  /* the green base plate for booklet pictures: a flat slab with a line every 8 studs, so places can be counted in squares */
+  var platePics = {};
+  function platePic(w, d, b) {
+    var k = w + 'x' + d + (b && b.id ? b.id : ''); if (platePics[k]) return platePics[k];
+    var g = new THREE.Group();
+    var slab = new THREE.Mesh(new THREE.BoxGeometry(w, 0.3, d), new THREE.MeshBasicMaterial({ color: 0x6fc07c }));
+    slab.position.set(w / 2, -0.15, d / 2); g.add(slab);
+    var side = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.28, d + 0.5), new THREE.MeshBasicMaterial({ color: 0x2f7f3f }));
+    side.position.set(w / 2, -0.17, d / 2); g.add(side);
+    var pts = [], y = 0.02;
+    for (var x = 8; x < w; x += 8) pts.push(x, y, 0, x, y, d);
+    for (var z = 8; z < d; z += 8) pts.push(0, y, z, w, y, z);
+    var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2f7f3f })));
+    if (b) { try { var pr = pathRect(b, { w: w, d: d }); if (pr.w > 0 && pr.d > 0) { var pm = new THREE.Mesh(new THREE.BoxGeometry(pr.w, 0.06, pr.d), new THREE.MeshBasicMaterial({ color: 0xe6d3a3 })); pm.position.set(pr.x0 + pr.w / 2, 0.03, pr.z0 + pr.d / 2); g.add(pm); } } catch (e) {} }
+    // the start of the path that leaves the plate at the front (the same path lies on the grass in the build view): it tells front from back
+    if (b) { try {
+      var gi = gateInfo(b, { w: w, d: d }), pr2 = pathRect(b, { w: w, d: d }), dr = gi.dir, L = 5, sx0, sz0, sw, sd;
+      if (dr[0] !== 0) { sx0 = dr[0] > 0 ? w : -L; sz0 = pr2.z0; sw = L; sd = pr2.d; } else { sx0 = pr2.x0; sz0 = dr[1] > 0 ? d : -L; sw = pr2.w; sd = L; }
+      var st = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.1, sd), new THREE.MeshBasicMaterial({ color: 0xc8b283 }));
+      st.position.set(sx0 + sw / 2, -0.2, sz0 + sd / 2); g.add(st);
+      g.userData.ext = [sx0, sz0, sx0 + sw, sz0 + sd];
+    } catch (e) {} }
+    platePics[k] = g; return g;
+  }
   function modelPicture(pieces, isNew) {
     var rig = modelRig(); if (!rig.ok) return null;
     pieces = Array.isArray(pieces) ? pieces.slice() : [];
@@ -1777,7 +1814,9 @@ window.BF = window.BF || {};
       var W = canvas.width | 0, H = canvas.height | 0, stats = { px: {}, W: W, H: H, cached: false };
       if (!W || !H) return stats;
       var whole = !!(dopts && dopts.whole);
-      var ck = mkey + '|' + W + 'x' + H + '|' + (+yaw).toFixed(3) + ',' + (+pitch).toFixed(3) + (whole ? 'w' : '');
+      var plate = dopts && dopts.plate && dopts.plate.w ? dopts.plate : null;   // show the green base plate (with its 8-stud squares) under the model
+      if (plate) whole = true;
+      var ck = mkey + '|' + W + 'x' + H + '|' + (+yaw).toFixed(3) + ',' + (+pitch).toFixed(3) + (whole ? 'w' : '') + (plate ? 'p' + plate.w + 'x' + plate.d + (plate.b && plate.b.id ? plate.b.id : '') : '');
       var ctx = canvas.getContext('2d');
       for (var ci = 0; ci < picLRU.length; ci++) if (picLRU[ci].key === ck) {
         var hit = picLRU.splice(ci, 1)[0]; picLRU.push(hit);
@@ -1797,7 +1836,9 @@ window.BF = window.BF || {};
         }
         return r;
       }
-      var asp = W / H, ra = rect(A.all), hwA = Math.max((ra[1] - ra[0]) / 2, (ra[3] - ra[2]) / 2 * asp) * 1.04;
+      var allB = A.all;
+      if (plate) { allB = A.all.clone(); allB.expandByPoint(new THREE.Vector3(0, -0.3, 0)); allB.expandByPoint(new THREE.Vector3(plate.w, 0, plate.d)); var pgx = platePic(plate.w, plate.d, plate.b).userData.ext; if (pgx) { allB.expandByPoint(new THREE.Vector3(pgx[0], 0, pgx[1])); allB.expandByPoint(new THREE.Vector3(pgx[2], 0, pgx[3])); } ctr = allB.getCenter(new THREE.Vector3()); cam.position.copy(ctr).addScaledVector(dir, 300); cam.lookAt(ctr); cam.updateMatrixWorld(); inv = cam.matrixWorldInverse; }
+      var asp = W / H, ra = rect(allB), hwA = Math.max((ra[1] - ra[0]) / 2, (ra[3] - ra[2]) / 2 * asp) * 1.04;
       var mx = (ra[0] + ra[1]) / 2, my = (ra[2] + ra[3]) / 2, hw = hwA, frame = 'whole';
       if (!whole && !A.nb.isEmpty() && hwA * 2 > 44) {
         var rn = rect(A.nb), hwN = Math.max((rn[1] - rn[0]) / 2, (rn[3] - rn[2]) / 2 * asp);
@@ -1858,9 +1899,12 @@ window.BF = window.BF || {};
       }
       lc.putImageData(img, 0, 0);
       // 3. the colour picture, then the outlines on top
+      var pg = plate ? platePic(plate.w, plate.d, plate.b) : null;
+      if (pg) rig.scene.add(pg);
       rig.scene.add(A.gC);
       R3.setClearColor(0x000000, 0); R3.clear(); R3.render(rig.scene, cam);
       rig.scene.remove(A.gC);
+      if (pg) rig.scene.remove(pg);
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.save(); ctx.shadowColor = 'rgba(40,36,60,.28)'; ctx.shadowBlur = Math.max(2, W / 90); ctx.shadowOffsetY = Math.max(1, W / 200);
       ctx.drawImage(rig.cv, 0, 0, W, H); ctx.restore();

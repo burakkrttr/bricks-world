@@ -163,6 +163,9 @@ window.BF = window.BF || {};
     var d = b && b.plate && b.plate.d > 0 ? b.plate.d | 0 : (b && b.id === 'gatehouse' ? 48 : GZ);
     return { w: Math.min(w, GX), d: Math.min(d, GZ) };
   }
+  /* booklet pictures show the green base plate on steps whose new bricks sit directly on it */
+  function plateNow() { return { w: PW, d: PD, b: building }; }
+  function onPlate(m) { if (!m || !m.pieces) return false; for (var i = 0; i < m.pieces.length; i++) if (m.isNew && m.isNew[i] && m.pieces[i] && m.pieces[i].y === 0) return true; return false; }
   function stepsOf(b) {
     var out = [];
     if (b && Array.isArray(b.chapters)) b.chapters.forEach(function (ch, ci) {
@@ -1601,7 +1604,7 @@ window.BF = window.BF || {};
         var v = viewOf(n), m = stepModel(n), h = has(R, 'modelPicture') ? R.modelPicture(m.pieces, m.isNew) : null;
         if (h) {
           var cv = document.createElement('canvas'); cv.width = PIC_W * 2; cv.height = PIC_H * 2;
-          h.draw(cv, v.yaw, v.pitch); h.dispose();
+          h.draw(cv, v.yaw, v.pitch, onPlate(m) ? { plate: plateNow() } : null); h.dispose();
           url = cv.toDataURL('image/png');
         }
       } catch (e) { dbg.errors.push('pic ' + (e && e.message)); }
@@ -1986,7 +1989,7 @@ window.BF = window.BF || {};
     var v = viewOf(n), m = stepModel(n), h = null;
     try { h = R.modelPicture(m.pieces, m.isNew); } catch (e) { h = null; }
     if (!h) return;
-    lb = { n: n, h: h, yaw: v.yaw, pitch: v.pitch, drag: null, raf: 0 };
+    lb = { n: n, h: h, yaw: v.yaw, pitch: v.pitch, drag: null, raf: 0, plate: onPlate(m) ? plateNow() : null };
     el.lightbox.hidden = false; el.lbNo.textContent = String(n + 1);
     drawLightbox();
     snd('click');
@@ -1996,7 +1999,7 @@ window.BF = window.BF || {};
     var r = el.lightbox.getBoundingClientRect(), k = Math.min(1.5, window.devicePixelRatio || 1) * (lb.drag && lb.drag.moved ? 1 : 1.5);
     var W = Math.max(100, Math.round((r.width - 40) * k)), H = Math.max(80, Math.round((r.height - 60) * k));
     var cv = el.lbCanvas; cv.width = W; cv.height = H; cv.style.width = (W / k) + 'px'; cv.style.height = (H / k) + 'px';
-    try { lb.h.draw(cv, lb.yaw, lb.pitch); } catch (e) { dbg.errors.push('lb ' + (e && e.message)); }
+    try { lb.h.draw(cv, lb.yaw, lb.pitch, lb.plate ? { plate: lb.plate } : null); } catch (e) { dbg.errors.push('lb ' + (e && e.message)); }
     dbg.lbDraws = (dbg.lbDraws || 0) + 1;
   }
   function closeLightbox() {

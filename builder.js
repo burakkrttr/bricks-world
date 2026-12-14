@@ -1,4 +1,4 @@
-/* Brick Castle: the home screen (the city) and the building screen (Agent C): booklet, brick box, placing bricks, camera, start card, persistence.
+/* Bricks World: the home screen (the city) and the building screen (Agent C): booklet, brick box, placing bricks, camera, start card, persistence.
    Version 3: several sets. state = { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city }.
    Everything on the building screen reads and writes the current set (`sub`); each set keeps its own undo history, brick in hand and pictures. */
 window.BF = window.BF || {};
@@ -435,7 +435,7 @@ window.BF = window.BF || {};
     if (!gl) return;
     if (gl.world) { try { gl.world.dispose(); } catch (e) {} gl.worldG.remove(gl.world.group); gl.world = null; }
     var h = null;
-    if (has(R, 'buildWorld')) { try { h = R.buildWorld(sub.pieces, { day: state.day !== false }); } catch (e) { h = null; if (window.console) console.warn('Brick Castle: buildWorld failed', e); } }
+    if (has(R, 'buildWorld')) { try { h = R.buildWorld(sub.pieces, { day: state.day !== false }); } catch (e) { h = null; if (window.console) console.warn('Bricks World: buildWorld failed', e); } }
     if (!h || !h.group) {
       var g = new THREE.Group();
       sub.pieces.forEach(function (p) { var o = pieceObj(p, {}); putAt(o, p); g.add(o); });
@@ -792,7 +792,7 @@ window.BF = window.BF || {};
       else if (night || now < glowUntil) setTimeout(schedule, 80);   // torches flicker at night; outlines glow for a moment after a change
     } catch (e) {
       dbg.errors.push(String(e && e.message || e));
-      if (window.console) console.warn('Brick Castle frame', e);
+      if (window.console) console.warn('Bricks World frame', e);
     }
   }
 
@@ -2393,7 +2393,7 @@ window.BF = window.BF || {};
     if (!box || screen !== 'home') return;
     var w = Math.max(50, box.clientWidth), h = Math.max(50, box.clientHeight), k = Math.min(2, window.devicePixelRatio || 1);
     var W = Math.round(w * k), H = Math.round(h * k), src = null;
-    if (has(R, 'cityPicture')) { try { src = R.cityPicture(state, W, H); } catch (e) { src = null; if (window.console) console.warn('Brick Castle: cityPicture failed', e); } }
+    if (has(R, 'cityPicture')) { try { src = R.cityPicture(state, W, H); } catch (e) { src = null; if (window.console) console.warn('Bricks World: cityPicture failed', e); } }
     if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
     var x = cv.getContext('2d'); if (!x) return;
     x.clearRect(0, 0, W, H);
@@ -2438,7 +2438,7 @@ window.BF = window.BF || {};
     var wid = (walkFrom === 'build' && curId) || state.current || 'gatehouse'; opts.pieces = subOf(state, wid).pieces.slice(); opts.building = buildingById(wid);
     try { BF.walk.start(opts); }
     catch (e) {
-      if (window.console) console.warn('Brick Castle: walk failed to start', e);
+      if (window.console) console.warn('Bricks World: walk failed to start', e);
       exitWalk();
       if (screen === 'build') setNote('Walking could not start this time.', 'warn');
     }

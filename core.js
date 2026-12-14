@@ -1,4 +1,4 @@
-/* Brick Castle - game core (BF.core). No DOM, no THREE; also usable from Node.
+/* Bricks World - game core (BF.core). No DOM, no THREE; also usable from Node.
    Space: right-handed, +X east, +Y up, +Z south. Cell (x,y,z): x,z in studs, y in LAYERS (one plate; a brick is 3 layers; LY = 1/3).
    piece = { k, x, y, z, sx, sy, sz, r, u, c }: min corner, box AFTER orientation, r = direction (0 +X, 1 +Z, 2 -X, 3 -Z), u = upside-down, c = colour.
    pieceCells(piece) is the single source of truth for which cells a piece fills.

@@ -1,4 +1,4 @@
-/* Brick Castle - render.js (Agent B)
+/* Bricks World - render.js (Agent B)
    BF.render: toy-brick meshes for every castle kind (three.js r128, global THREE), guide outlines and ghosts, tray icons,
    the ground (studded baseplate, grass, path, trees) and the sky (day/night, sun, moon, stars, lights).
    Units: 1 unit = 1 cell (one stud); heights in layers are scaled by LY (a brick = 3 layers = 1 unit).

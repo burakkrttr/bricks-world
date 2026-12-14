@@ -1,4 +1,4 @@
-/* Brick Castle - sound.js (Agent B)
+/* Bricks World - sound.js (Agent B)
    BF.sound = { unlock(), setEnabled(bool), enabled, play(name, opts) }: every sound is synthesised with WebAudio (no files).
    The AudioContext is created only in unlock(), which the page calls from a click. Every call is safe before unlock, while muted
    and without audio support. Names: 'place' 'erase' 'error' 'click' 'step' 'done' 'foot' 'jump' (+ 'match', 'land').

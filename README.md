@@ -1,4 +1,4 @@
-# Brick Castle
+# Bricks World
 
 A 3D browser game: build brick buildings from a picture-only instruction booklet, then walk around inside them and through your city.
 

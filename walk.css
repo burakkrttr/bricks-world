@@ -1,4 +1,4 @@
-/* Brick Castle - walk.css (Agent B): the walk view inside <section id="walkView">. Uses style.css tokens with fallbacks. */
+/* Bricks World - walk.css (Agent B): the walk view inside <section id="walkView">. Uses style.css tokens with fallbacks. */
 #walkView { position: fixed; inset: 0; z-index: 50; background: #cfe3f0; }
 #walkView[hidden] { display: none; }
 .bw-root { position: absolute; inset: 0; overflow: hidden; font-family: var(--body, 'Nunito', 'Segoe UI', sans-serif); color: var(--ink, #1d2430);

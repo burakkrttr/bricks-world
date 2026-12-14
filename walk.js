@@ -1,4 +1,4 @@
-/* Brick Castle - walk.js (Agent B)
+/* Bricks World - walk.js (Agent B)
    BF.walk.start({ container, state, save, onExit, at }) / BF.walk.stop()
    Version 3: walks the CITY when BF.core.CITY, BF.core.cityOccupancy and BF.render.makeCity exist: every plot's bricks at its offset, collision
    through cityOccupancy (plus the raised ground and the sea as drawn by render), starting at plot `at`'s gate, else at state.city, else CITY.spawn;

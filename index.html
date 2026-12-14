@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Brick Castle</title>
-<meta name="claude:search" content="Brick Castle is a 3D browser game where you build castle sets from toy bricks, step by step, from a picture-only booklet like the one in a real brick set. Each set comes in a box with exactly the bricks it needs. Your finished sets stand together in a little city, and you can walk around it and inside every building as a small brick figure.">
+<title>Bricks World</title>
+<meta name="claude:search" content="Bricks World is a 3D browser game where you build sets of buildings from toy bricks, step by step, from a picture-only booklet like the one in a real brick set. Each set comes in a box with exactly the bricks it needs. Your finished sets stand together in a little city, and you can walk around it and inside every building as a small brick figure.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@500;700;800&display=swap" rel="stylesheet">
@@ -15,7 +15,7 @@
 
 <main id="home" hidden>
   <header class="top">
-    <h1><span class="studs" aria-hidden="true"><i></i><i></i></span>Brick Castle</h1>
+    <h1><span class="studs" aria-hidden="true"><i></i><i></i></span>Bricks World</h1>
     <span class="htag">Your city</span>
     <span class="sp"></span>
     <button class="tbtn" id="homeHow" type="button">How to play</button>
@@ -34,10 +34,10 @@
 <main id="build" hidden>
   <header class="top">
     <button class="tbtn citybtn" id="cityBtn" type="button" title="Back to your city"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l5-3v3l5-3v3l5-3v14z" fill="currentColor"/><path d="M6 21v-3h3v3M14 21v-4h3v4" fill="none" stroke="#c8321f" stroke-width="1.6"/></svg>City</button>
-    <h1><span class="studs" aria-hidden="true"><i></i><i></i></span><span id="setName">Brick Castle</span></h1>
+    <h1><span class="studs" aria-hidden="true"><i></i><i></i></span><span id="setName">Bricks World</span></h1>
     <span class="prog" id="progChip" title="Bricks out of the box"><span class="num" id="progBricks">0 of 0</span><span class="pbar" aria-hidden="true"><i id="progBar"></i></span></span>
     <span class="sp"></span>
-    <button class="btn go walkbtn" id="walkBtn" type="button" title="Walk around your castle as a small brick figure">Walk inside</button>
+    <button class="btn go walkbtn" id="walkBtn" type="button" title="Walk around your building as a small brick figure">Walk inside</button>
     <button class="tbtn" id="soundBtn" type="button" aria-pressed="true" title="Sound on or off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh">Sound</span></button>
     <span class="menuwrap">
       <button class="tbtn" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu">Menu</button>
@@ -57,7 +57,7 @@
         <div class="rows" id="rows"></div>
         <div class="finish" id="finish" hidden>
           <div class="trophy" aria-hidden="true"><span class="studs"><i></i><i></i></span></div>
-          <h2 id="finTitle">Your castle is finished!</h2>
+          <h2 id="finTitle">Your building is finished!</h2>
           <img class="finpic" id="finPic" alt="" hidden>
           <p class="match">It matches the booklet: <b class="num" id="finPct">0%</b></p>
           <div class="mbar" aria-hidden="true"><i id="finBar"></i></div>
@@ -125,8 +125,8 @@
 
   <div class="overlay" id="start" hidden>
     <div class="card startcard" role="dialog" aria-modal="true" aria-labelledby="startTitle">
-      <h1 id="startTitle"><span class="studs" aria-hidden="true"><i></i><i></i></span>Brick Castle</h1>
-      <p class="lead">Build castle sets from bricks, step by step, with a picture booklet. Each set then stands in your city, and you can walk around inside it.</p>
+      <h1 id="startTitle"><span class="studs" aria-hidden="true"><i></i><i></i></span>Bricks World</h1>
+      <p class="lead">Build sets of buildings from bricks, step by step, with a picture booklet. Each set then stands in your city, and you can walk around inside it.</p>
       <ol class="how3">
         <li><canvas id="pic1" width="150" height="100" aria-hidden="true"></canvas><b>1. Look at the booklet</b><span>Each step shows the bricks it needs and the castle after it.</span></li>
         <li><canvas id="pic2" width="150" height="100" aria-hidden="true"></canvas><b>2. Find the brick in the box</b><span>The box holds exactly the bricks this castle needs.</span></li>

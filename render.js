@@ -1635,7 +1635,7 @@ window.BF = window.BF || {};
         }
         // a real place has an information board at its entrance, bricks or not
         var bb = buildingFor(p.set);
-        if (bb && bb.info && bb.board && !cur.board) { cur.board = makeInfoBoard(p, bb); signs.add(cur.board); boards.push({ id: p.id, building: bb, x: p.x + bb.board.x, z: p.z + bb.board.z }); }
+        if (bb && bb.info && bb.board && !cur.board) { cur.board = makeInfoBoard(p, bb); signs.add(cur.board); boards.push({ id: p.id, building: bb, x: (bb.board.city ? 0 : p.x) + bb.board.x, z: (bb.board.city ? 0 : p.z) + bb.board.z }); }
         // signpost while the plot has no bricks
         var wantSign = !pcs.length;
         if (wantSign && !cur.sign) { cur.sign = makeSign(p); signs.add(cur.sign); }
@@ -1656,7 +1656,9 @@ window.BF = window.BF || {};
       if (b.info.photo) { var im = new Image(); im.onload = function () { infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
       var face = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 5.0), new THREE.MeshBasicMaterial({ map: tx }));
       face.position.set(0, 4.0, -0.08); grp.add(face);
-      grp.position.set(p.x + b.board.x, h, p.z + b.board.z); grp.rotation.y = b.board.yaw || 0;
+      var bx = (b.board.city ? 0 : p.x) + b.board.x, bz = (b.board.city ? 0 : p.z) + b.board.z;
+      if (b.board.city) { h = 0; try { var gg = cityGround(bx, bz); h = (gg.top || 0) * ly + (gg.drop || 0); } catch (e) { h = 0; } }
+      grp.position.set(bx, h, bz); grp.rotation.y = b.board.yaw || 0;
       grp.userData.tex = tx; grp.name = 'board:' + p.id;
       return grp;
     }

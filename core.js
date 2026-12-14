@@ -1287,8 +1287,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       stepCount: nSteps,
       plate: { w: 40, d: 40 }, icon: 'dome', difficulty: 2, properName: true,
       tower: { x: TX, z: TZ, floors: F.slice(), runs: RUN },
-      // a real place: an information board stands at the entrance (plate studs; yaw 0 = the board faces +Z, toward a visitor coming up the path)
-      board: { x: 19.5, z: 27.5, yaw: -0.38 },
+      // a real place: an information board (city: true = city studs, else plate studs; yaw 0 = the board faces +Z)
+      board: { city: true, x: 239, z: 120.4, yaw: -0.55 },   // city studs: beside the main street, just before the causeway to the islet
       info: {
         title: 'Kız Kulesi', subtitle: 'The Maiden’s Tower · Istanbul',
         photo: 'img/kizkulesi.jpg', photoCredit: 'Photo taken before the 2021–2023 restoration',

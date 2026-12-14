@@ -84,6 +84,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     spire: K('spire', 'Spire', 'Details', [[2,9,2]], 1, false, true,
       'A slender pointed spire with golden balls, for the very top of a dome.', 'full box, drawn as a round base and a thin tapering pole at the centre of the 2x2')
   };
+  // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
+  KINDS.torch.looseTurn = true;
   var KIND_ORDER = ['brick', 'column', 'corner', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'cone', 'dome', 'arch', 'window', 'door', 'fence', 'torch', 'flag', 'spire'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
@@ -269,10 +271,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     if (a.x !== b.x || a.y !== b.y || a.z !== b.z || a.sx !== b.sx || a.sy !== b.sy || a.sz !== b.sz) return false;
     var d = KINDS[a.k];
     if (d.flip && ((a.u | 0) === 1) !== ((b.u | 0) === 1)) return false;
-    if (d.rot === 4 && ((a.r | 0) & 3) !== ((b.r | 0) & 3)) return false;
+    if (d.rot === 4 && !d.looseTurn && ((a.r | 0) & 3) !== ((b.r | 0) & 3)) return false;
     return true;
   }
-  function keyOf(p) { var d = KINDS[p.k]; return p.k + ':' + p.x + ',' + p.y + ',' + p.z + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
+  function keyOf(p) { var d = KINDS[p.k]; return p.k + ':' + p.x + ',' + p.y + ',' + p.z + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 && !d.looseTurn ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
 
   /* ================= the gatehouse ================= */
   // Designed in local studs: lx 0..19 (west to east), lz 0..13 (north/courtyard to south/front); the visitor comes from the south.
@@ -1298,7 +1300,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   // Everything after the first plate is placed against what is built, so the whole building is then shifted by the same amount.
   // Find that shift (the one most placed pieces agree with; ties go to no shift, then the smallest) and match against the shifted booklet.
   var _shiftMemo = { b: null, sig: '', d: null };
-  function shapeKey(p) { var d = KINDS[p.k]; return p.k + ':' + p.y + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
+  function shapeKey(p) { var d = KINDS[p.k]; return p.k + ':' + p.y + ':' + p.sx + ',' + p.sy + ',' + p.sz + ':' + (d && d.rot === 4 && !d.looseTurn ? (p.r & 3) : 0) + ':' + (d && d.flip && p.u === 1 ? 1 : 0); }
   function buildShift(building, pieces) {
     var list = Array.isArray(pieces) ? pieces : [], sig = list.length + '|', i;
     for (i = 0; i < list.length; i++) { var q = list[i]; if (q) sig += (q.x | 0) + ',' + (q.y | 0) + ',' + (q.z | 0) + ';'; }
@@ -1357,6 +1359,16 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       });
     }
     out.ok = out.done.length === out.total;
+    return out;
+  }
+  /* what differs from the booklet: { missing: [index into building.pieces], extra: [index into pieces] } ; a brick in the wrong place or turned
+     differently shows up once in each list */
+  function differences(building, pieces) {
+    var out = { missing: [], extra: [] };
+    if (!building || !Array.isArray(building.pieces)) return out;
+    var m = matchAll(building, pieces);
+    for (var e = 0; e < building.pieces.length; e++) if (!m.res[e]) out.missing.push(e);
+    (Array.isArray(pieces) ? pieces : []).forEach(function (p, i) { if (validPiece(p) && !m.used[i]) out.extra.push(i); });
     return out;
   }
   function progress(building, pieces) {
@@ -1644,7 +1656,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   BF.core = {
     GX: GX, GY: GY, GZ: GZ, LY: LY, COLORS: COLORS, KINDS: KINDS, KIND_ORDER: KIND_ORDER, GROUPS: GROUPS,
     pieceCells: pieceCells, canPlace: canPlace, occupancy: occupancy, pieceAt: pieceAt, samePiece: samePiece,
-    BUILDINGS: BUILDINGS, defaultState: defaultState, sanitize: sanitize, stepStatus: stepStatus, progress: progress,
+    BUILDINGS: BUILDINGS, defaultState: defaultState, sanitize: sanitize, stepStatus: stepStatus, progress: progress, differences: differences,
     solid: solid, spawn: spawn,
     // extras (not in the contract, safe to ignore)
     BODY: { w: BODY_W, h: BODY_H, step: STEP_UP }, validPiece: validPiece, stepList: stepList,

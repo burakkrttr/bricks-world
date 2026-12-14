@@ -531,6 +531,8 @@ window.BF = window.BF || {};
     if (!ui.compare) return;
     var d = differing(), all = {};
     d.wrong.concat(d.colour).forEach(function (j) { all[j] = 1; });
+    // a brick that matches nothing in the booklet is marked too, wherever it stands
+    if (has(C, 'differences')) { try { C.differences(building, sub.pieces).extra.forEach(function (j) { all[j] = 1; }); } catch (e) {} }
     Object.keys(all).forEach(function (j) {
       var p = sub.pieces[j]; if (!p) return;
       var b = boxLines(0xe8a020);
@@ -1745,8 +1747,29 @@ window.BF = window.BF || {};
     el.finList.innerHTML = '';
     var lines = ['✓ ' + right + ' of ' + p.total + ' bricks exactly as in the booklet'];
     if (col) lines.push(col + (col === 1 ? ' brick' : ' bricks') + ' in another colour');
-    if (miss) lines.push(miss + (miss === 1 ? ' brick' : ' bricks') + ' from the booklet not placed');
+    var df = { missing: [], extra: [] };
+    if (has(C, 'differences')) { try { df = C.differences(building, sub.pieces); } catch (e) {} }
+    var moved = Math.min(miss, df.extra.length), absent = miss - moved, spare = df.extra.length - moved;
+    if (moved) lines.push(moved + (moved === 1 ? ' brick is' : ' bricks are') + ' in a different place or turned differently');
+    if (absent) lines.push(absent + (absent === 1 ? ' brick' : ' bricks') + ' from the booklet not placed');
+    if (spare > 0) lines.push(spare + (spare === 1 ? ' brick' : ' bricks') + ' not in the booklet');
     lines.forEach(function (l) { el.finList.appendChild(mk('li', null, l)); });
+    // which ones: the part and its booklet step; a click opens that page
+    if (df.missing.length) {
+      var stepOfPiece = {};
+      steps.forEach(function (S, si) { S.s.pieces.forEach(function (bi) { stepOfPiece[bi] = si; }); });
+      df.missing.slice(0, 8).forEach(function (bi) {
+        var E = building.pieces[bi], si = stepOfPiece[bi]; if (!E || si == null) return;
+        var li = mk('li', 'findiff'), bt = mk('button', 'finstep'); bt.type = 'button';
+        var cv = mk('canvas'); sizeCanvas(cv, 58, 27); bt.appendChild(cv);
+        bt.appendChild(mk('span', 'num', 'Step ' + (si + 1)));
+        bt.title = 'Open step ' + (si + 1) + ' in the booklet';
+        bt.addEventListener('click', function (ev) { ev.stopPropagation(); goStep(si); });
+        li.appendChild(bt); el.finList.appendChild(li);
+        try { var bs = baseOf(E); icon(cv, E.k, colHex(E.c), orient(bs, 0), 0, E.u | 0); } catch (e2) {}
+      });
+      if (df.missing.length > 8) el.finList.appendChild(mk('li', null, 'and ' + (df.missing.length - 8) + ' more'));
+    }
     var last = pics[steps.length - 1];
     if (last && last.url !== 'none') { el.finPic.src = last.url; el.finPic.hidden = false; }
   }
@@ -1767,7 +1790,9 @@ window.BF = window.BF || {};
     if (!n && ui.compare && building && !ui.finish) {
       var d = differing(), miss = 0;
       for (var si = 0; si <= sub.step; si++) miss += stepSt(si).missing.length;
-      var nd = d.wrong.length + d.colour.filter(function (j) { return d.wrong.indexOf(j) < 0; }).length;
+      var un = {}; d.wrong.concat(d.colour).forEach(function (j) { un[j] = 1; });
+      var nx = 0; if (has(C, 'differences')) { try { var ex = C.differences(building, sub.pieces).extra; nx = ex.length; ex.forEach(function (j) { un[j] = 1; }); } catch (e) {} }
+      var nd = Object.keys(un).length; miss = Math.max(0, miss - nx);
       n = { text: (nd ? nd + (nd === 1 ? ' brick differs' : ' bricks differ') + ' (amber)' : 'No bricks differ') + (miss ? ' · ' + miss + ' still missing' : ''), cls: nd ? 'warn' : 'info' };
     }
     var key = n ? n.cls + '|' + n.text + '|' + (n.part ? partKeyOf(n.part) : '') : '';

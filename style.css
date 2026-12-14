@@ -387,3 +387,9 @@ kbd{font:800 10.5px/1 var(--body);background:#fff;border:1px solid var(--line);b
 .lbbar #lbZoom{min-width:46px;text-align:center;font-weight:800;font-size:13px;color:#3b4350}
 .mpic{position:relative}
 .magsym{position:absolute;right:4px;bottom:4px;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.9);border:1px solid #cfcbd9;color:#3b4350;display:flex;align-items:center;justify-content:center;pointer-events:none}
+
+/* finish card: the bricks that differ from the booklet, each a button to its step */
+.finlist li.findiff{padding:0;background:none}
+.finstep{display:flex;align-items:center;gap:10px;width:100%;padding:5px 10px;border:1px solid #d5d2ca;border-radius:8px;background:#fff;cursor:pointer;font:800 14px/1 var(--body);color:#1d2430}
+.finstep:hover{background:#fff7dc;border-color:#e2b93b}
+.finstep canvas{flex:0 0 auto}

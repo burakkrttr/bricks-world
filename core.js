@@ -1286,7 +1286,22 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       gate: { x0: 13, x1: 14, z0: TZ + 9, z1: TZ + 9, side: 'south', spawnZ: 31.5, spawnY: 1 },
       stepCount: nSteps,
       plate: { w: 40, d: 40 }, icon: 'dome', difficulty: 2, properName: true,
-      tower: { x: TX, z: TZ, floors: F.slice(), runs: RUN }
+      tower: { x: TX, z: TZ, floors: F.slice(), runs: RUN },
+      // a real place: an information board stands at the entrance (plate studs; yaw 0 = the board faces +Z, toward a visitor coming up the path)
+      board: { x: 19.5, z: 27.5, yaw: -0.38 },
+      info: {
+        title: 'Kız Kulesi', subtitle: 'The Maiden’s Tower · Istanbul',
+        photo: 'img/kizkulesi.jpg', photoCredit: 'Photo taken before the 2021–2023 restoration',
+        facts: [['Where', 'On an islet in the Bosphorus, about 200 m off Üsküdar'], ['Height', 'Over 25 m with the flagpole'], ['Restored', '2021–2023, open to visitors again']],
+        text: [
+          'Kız Kulesi stands on a tiny islet at the southern mouth of the Bosphorus, between the European and Asian shores of Istanbul.',
+          'The islet has been in use for about 2,400 years. It began as a station for ships arriving from the Black Sea. In the 12th century a Byzantine emperor built a tower here, and a chain stretched from it across the strait to control who sailed through.',
+          'Under the Ottomans it was a watchtower, then a lighthouse, and in 1829 a quarantine station. An earthquake in 1509 and a fire in 1721 destroyed earlier towers. The stone tower dates from the 18th century, and Sultan Mahmud II restored it in 1832.',
+          'A legend gave it its name. An emperor was told that a snake would kill his daughter, so he shut her in the tower to keep her safe. The snake reached her anyway, hidden in a basket of fruit.',
+          'After a two-year restoration that returned it to its early 19th-century look, with a wooden balcony and a lead dome, the tower reopened in May 2023.'
+        ],
+        sources: ['kizkulesi.gov.tr', 'Wikipedia: Maiden’s Tower', 'The Byzantine Legacy']
+      }
     };
   }
 

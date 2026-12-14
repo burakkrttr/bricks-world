@@ -1368,6 +1368,42 @@ window.BF = window.BF || {};
     return t;
   }
 
+  /* the picture for a real place's information: its photo when there is one, else the brick model */
+  function infoPicture(b, canvas, img) {
+    var g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+    g.fillStyle = '#dfe8f2'; g.fillRect(0, 0, W, H);
+    if (img && img.width) {
+      var k = Math.max(W / img.width, H / img.height), w = img.width * k, h2 = img.height * k;
+      g.drawImage(img, (W - w) / 2, (H - h2) / 2, w, h2); return true;
+    }
+    try {
+      var tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H;
+      var hnd = modelPicture(b.pieces, b.pieces.map(function () { return true; }));
+      hnd.draw(tmp, PI * 0.25, 0.42, { whole: true }); hnd.dispose();
+      g.drawImage(tmp, 0, 0);
+    } catch (e) {}
+    return false;
+  }
+  function infoBoardDraw(cv, b, img) {
+    var g = cv.getContext('2d'), W = cv.width, H = cv.height, I = b.info, F = "Fredoka, 'Trebuchet MS', sans-serif", N = "Nunito, 'Segoe UI', sans-serif";
+    g.fillStyle = '#fbf6e8'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#4a2f1c'; g.lineWidth = 14; g.strokeRect(7, 7, W - 14, H - 14);
+    var pc = document.createElement('canvas'); pc.width = 430; pc.height = 520; infoPicture(b, pc, img);
+    g.drawImage(pc, 40, 60); g.strokeStyle = '#1d2430'; g.lineWidth = 4; g.strokeRect(40, 60, 430, 520);
+    g.fillStyle = '#1d2430'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+    g.font = '600 78px ' + F; g.fillText(I.title || b.name, 510, 140);
+    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(I.subtitle || '', 512, 190);
+    var y = 262;
+    (I.facts || []).slice(0, 3).forEach(function (f) {
+      g.fillStyle = '#7a6f5d'; g.font = '800 24px ' + N; g.fillText(String(f[0]).toUpperCase(), 512, y);
+      g.fillStyle = '#1d2430'; g.font = '700 28px ' + N;
+      var words = String(f[1]).split(' '), line = '', yy = y + 34;
+      words.forEach(function (w) { if (g.measureText(line + ' ' + w).width > 470 && line) { g.fillText(line, 512, yy); yy += 34; line = w; } else line = line ? line + ' ' + w : w; });
+      g.fillText(line, 512, yy); y = yy + 54;
+    });
+    g.fillStyle = '#1d2430'; g.fillRect(512, 536, 196, 50); g.fillStyle = '#fff'; g.font = '800 26px ' + N; g.textAlign = 'center'; g.fillText('E · Read more', 610, 570);
+  }
+
   function makeCity(state, opts) {
     opts = opts || {};
     var CY = cityDef(); if (!CY || typeof THREE === 'undefined') return null;
@@ -1558,6 +1594,7 @@ window.BF = window.BF || {};
 
     /* per plot: bricks, plate stud cover, sign */
     var plots = {}, signs = new THREE.Group(); signs.name = 'signs'; root.add(signs);
+    var boards = [];
     var lastFocus = null;
     function pieceHash(arr) {
       var h = 2166136261 >>> 0;
@@ -1596,6 +1633,9 @@ window.BF = window.BF || {};
           }
           cur.hash = hsh;
         }
+        // a real place has an information board at its entrance, bricks or not
+        var bb = buildingFor(p.set);
+        if (bb && bb.info && bb.board && !cur.board) { cur.board = makeInfoBoard(p, bb); signs.add(cur.board); boards.push({ id: p.id, building: bb, x: p.x + bb.board.x, z: p.z + bb.board.z }); }
         // signpost while the plot has no bricks
         var wantSign = !pcs.length;
         if (wantSign && !cur.sign) { cur.sign = makeSign(p); signs.add(cur.sign); }
@@ -1603,6 +1643,22 @@ window.BF = window.BF || {};
       });
       if (changed) lastFocus = null;
       return changed;
+    }
+    function makeInfoBoard(p, b) {
+      var grp = new THREE.Group(), h = (plotRaise(p) + 1) * ly, bt = new Batch();
+      bt.add(chamferBox(0.45, 6.4, 0.45, 0.05), M(-4.05, 0, -0.22), '#5a3a24'); bt.add(chamferBox(0.45, 6.4, 0.45, 0.05), M(3.6, 0, -0.22), '#5a3a24');
+      bt.add(chamferBox(8.4, 5.3, 0.3, 0.05), M(-4.2, 1.35, -0.4), '#4a2f1c');
+      bt.add(chamferBox(9.0, 0.3, 0.9, 0.05), M(-4.5, 6.6, -0.55), '#4a2f1c');
+      var posts = new THREE.Mesh(bt.geometry(), m.plastic); posts.castShadow = sh; grp.add(posts);
+      var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 640;
+      var tx = new THREE.CanvasTexture(cv); tx.anisotropy = 8;
+      infoBoardDraw(cv, b, null); tx.needsUpdate = true;
+      if (b.info.photo) { var im = new Image(); im.onload = function () { infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
+      var face = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 5.0), new THREE.MeshBasicMaterial({ map: tx }));
+      face.position.set(0, 4.0, -0.08); grp.add(face);
+      grp.position.set(p.x + b.board.x, h, p.z + b.board.z); grp.rotation.y = b.board.yaw || 0;
+      grp.userData.tex = tx; grp.name = 'board:' + p.id;
+      return grp;
     }
     function makeSign(p) {
       var b = buildingFor(p.set), name = p.name || (b && b.name) || 'Coming soon';
@@ -1699,7 +1755,7 @@ window.BF = window.BF || {};
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
     return { group: root, update: update, rebuild: rebuild, dispose: dispose, stats: stats, buildMs: buildMs,
-      bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps };
+      bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards };
   }
 
   /* ---------- public: booklet model pictures (version 2, fast for long booklets in version 3) ----------
@@ -2039,6 +2095,7 @@ window.BF = window.BF || {};
   }
 
   BF.render = {
+    infoPicture: infoPicture,
     buildWorld: buildWorld, makePiece: makePiece, drawIcon: drawIcon, makeGround: makeGround, makeSky: makeSky,
     setQuality: setQuality, quality: quality, modelPicture: modelPicture,
     makeCity: makeCity, cityPicture: cityPicture, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,

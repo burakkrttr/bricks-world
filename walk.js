@@ -120,13 +120,16 @@ window.BF = window.BF || {};
     var hint = el('div', 'bw-hint', root);
     var lockNote = el('div', 'bw-locknote', root, 'Mouse captured: move it to look around. Click or press Esc to get it back.'); lockNote.hidden = true;
     var place = el('div', 'bw-place', root); place.hidden = true;
+    var readBtn = el('button', 'bw-btn bw-read', root, 'Read the board'); readBtn.type = 'button'; readBtn.hidden = true;
+    readBtn.insertBefore(el('b', null, null, 'E'), readBtn.firstChild);
+    var infoBox = el('div', 'bw-info', root); infoBox.hidden = true;
     var touch = el('div', 'bw-touch', root);
     var stick = el('div', 'bw-stick', touch); stick.setAttribute('aria-label', 'Move');
     var knob = el('div', 'bw-knob', stick);
     var tbtns = el('div', 'bw-tbtns', touch);
     var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, 'Jump'); jumpBtn.type = 'button';
     var tview = el('button', 'bw-btn bw-tview', tbtns, 'View'); tview.type = 'button';
-    return { root: root, stage: stage, back: back, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    return { root: root, stage: stage, back: back, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
   }
   function setHint(s) {
     var t = s.touchMode;
@@ -149,6 +152,7 @@ window.BF = window.BF || {};
     s.touchMode = isTouch();
     s.dom.root.classList.toggle('bw-is-touch', s.touchMode);
     on(s.dom.back, 'click', function () { snd('click'); exit(); });
+    on(s.dom.readBtn, 'click', function (e) { e.stopPropagation(); if (s.nearB) openInfo(s, s.nearB); });
     if (typeof THREE === 'undefined' || !hasWebGL()) {
       var msg = el('div', 'bw-nogl', s.dom.root);
       el('p', null, msg, 'Walking needs 3D graphics (WebGL), and this browser or device has it switched off.');
@@ -357,6 +361,7 @@ window.BF = window.BF || {};
     if (isTyping(e.target)) return;
     var code = e.code || '', key = e.key || '';
     if (!code && key.indexOf('Arrow') === 0) code = key;
+    if (s.infoOpen) { if (down && (key === 'Escape' || code === 'Escape' || code === 'KeyE' || code === 'Enter')) { e.preventDefault(); closeInfo(s); } return; }
     if (down && (key === 'Escape' || code === 'Escape')) { if (!s.locked) { e.preventDefault(); exit(); } return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var handled = true;
@@ -365,6 +370,7 @@ window.BF = window.BF || {};
     else if (code === 'Space' || key === ' ') { if (down && !e.repeat) s.jumpReq = true; }
     else if (code === 'KeyV') { if (down && !e.repeat) toggleView(s); }
     else if (code === 'KeyN') { if (down && !e.repeat) toggleDay(s); }
+    else if (code === 'KeyE') { if (down && !e.repeat && s.nearB) openInfo(s, s.nearB); }
     else handled = false;
     if (handled) e.preventDefault();
   }
@@ -613,6 +619,38 @@ window.BF = window.BF || {};
     }
   }
 
+  /* ---------- information boards of real places ---------- */
+  function nearBoard(s) {
+    var B = s.world && s.world.boards || [], best = null, bd = 9 * 9;
+    for (var i = 0; i < B.length; i++) { var dx = B[i].x - s.p.x, dz = B[i].z - s.p.z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = B[i]; } }
+    return best;
+  }
+  function openInfo(s, bd) {
+    if (!bd || !bd.building || !bd.building.info) return;
+    var I = bd.building.info, box = s.dom.infoBox; box.innerHTML = '';
+    try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
+    for (var k in s.keys) s.keys[k] = false;
+    var card = el('div', 'bw-card', box);
+    var x = el('button', 'bw-btn bw-x', card, '\u00d7'); x.type = 'button'; x.title = 'Close (Esc)'; x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', function (e) { e.stopPropagation(); closeInfo(s); });
+    var fig = el('div', 'bw-fig', card), cv = document.createElement('canvas'); cv.width = 720; cv.height = 480; fig.appendChild(cv);
+    var draw = function (img) { try { BF.render.infoPicture(bd.building, cv, img); } catch (e) {} };
+    draw(null);
+    if (I.photo) { var im = new Image(); im.onload = function () { var k = Math.min(1, 900 / Math.max(im.width, im.height)); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); draw(im); }; im.src = I.photo; if (I.photoCredit) el('span', 'bw-credit', fig, I.photoCredit); }
+    else el('span', 'bw-credit', fig, 'The brick model');
+    var tx = el('div', 'bw-tx', card);
+    el('h2', null, tx, I.title || bd.building.name);
+    if (I.subtitle) el('p', 'bw-sub', tx, I.subtitle);
+    var dl = el('dl', null, tx);
+    (I.facts || []).forEach(function (f) { el('dt', null, dl, f[0]); el('dd', null, dl, f[1]); });
+    (I.text || []).forEach(function (t) { el('p', null, tx, t); });
+    if (I.sources && I.sources.length) el('p', 'bw-src', tx, 'Sources: ' + I.sources.join(' · '));
+    box.hidden = false; s.infoOpen = true; s.dom.readBtn.hidden = true;
+    box.onclick = function (e) { if (e.target === box) closeInfo(s); };
+    snd('click');
+  }
+  function closeInfo(s) { s.dom.infoBox.hidden = true; s.dom.infoBox.innerHTML = ''; s.infoOpen = false; s.placeAt = 0; try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {} }
+
   // a few times a second: how open the surroundings are (camera pull-back, pace), the plot label, the saved position
   function cityTick(s, tn) {
     var p = s.p;
@@ -633,6 +671,7 @@ window.BF = window.BF || {};
       if (g.plot) txt = plotName(g.plot);
       else if (g.kind === 'road') txt = 'On the road';
       if (txt !== s.placeText) { s.placeText = txt; s.dom.place.textContent = txt; s.dom.place.hidden = !txt; }
+      var nb = s.infoOpen ? null : nearBoard(s); s.nearB = nb || (s.infoOpen ? s.nearB : null); s.dom.readBtn.hidden = !nb;
       var st = s.o.state;
       if (st && typeof st === 'object') st.city = { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, z: Math.round(p.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
       if (tn - s.saveAt > 10000 && typeof s.o.save === 'function') { s.saveAt = tn; try { s.o.save(st); } catch (e) {} }

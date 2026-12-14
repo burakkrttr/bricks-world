@@ -36,7 +36,7 @@ window.BF = window.BF || {};
   function _autoDown(on) { if (qMode === 'auto') autoDown = !!on; return quality(); }
 
   /* ---------- colours ---------- */
-  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230'];
+  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e'];
   function colorHex(c) {
     var cols = core() && core().COLORS, e = cols && cols[c | 0];
     return (e && e.hex) || FALLBACK[(c | 0) % FALLBACK.length] || '#c9c3b6';
@@ -292,14 +292,74 @@ window.BF = window.BF || {};
       part(sphere(8, 6), M(0, 0.04, 0, 0.13, 0.1, 0.13), FIX.flameO, 'glow')] }] };
   };
   K.flag = function (L, H, W, hex) {
-    var px = 0.5, pz = W / 2, ph = Math.max(1, H - 0.05), parts = [
-      box(0.15, 0.004, pz - 0.35, 0.85, 0.12, pz + 0.35, 0.03, darken(FIX.pole, 0.35)),
+    // the pole stands at the centre of its pole cells (core: i < W): x = 0.5 for the 1x3 flag, the middle of the 2x2 for the 2x4 flag (on the spire)
+    var pw = Math.max(1, Math.min(W, L)), px = pw / 2, pz = W / 2, ph = Math.max(1, H - 0.05), parts = [
+      box(px - 0.35, 0.004, pz - 0.35, px + 0.35, 0.12, pz + 0.35, 0.03, darken(FIX.pole, 0.35)),
       part(cylY(10), M(px, ph / 2 + 0.05, pz, 0.06, ph - 0.1, 0.06), FIX.pole),
       part(sphere(10, 8), M(px, ph, pz, 0.11, 0.11, 0.11), FIX.gold)];
-    var fh = Math.min(1.1, ph * 0.4), fl = Math.max(1.4, L - 0.45), y1 = ph - 0.18, y0 = y1 - fh;
-    var cloth = [part(prism([[0, 0], [fl, fh * 0.5], [0, fh]], -0.025, 0.025), new THREE.Matrix4(), hex),
-      part(prism([[0.12, fh * 0.32], [fl * 0.55, fh * 0.5], [0.12, fh * 0.68]], -0.032, 0.032), new THREE.Matrix4(), lum(hex) > 0.55 ? darken(hex, 0.35) : lighten(hex, 0.45))];
+    var cloth, fh = Math.min(1.1, ph * 0.4), y1 = ph - 0.18, y0, fl;
+    if (pw >= 2) {   // a plain rectangular flag, 3 by 2
+      fh = Math.min(1.4, ph * 0.4); fl = Math.min(L - px - 0.2, fh * 1.5); y0 = y1 - fh;
+      cloth = [part(prism([[0, 0], [fl, 0], [fl, fh], [0, fh]], -0.025, 0.025), new THREE.Matrix4(), hex)];
+    } else {
+      fl = Math.max(1.4, L - 0.45); y0 = y1 - fh;
+      cloth = [part(prism([[0, 0], [fl, fh * 0.5], [0, fh]], -0.025, 0.025), new THREE.Matrix4(), hex),
+        part(prism([[0.12, fh * 0.32], [fl * 0.55, fh * 0.5], [0.12, fh * 0.68]], -0.032, 0.032), new THREE.Matrix4(), lum(hex) > 0.55 ? darken(hex, 0.35) : lighten(hex, 0.45))];
+    }
     return { parts: parts, studs: [], dyn: [{ type: 'flag', at: [px + 0.06, y0, pz], parts: cloth }] };
+  };
+  /* --- version 4 kinds (Kiz Kulesi) --- */
+  // angled corner: a 2x2 brick with the local (i=0, j=0) corner cut away along i + j = 1.7 (core fills the three other cells)
+  var CORNER_CUT = 1.7;
+  K.corner = function (L, H, W, hex) {
+    var c = CORNER_CUT, poly = [[c - G, G], [L - G, G], [L - G, W - G], [G, W - G], [G, c - G]];
+    // the polygon is drawn in (i, -j) and turned up: rotation -90 degrees about x maps (x, y, z) to (x, z, -y)
+    var neg = poly.map(function (q) { return [q[0], -q[1]]; }).reverse(), parts = [part(prism(neg, 0.004, H - 0.004, 0.04), M(0, 0, 0, 1, 1, 1, -PI / 2, 0, 0), hex)];
+    if (H > 1.5) for (var y = 1; y < H - 0.5; y += 1) parts.push(part(prism(neg.map(function (q) { var dx = q[0] - 1.25, dz = q[1] + 1.25; return [1.25 + dx * 1.012, -1.25 + dz * 1.012]; }), y - 0.03, y + 0.03), M(0, 0, 0, 1, 1, 1, -PI / 2, 0, 0), darken(hex, 0.18)));
+    var studs = []; for (var i = 0; i < L; i++) for (var j = 0; j < W; j++) if (i + j >= 1) studs.push([i + 0.5, H - 0.004, j + 0.5]);
+    return { parts: parts, studs: studs };
+  };
+  // the dome kind: the brim (10x10, the broad eaves) and the dome (8x8), both round lathes centred on the box (core: domeR and BRIM_R)
+  function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
+  function lathe(pts, seg) {
+    var key = 'la' + seg + ':' + pts.map(function (q) { return q[0].toFixed(3) + ',' + q[1].toFixed(3); }).join(';');
+    return cached(key, function () { return nonIdx(new THREE.LatheGeometry(pts.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), seg)); });
+  }
+  K.dome = function (L, H, W, hex) {
+    var parts = [], k = L / (L >= 10 ? 10 : 8), cx = L / 2, cz = W / 2, seg = 32;
+    if (L >= 10) {   // the brim: sits on the kiosk at r 4.35, flares out to a wide lip (r 5.25) and slopes back in to r 4.2 at the top
+      var pts = [[0, 0.004], [4.35 * k, 0.004], [4.6 * k, H * 0.12], [5.0 * k, H * 0.26], [5.25 * k, H * 0.36], [5.27 * k, H * 0.5], [5.1 * k, H * 0.6], [4.6 * k, H * 0.82], [4.2 * k, H - 0.004], [0, H - 0.004]];
+      parts.push(part(lathe(pts, seg), M(cx, 0, cz), hex));
+      parts.push(part(lathe([[0, H * 0.44], [5.32 * k, H * 0.44], [5.32 * k, H * 0.52], [0, H * 0.52]], seg), M(cx, 0, cz), darken(hex, 0.25)));
+    } else {          // the dome: domeR from r 4 at the base to r 0.8 at the top, a small flat top for the spire
+      var d = [[0, 0.004]];
+      for (var i = 0; i <= 16; i++) { var t = i / 16; d.push([Math.max(0.05, domeR(t) * k - 0.03), Math.min(H - 0.004, Math.max(0.004, t * H))]); }
+      d.push([0, H - 0.004]);
+      parts.push(part(lathe(d, seg), M(cx, 0, cz), hex));
+      // eight lead seams down the dome
+      for (var a = 0; a < 8; a++) {
+        var ang = a * PI / 4;
+        for (var s2 = 0; s2 < 6; s2++) {
+          var t0 = s2 / 6, t1 = (s2 + 1) / 6, r0 = domeR(t0) * k, r1 = domeR(t1) * k, y0 = t0 * H, y1 = t1 * H;
+          var dv = new THREE.Vector3((r1 - r0) * Math.cos(ang), y1 - y0, (r1 - r0) * Math.sin(ang)), len = dv.length(), rm = (r0 + r1) / 2 + 0.01;
+          var qq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dv.normalize());
+          parts.push(part(cylY(6), new THREE.Matrix4().compose(new THREE.Vector3(cx + Math.cos(ang) * rm, (y0 + y1) / 2, cz + Math.sin(ang) * rm), qq, new THREE.Vector3(0.05, len, 0.05)), darken(hex, 0.2)));
+        }
+      }
+      parts.push(part(cylY(seg), M(cx, 0.06, cz, 4 * k + 0.02, 0.12, 4 * k + 0.02), darken(hex, 0.18)));
+    }
+    return { parts: parts, studs: [] };
+  };
+  // the spire: a round foot, a slender tapering pole with golden balls, at the centre of its 2x2
+  K.spire = function (L, H, W, hex) {
+    var cx = L / 2, cz = W / 2, gold = FIX.gold;
+    return { parts: [
+      part(cylY(16), M(cx, 0.12, cz, 0.75, 0.24, 0.75), darken(hex, 0.15)),
+      part(frustY(12, 0.5), M(cx, 0.24 + (H - 0.5) / 2, cz, 0.2, H - 0.5, 0.2), hex),
+      part(sphere(12, 10), M(cx, H * 0.3, cz, 0.34, 0.3, 0.34), gold),
+      part(sphere(12, 10), M(cx, H * 0.55, cz, 0.27, 0.25, 0.27), gold),
+      part(sphere(12, 10), M(cx, H * 0.76, cz, 0.2, 0.19, 0.2), gold),
+      part(cylY(10), M(cx, H - 0.08, cz, 0.16, 0.16, 0.16), gold)], studs: [] };
   };
 
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */

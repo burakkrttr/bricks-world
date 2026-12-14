@@ -18,7 +18,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'White plaster', hex: '#f2eee4' }, { name: 'Light stone', hex: '#cdc6b6' }, { name: 'Stone grey', hex: '#9b9c98' },
     { name: 'Dark stone', hex: '#5e6168' }, { name: 'Sand', hex: '#d8bd84' }, { name: 'Brick red', hex: '#a4442f' },
     { name: 'Roof red', hex: '#c4372a' }, { name: 'Dark wood brown', hex: '#5a3a24' }, { name: 'Black', hex: '#24262b' },
-    { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' }
+    { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' },
+    { name: 'Lead grey', hex: '#68727e' }   // version 4: the dome of Kiz Kulesi
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -43,17 +44,17 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     stair: K('stair', 'Stairs', 'Bricks', [[3,9,2]], 4, false, true,
       'Three steps in one piece, solid underneath. It climbs toward the side it faces.',
       'column i is 3*(i+1) layers tall: rises 1 brick per stud toward r'),
-    plate: K('plate', 'Plate', 'Plates', P1([[1,1],[2,1],[3,1],[4,1],[6,1],[8,1],[2,2],[3,2],[4,2],[6,2],[8,2],[4,4],[8,4],[8,6],[8,8],[16,8],[16,16]]), 2, false, true,
+    plate: K('plate', 'Plate', 'Plates', P1([[1,1],[2,1],[3,1],[4,1],[6,1],[8,1],[2,2],[3,2],[4,2],[6,2],[8,2],[4,4],[8,4],[8,6],[8,8],[16,8],[16,16],[10,2],[12,2]]), 2, false, true,
       'A thin flat piece, a third of a brick tall. Big plates make floors and bases.', 'full box'),
     tile: K('tile', 'Smooth tile', 'Plates', P1([[2,1],[2,2],[4,2]]), 2, false, true,
       'A thin plate with a smooth top, for floors and roads.', 'full box, no studs'),
-    slope: K('slope', 'Slope', 'Slopes and roofs', [[2,3,1],[2,3,2],[3,3,2]], 4, true, true,
+    slope: K('slope', 'Slope', 'Slopes and roofs', [[2,3,1],[2,3,2],[3,3,2],[3,3,4]], 4, true, true,
       'A brick with a slanted top that falls toward the side it faces. Flip it to slant the bottom.',
       'full height over i=0, then falls to a 1-layer lip at the far end; a cell is filled when its centre is under the slant'),
     roof: K('roof', 'Steep roof', 'Slopes and roofs', [[2,6,1],[2,6,2],[2,6,4]], 4, true, true,
       'A steep roof piece, two bricks tall, that falls toward the side it faces.',
       'like slope: full height over i=0, falling to a 1-layer lip at i=L; cells under the slant'),
-    ridge: K('ridge', 'Roof ridge', 'Slopes and roofs', [[2,6,2],[4,6,2]], 2, false, true,
+    ridge: K('ridge', 'Roof ridge', 'Slopes and roofs', [[2,6,2],[4,6,2],[4,3,2]], 2, false, true,
       'The peak of a roof: it falls both ways across its length.',
       'triangle across j with the apex at the middle; cells whose centre is under it (lower half)'),
     cone: K('cone', 'Cone', 'Slopes and roofs', [[2,6,2],[4,9,4],[6,12,6]], 1, false, true,
@@ -62,7 +63,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     arch: K('arch', 'Arch', 'Arches and windows', [[4,6,1],[6,6,1],[8,9,1]], 2, false, true,
       'A brick bridge with an opening underneath: the top of a gate or a passage.',
       'top 3 layers full; below them only the end legs i=0 and i=L-1; the 1x8 also fills i=1 and i=6 at dy 3-5 (the curve)'),
-    window: K('window', 'Window', 'Arches and windows', [[2,6,1]], 2, false, true,
+    window: K('window', 'Window', 'Arches and windows', [[2,6,1],[2,12,1]], 2, false, true,
       'A window frame two bricks tall that you can look through.', 'dy 0 and dy 5 full (sill and lintel); dy 1-4 open'),
     door: K('door', 'Doorway', 'Arches and windows', [[4,15,1]], 2, false, true,
       'A doorway five bricks tall. The door stands open, so you can walk through.', 'i=0 and i=3 full (posts), dy 14 full (lintel); i=1-2 open below'),
@@ -70,10 +71,23 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'A low railing that stops you from falling off a walkway.', 'full box, drawn as posts and rails'),
     torch: K('torch', 'Wall torch', 'Details', [[1,3,1]], 4, false, false,
       'A torch on a bracket. Fix it to a wall; it glows at night.', 'full box; the bracket is on the side away from r (against the wall), the flame leans toward r'),
-    flag: K('flag', 'Flag', 'Details', [[3,12,1]], 4, false, true,
-      'A pole with a flag on top. The flag flies toward the side it faces.', 'only the pole (i=0, all layers) is filled; the cloth hangs over i=1-2 at the top and is not solid')
+    flag: K('flag', 'Flag', 'Details', [[3,12,1],[4,12,2]], 4, false, true,
+      'A pole with a flag on top. The flag flies toward the side it faces.',
+      'only the pole is filled (i < W, all layers: 1 cell for the 1x3, 2x2 for the 2x4 whose pole stands at the centre of its 2x2); the cloth is not solid'),
+    // version 4 (Kiz Kulesi): three new kinds
+    corner: K('corner', 'Angled corner', 'Bricks', [[2,3,2],[2,12,2]], 4, false, true,
+      'A 2x2 brick with one corner cut off at an angle, for eight-sided walls.',
+      'all cells but the cut corner (local i=0, j=0; at r=0 that is the min-x, min-z corner); drawn cut along i+j=1.7, studs on the three filled cells'),
+    dome: K('dome', 'Dome', 'Slopes and roofs', [[10,3,10],[8,12,8]], 1, false, true,
+      'Curved roof pieces: a wide brim for the eaves and a round dome that sits on it.',
+      'round, centred on the box: 10x10 brim r<=4.4 / 5.3 / 4.4 per layer; 8x8 dome r = 4*(0.2+0.8*(1-t^1.8)^1.3), t = (dy+0.5)/12'),
+    spire: K('spire', 'Spire', 'Details', [[2,9,2]], 1, false, true,
+      'A slender pointed spire with golden balls, for the very top of a dome.', 'full box, drawn as a round base and a thin tapering pole at the centre of the 2x2')
   };
-  var KIND_ORDER = ['brick', 'column', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'cone', 'arch', 'window', 'door', 'fence', 'torch', 'flag'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'cone', 'dome', 'arch', 'window', 'door', 'fence', 'torch', 'flag', 'spire'];
+  // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
+  function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
+  var BRIM_R = [4.4, 5.3, 4.4];
 
   /* ---------------- helpers ---------------- */
   function num(v, d) { v = +v; return isFinite(v) ? v : d; }
@@ -152,7 +166,19 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         for (i = 0; i < L; i++) for (dy = 0; dy < Math.min(H, 3 * (i + 1)); dy++) for (j = 0; j < W; j++) o.push([i, dy, j]);
         return o;
       case 'flag':
-        for (dy = 0; dy < H; dy++) for (j = 0; j < W; j++) o.push([0, dy, j]);
+        for (dy = 0; dy < H; dy++) for (j = 0; j < W; j++) for (i = 0; i < Math.min(W, L); i++) o.push([i, dy, j]);
+        return o;
+      case 'corner':
+        for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) for (j = 0; j < W; j++) if (i + j >= 1) o.push([i, dy, j]);
+        return o;
+      case 'dome':
+        for (dy = 0; dy < H; dy++) {
+          var rr = L >= 10 ? BRIM_R[Math.min(dy, BRIM_R.length - 1)] * L / 10 : domeR((dy + 0.5) / H) * L / 8;
+          for (i = 0; i < L; i++) for (j = 0; j < W; j++) {
+            var da = i + 0.5 - L / 2, db = j + 0.5 - W / 2;
+            if (da * da + db * db <= rr * rr + 1e-9) o.push([i, dy, j]);
+          }
+        }
         return o;
     }
     return null;
@@ -932,7 +958,337 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plate: { w: 72, d: 72 }, icon: 'cone', difficulty: 2
     };
   }
-  var BUILDINGS = [makeGatehouse(), makeCastle()];
+
+  /* ================= Kiz Kulesi (version 4) =================
+     The Maiden's Tower on its islet plot (40 x 40 plate). Plate studs: x 0..39 west to east, z 0..39 north to south; the door faces +Z (the causeway).
+     Heights in layers (a brick = 3). Storeys of the tower are 6 courses + a floor plate band: courses at y(c) = 1 + 3c + floor(c / 6).
+     PLAN
+       - the islet quay: dark stone plates over the whole plot (16x16, 8x16, 16x8, 8x8, on the 8-stud squares) and a sand path from the front edge to the door;
+       - the low house H (white plaster, x 8..19, z 13..22, 6 courses, y 1..18) with a door in the middle of its front (x 12..15) and a low red roof
+         of 3x4 slopes with a ridge (ridge top at layer 27);
+       - the tower T (light stone, x 20..29, z 13..22, 10 x 10, 18 courses in three storeys, floor bands of sand plates at y 19, 38 and 57);
+         it shares its west wall with H (door x 20, z 16..19); inside, one straight stair run per storey (two flights on three support bricks),
+         each under a gap left in the floor band above;
+       - the balcony at y 57: 2 studs wider than the tower all round, carried on flipped-slope brackets in the last course, with a wooden railing;
+       - the kiosk: an eight-sided dark wood storey on the tower top (x 21..28, z 14..21; angled corners, tall windows, a door to the balcony), y 58..75;
+       - the lead grey (colour 12, new) brim (eaves) at y 76, the dome at y 79..90, a golden spire and the red flag on top (flag top at layer 109).
+     NEW KINDS (sizes are [length, layers, width] at r = 0):
+       - corner [2,3,2], [2,12,2]: a 2x2 brick with one corner cut away at an angle: every cell but local (i=0, j=0) (at r = 0 the min-x, min-z cell);
+         drawn as a prism cut along i + j = 1.7, studs on the three filled cells. Four of them, turned r = 0 (NW), 1 (NE), 2 (SE), 3 (SW), make an octagon.
+       - dome [10,3,10] (the brim) and [8,12,8] (the dome): round, centred on the box; a cell is filled when its centre lies within the radius of its layer:
+         brim 4.4, 5.3, 4.4 (layers 0, 1, 2); dome 4 * (0.2 + 0.8 * (1 - t^2.5)^1.2) with t = (dy + 0.5) / 12. Not turnable.
+       - spire [2,9,2]: full box, drawn as a round base and a thin tapering pole with golden balls at the centre of the 2x2. Not turnable.
+     NEW SIZES of existing kinds: plate [10,1,2] (floor strips that span the tower wall to wall), plate [12,1,2] (the balcony), slope [3,3,4], ridge [4,3,2] (a low roof),
+       window [2,12,1] (a tall window), flag [4,12,2] (a flag whose pole stands at the centre of its 2x2, on the spire). */
+  function makeKizKulesi(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_BRICKRED = 5, C_GREEN = 9, C_SKY = 10, C_YELLOW = 11;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('kizkulesi: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = (r & 1) ? [base[2], base[1], base[0]] : base;
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      if (!list.length) return;
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    // split into steps of at most `max` pieces and 3 distinct parts, sizes as even as possible, never a lone piece
+    function steps(title, list, max) {
+      max = max || 8;
+      if (!list.length) return;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+    function byType(list) { return list.slice().sort(function (a, b) { return partKey(a) < partKey(b) ? -1 : partKey(a) > partKey(b) ? 1 : 0; }); }
+
+    /* ---- bonded straight walls (as in the castle) ---- */
+    function minus(a, b, gaps) {
+      var iv = [[a, b]];
+      (gaps || []).forEach(function (g) {
+        var nx = [];
+        iv.forEach(function (r) {
+          if (g[1] < r[0] || g[0] > r[1]) { nx.push(r); return; }
+          if (g[0] > r[0]) nx.push([r[0], g[0] - 1]);
+          if (g[1] < r[1]) nx.push([g[1] + 1, r[1]]);
+        });
+        iv = nx;
+      });
+      return iv;
+    }
+    var _comps = {};
+    function comps(n, most) {
+      var key = n + ',' + most; if (_comps[key]) return _comps[key];
+      var out = [];
+      (function rec(left, acc) {
+        if (left === 0) { out.push(acc.slice()); return; }
+        if (acc.length >= most) return;
+        [8, 6, 4, 3, 2, 1].forEach(function (l) { if (l <= left) { acc.push(l); rec(left - l, acc); acc.pop(); } });
+      })(n, []);
+      return (_comps[key] = out);
+    }
+    var lastJoints = {};
+    function wall(alongX, a, b, o, y, gaps, c) {
+      var out = [], line = (alongX ? 'x' : 'z') + o, prev = lastJoints[line] && lastJoints[line].y < y && lastJoints[line].y >= y - 4 ? lastJoints[line].j : {}, joints = {};
+      minus(a, b, gaps).forEach(function (r) {
+        var n = r[1] - r[0] + 1, minP = Math.ceil(n / 8) + (n % 8 === 5 || n % 8 === 7 ? 1 : 0), best = null;
+        comps(n, minP + 1).forEach(function (ls) {
+          var at = r[0], hit = 0, ones = 0;
+          for (var i = 0; i < ls.length; i++) { if (ls[i] === 1) ones++; at += ls[i]; if (i < ls.length - 1 && prev[at]) hit++; }
+          var score = ls.length * 2 + hit * 5 + ones * 1.5 + (ls[0] === 1 || ls[ls.length - 1] === 1 ? 1 : 0);
+          if (!best || score < best.score) best = { score: score, ls: ls };
+        });
+        var at = r[0];
+        best.ls.forEach(function (l, i) {
+          out.push(alongX ? box('brick', at, y, o, l, 3, 1, c) : box('brick', o, y, at, 1, 3, l, c));
+          at += l; if (i < best.ls.length - 1) joints[at] = 1;
+        });
+      });
+      lastJoints[line] = { y: y, j: joints };
+      return out;
+    }
+
+    /* ---- layout ---- */
+    var TX = 20, TZ = 13, HX = 8;                 // tower x 20..29, z 13..22; house x 8..19 (+ the tower's west wall)
+    function cy(c) { return 1 + 3 * c + Math.floor(c / 6); }   // course c of the tower (and the house) stands at this layer
+    var F = [1, 20, 39, 58];                       // floor surfaces of the tower storeys (plate bands at F - 1)
+    var C_T = C_LIGHT, C_H = C_WHITE, C_BAND = C_SAND, C_Q = C_DARK, C_W = C_WOOD, C_DOME = 12;   // 12 = lead grey
+    // stair runs: one per storey, along x or z in a pair of rows (p, p+1), climbing toward +1 or -1
+    var RUN = opt.runs || [{ ax: 'x', p: 2, dir: 1 }, { ax: 'x', p: 6, dir: -1 }, { ax: 'x', p: 4, dir: 1 }];
+    // openings: { side: N|S|W|E (tower) or hN|hS|hW (house), a, b (studs along that side, absolute), c0, c1 }
+    var OPEN = [
+      { side: 'W', a: 16, b: 19, c0: 0, c1: 4 },                      // tower door from the house
+      { side: 'hS', a: 12, b: 15, c0: 0, c1: 4 },                     // house door
+      { side: 'hS', a: 9, b: 10, c0: 2, c1: 3 }, { side: 'hS', a: 17, b: 18, c0: 2, c1: 3 },
+      { side: 'hW', a: 17, b: 18, c0: 2, c1: 3 }, { side: 'hN', a: 13, b: 14, c0: 2, c1: 3 },
+      { side: 'E', a: 17, b: 18, c0: 2, c1: 3 },
+      { side: 'S', a: 24, b: 25, c0: 8, c1: 9 }, { side: 'N', a: 24, b: 25, c0: 8, c1: 9 }, { side: 'E', a: 17, b: 18, c0: 8, c1: 9 },
+      { side: 'S', a: 24, b: 25, c0: 14, c1: 15 }, { side: 'N', a: 24, b: 25, c0: 14, c1: 15 },
+      { side: 'E', a: 17, b: 18, c0: 14, c1: 15 }, { side: 'W', a: 17, b: 18, c0: 14, c1: 15 }
+    ];
+    var BRK = opt.brackets || [1, 3, 5, 8];        // bracket positions (tower-local) along each side in the last course
+    function gaps(side, c) {
+      var out = OPEN.filter(function (o) { return o.side === side && c >= o.c0 && c <= o.c1; }).map(function (o) { return [o.a, o.b]; });
+      if (c === 17 && side.length === 1) BRK.forEach(function (v) { var a = (side === 'N' || side === 'S') ? TX + v : TZ + v; out.push([a, a]); });
+      return out;
+    }
+    function windowsAt(c) {
+      return OPEN.filter(function (o) { return o.c0 === c && o.b - o.a === 1; }).map(function (o) {
+        var y = cy(c), col = o.side.charAt(0) === 'h' ? C_W : C_W;
+        switch (o.side) {
+          case 'N': return pc('window', o.a, y, TZ, [2, 6, 1], 0, col);
+          case 'S': return pc('window', o.a, y, TZ + 9, [2, 6, 1], 0, col);
+          case 'W': return pc('window', TX, y, o.a, [2, 6, 1], 1, col);
+          case 'E': return pc('window', TX + 9, y, o.a, [2, 6, 1], 1, col);
+          case 'hN': return pc('window', o.a, y, TZ, [2, 6, 1], 0, col);
+          case 'hS': return pc('window', o.a, y, TZ + 9, [2, 6, 1], 0, col);
+          case 'hW': return pc('window', HX, y, o.a, [2, 6, 1], 1, col);
+        }
+      });
+    }
+    // one course of the tower ring (even: north and south sides run the full 10; odd: west and east)
+    function towerCourse(c, col) {
+      var y = cy(c), even = c % 2 === 0, x0 = TX, x1 = TX + 9, z0 = TZ, z1 = TZ + 9;
+      var xa = even ? x0 : x0 + 1, xb = even ? x1 : x1 - 1, za = even ? z0 + 1 : z0, zb = even ? z1 - 1 : z1;
+      return {
+        N: wall(true, xa, xb, z0, y, gaps('N', c), col), S: wall(true, xa, xb, z1, y, gaps('S', c), col),
+        W: wall(false, za, zb, x0, y, gaps('W', c), col), E: wall(false, za, zb, x1, y, gaps('E', c), col)
+      };
+    }
+    // one course of the house: north and south walls x 8..19 (odd: 9..19), west wall z 14..21 (odd: 13..22)
+    function houseCourse(c) {
+      var y = cy(c), even = c % 2 === 0;
+      return {
+        N: wall(true, even ? HX : HX + 1, TX - 1, TZ, y, gaps('hN', c), C_H),
+        S: wall(true, even ? HX : HX + 1, TX - 1, TZ + 9, y, gaps('hS', c), C_H),
+        W: wall(false, even ? TZ + 1 : TZ, even ? TZ + 8 : TZ + 9, HX, y, gaps('hW', c), C_H)
+      };
+    }
+    // the stair run of storey k: a list of pieces [flight 1, three support bricks, flight 2] in build order, and the gap it needs in the floor above
+    function stairRun(k) {
+      var R = RUN[k], f = F[k], up = R.dir > 0, pa = R.p, out = { flight1: null, supports: [], flight2: null };
+      // along the run, tower-local: approach at 1 (up) or 8 (down); flight 1 cols 2..4 or 5..7; flight 2 the others
+      var a1 = up ? 2 : 5, a2 = up ? 5 : 2, r = R.ax === 'x' ? (up ? 0 : 2) : (up ? 1 : 3);
+      function at(a, len, y, k2, base, rr, colr) {   // a piece over run positions a..a+len-1, rows pa..pa+1
+        return R.ax === 'x' ? pc(k2, TX + a, y, TZ + pa, base, rr, colr) : pc(k2, TX + pa, y, TZ + a, base, rr, colr);
+      }
+      out.flight1 = at(a1, 3, f, 'stair', [3, 9, 2], r, C_T);
+      for (var i = 0; i < 3; i++) out.supports.push(R.ax === 'x' ? box('brick', TX + a2, f + 3 * i, TZ + pa, 3, 3, 2, C_T) : box('brick', TX + pa, f + 3 * i, TZ + a2, 2, 3, 3, C_T));
+      out.flight2 = at(a2, 3, f + 9, 'stair', [3, 9, 2], r, C_T);
+      return out;
+    }
+    // the floor band above storey k (k = 0, 1, 2 -> plates at F[k+1] - 1): 10x2 strips across the tower; the run's row pair gets only caps on the walls
+    // the run's row pair gets only caps on the walls: 1 stud at the approach end (the figure's head needs the room above it), 2 at the exit end
+    // (the landing). Strips beside the gap come last, so the strip next to them stops them sliding into the gap.
+    function floorBand(k) {
+      var R = RUN[k], y = F[k + 1] - 1, out = [], caps = [], up = R.dir > 0;
+      var cw0 = up ? 1 : 2, cw1 = up ? 2 : 1;   // cap widths at the low (x or z = 0) and high (= 9) ends
+      var rows = [0, 2, 4, 6, 8].filter(function (q) { return q !== R.p; }).sort(function (a, b) { return Math.abs(b - R.p) - Math.abs(a - R.p); });
+      rows.forEach(function (q) { out.push(R.ax === 'x' ? box('plate', TX, y, TZ + q, 10, 1, 2, C_BAND) : box('plate', TX + q, y, TZ, 2, 1, 10, C_BAND)); });
+      [[0, cw0], [10 - cw1, cw1]].forEach(function (cv) {
+        caps.push(R.ax === 'x' ? box('plate', TX + cv[0], y, TZ + R.p, cv[1], 1, 2, C_BAND) : box('plate', TX + R.p, y, TZ + cv[0], 2, 1, cv[1], C_BAND));
+      });
+      return { strips: out, caps: caps };
+    }
+    function tcourse(c) { var t = towerCourse(c, C_T); return t.N.concat(t.S, t.W, t.E); }
+    // a tower course as two steps when it is big: front and back, then the sides
+    function towerSteps(c) {
+      var t = towerCourse(c, C_T), fb = t.S.concat(t.N), sd = t.E.concat(t.W);
+      if (fb.length + sd.length <= 5) { steps('Tower, course ' + (c + 1), fb.concat(sd)); return; }
+      steps('Tower, course ' + (c + 1) + ': front and back', fb); steps('Tower, course ' + (c + 1) + ': sides', sd);
+    }
+
+    /* ================= 1: the islet ================= */
+    chapter('The islet');
+    // the quay covers the whole plot, on the 8-stud squares: every plate lies against the edge of the plot or against plates already placed
+    function Q(x, z, w, d) { return box('plate', x, 0, z, w, 1, d, C_Q); }
+    step('Two big plates in the back corner', [Q(0, 0, 16, 16), Q(16, 0, 16, 16)]);
+    step('Two more in front of them', [Q(0, 16, 16, 16), Q(16, 16, 16, 16)]);
+    step('The east side', [Q(32, 0, 8, 16), Q(32, 16, 8, 16), Q(32, 32, 8, 8)]);
+    step('The front, and the path from the landing', [Q(0, 32, 16, 8), Q(16, 32, 16, 8)].concat([36, 38].map(function (z) { return box('tile', 12, 1, z, 4, 1, 2, C_SAND); })));
+    step('The path to the door', [26, 28, 30, 32, 34].map(function (z) { return box('tile', 12, 1, z, 4, 1, 2, C_SAND); }));
+
+    /* ================= 2: ground floor ================= */
+    chapter('The ground floor');
+    var S0 = stairRun(0);
+    for (var c = 0; c < 6; c++) {
+      if (c === 0) step('Two doors', [pc('door', TX, 1, 16, [4, 15, 1], 1, C_W), pc('door', 12, 1, TZ + 9, [4, 15, 1], 0, C_W)]);
+      if (c === 2) { var w2 = windowsAt(2); step('Windows', w2); }
+      var h = houseCourse(c), t = towerCourse(c, C_T);
+      steps('Course ' + (c + 1) + ': the house', h.S.concat(h.W, h.N));
+      steps('Course ' + (c + 1) + ': the tower', t.S.concat(t.E, t.N, t.W));
+      if (c === 1) { step('Stairs in the tower: the first flight', [S0.flight1].concat(S0.supports.slice(0, 1))); step('Stairs in the tower: the second flight', S0.supports.slice(1).concat([S0.flight2])); }
+    }
+    /* ================= 3: the roof of the house ================= */
+    chapter('The red roof');
+    var y0 = cy(6) - 1;   // 19: on top of the walls
+    var F1 = floorBand(0);
+    steps('The first floor of the tower', F1.strips.concat(F1.caps));
+    function roofRow(south, k) {
+      var out = [];
+      for (var x = HX; x < TX; x += 4) out.push(south ? pc('slope', x, y0 + 3 * k, TZ + 7 - 2 * k, [3, 3, 4], 1, C_ROOF) : pc('slope', x, y0 + 3 * k, TZ + 2 * k, [3, 3, 4], 3, C_ROOF));
+      return out;
+    }
+    step('The gable and the first roof row at the back', [box('brick', HX, y0, TZ + 4, 1, 3, 2, C_H)].concat(roofRow(false, 0)));
+    step('The first roof row at the front', roofRow(true, 0));
+    step('The second roof row at the back', roofRow(false, 1));
+    step('The second roof row at the front', roofRow(true, 1));
+    var rid = []; for (var rx = HX; rx < TX; rx += 4) rid.push(box('ridge', rx, y0 + 6, TZ + 4, 4, 3, 2, C_ROOF));
+    step('The ridge', rid);
+
+    /* ================= 4: the tower ================= */
+    chapter('The tower');
+    var S1 = stairRun(1);
+    for (c = 6; c < 12; c++) {
+      if (c === 8) step('Windows of the tower', windowsAt(8));
+      towerSteps(c);
+      if (c === 7) { step('Stairs: the first flight', [S1.flight1].concat(S1.supports.slice(0, 1))); step('Stairs: the second flight', S1.supports.slice(1).concat([S1.flight2])); }
+    }
+    var F2 = floorBand(1);
+    steps('The second floor', F2.strips.concat(F2.caps));
+
+    /* ================= 5: the top of the tower ================= */
+    chapter('The top of the tower');
+    var S2 = stairRun(2);
+    for (c = 12; c < 18; c++) {
+      if (c === 14) step('More windows', windowsAt(14));
+      if (c === 17) {
+        var t17 = towerCourse(17, C_T), br = [];
+        BRK.forEach(function (v) {
+          br.push(pc('slope', TX + v, cy(17), TZ - 1, [2, 3, 1], 3, C_W, 1), pc('slope', TX + v, cy(17), TZ + 9, [2, 3, 1], 1, C_W, 1),
+            pc('slope', TX - 1, cy(17), TZ + v, [2, 3, 1], 2, C_W, 1), pc('slope', TX + 9, cy(17), TZ + v, [2, 3, 1], 0, C_W, 1));
+        });
+        steps('The last course', t17.N.concat(t17.S, t17.W, t17.E));
+        steps('Brackets for the balcony', br.filter(function (p) { return p.z < TZ || p.z > TZ + 8; }));
+        steps('More brackets', br.filter(function (p) { return !(p.z < TZ || p.z > TZ + 8); }));
+        continue;
+      }
+      towerSteps(c);
+      if (c === 13) { step('Stairs: the first flight', [S2.flight1].concat(S2.supports.slice(0, 1))); step('Stairs: the second flight', S2.supports.slice(1).concat([S2.flight2])); }
+    }
+
+    /* ================= 6: the balcony ================= */
+    chapter('The balcony');
+    var F3 = floorBand(2), yb = F[3] - 1;
+    steps('The top of the tower', F3.strips);
+    // the balcony: four 2x12 plates in a pinwheel round the tower top, each over one side's brackets and one corner. A plate settles where it rests
+    // on the most brackets; pointing at the bracket 3 studs (north, east) or 5 studs (south, west) from its start puts it exactly in place.
+    step('The balcony: front and back', [box('plate', TX - 2, yb, TZ - 2, 12, 1, 2, C_W), box('plate', TX, yb, TZ + 10, 12, 1, 2, C_W)]);
+    step('The balcony: the sides', [box('plate', TX + 10, yb, TZ - 2, 2, 1, 12, C_W), box('plate', TX - 2, yb, TZ, 2, 1, 12, C_W)].concat(F3.caps));
+    var rail = [], yr = F[3];
+    [TX - 2, TX + 2, TX + 6].forEach(function (x) { rail.push(pc('fence', x, yr, TZ - 2, [4, 6, 1], 0, C_W), pc('fence', x, yr, TZ + 11, [4, 6, 1], 0, C_W)); });
+    rail.push(pc('fence', TX + 10, yr, TZ - 2, [2, 6, 1], 0, C_W), pc('fence', TX + 10, yr, TZ + 11, [2, 6, 1], 0, C_W));
+    [TZ - 1, TZ + 3, TZ + 7].forEach(function (z) { rail.push(pc('fence', TX - 2, yr, z, [4, 6, 1], 1, C_W), pc('fence', TX + 11, yr, z, [4, 6, 1], 1, C_W)); });
+    steps('The railing', rail);
+
+    /* ================= 7: the kiosk ================= */
+    chapter('The kiosk');
+    var K0 = TX + 1, KZ = TZ + 1, yk = F[3];
+    function corners(y, h) { return [pc('corner', K0, y, KZ, [2, h, 2], 0, C_W), pc('corner', K0 + 6, y, KZ, [2, h, 2], 1, C_W), pc('corner', K0 + 6, y, KZ + 6, [2, h, 2], 2, C_W), pc('corner', K0, y, KZ + 6, [2, h, 2], 3, C_W)]; }
+    function sides(y, doors) {
+      var out = [box('brick', K0 + 2, y, KZ, 4, 3, 1, C_W), box('brick', K0 + 2, y, KZ + 7, 4, 3, 1, C_W)];
+      if (!doors) out.push(box('brick', K0, y, KZ + 2, 1, 3, 4, C_W), box('brick', K0 + 7, y, KZ + 2, 1, 3, 4, C_W));
+      return out;
+    }
+    // doors to the balcony on the east and west sides (the stair comes up between them), tall windows on the north and south sides
+    step('Four angled corners', corners(yk, 3));
+    step('The sill and two doors to the balcony', sides(yk, true).concat([pc('door', K0 + 7, yk, KZ + 2, [4, 15, 1], 1, C_W), pc('door', K0, yk, KZ + 2, [4, 15, 1], 1, C_W)]));
+    step('Tall corners', corners(yk + 3, 12));
+    var win = [pc('window', K0 + 3, yk + 3, KZ, [2, 12, 1], 0, C_WHITE), pc('window', K0 + 3, yk + 3, KZ + 7, [2, 12, 1], 0, C_WHITE)];
+    var cols = [box('column', K0 + 2, yk + 3, KZ, 1, 12, 1, C_W), box('column', K0 + 5, yk + 3, KZ, 1, 12, 1, C_W), box('column', K0 + 2, yk + 3, KZ + 7, 1, 12, 1, C_W),
+      box('column', K0 + 5, yk + 3, KZ + 7, 1, 12, 1, C_W)];
+    step('Tall windows front and back', win.concat(cols));
+    step('The top of the kiosk', corners(yk + 15, 3).concat(sides(yk + 15, false)));
+
+    /* ================= 8: the dome and the flag ================= */
+    chapter('The dome and the flag');
+    var yd = yk + 18;
+    step('The wide brim, and lamps by the door', [box('dome', TX, yd, TZ, 10, 3, 10, C_DOME), pc('torch', 11, 7, TZ + 10, [1, 3, 1], 1, 0), pc('torch', 16, 7, TZ + 10, [1, 3, 1], 1, 0)]);
+    step('The dome and the spire', [box('dome', TX + 1, yd + 3, TZ + 1, 8, 12, 8, C_DOME), box('spire', TX + 4, yd + 15, TZ + 4, 2, 9, 2, C_YELLOW)]);
+    step('The red flag, and bollards on the quay', [pc('flag', TX + 4 - 2, yd + 24, TZ + 4, [4, 12, 2], 2, C_ROOF),
+      box('column', 9, 1, 38, 1, 3, 1, C_Q), box('column', 18, 1, 38, 1, 3, 1, C_Q), box('column', 1, 1, 1, 1, 3, 1, C_Q), box('column', 38, 1, 1, 1, 3, 1, C_Q)]);
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      if (p.k === 'flag' || p.y === 0 || (p.y === 1 && (p.k === 'tile' || p.k === 'column'))) return;   // the building, without the quay, its path and bollards
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'kizkulesi', name: 'Kız Kulesi',
+      blurb: 'The Maiden’s Tower of Istanbul on its islet: a low white house, a stout stone tower with a balcony all round, an eight-sided kiosk and a lead dome with a red flag.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      gate: { x0: 13, x1: 14, z0: TZ + 9, z1: TZ + 9, side: 'south', spawnZ: 31.5, spawnY: 1 },
+      stepCount: nSteps,
+      plate: { w: 40, d: 40 }, icon: 'dome', difficulty: 2, properName: true,
+      tower: { x: TX, z: TZ, floors: F.slice(), runs: RUN }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -1178,7 +1534,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plot('plot3', null, 'Coming soon', 144, 64, 56, 56, 28),
       plot('plot4', null, 'Coming soon', 8, 148, 48, 48, 24),
       plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
-      plot('kizkulesi', null, 'Kız Kulesi', 268, 80, 40, 40, 20, { water: true })
+      plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -1295,7 +1651,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 2: the brick box
     partKey: partKey, inventory: inventory, remaining: remaining,
     // version 3: sets, state v2, the city
-    setState: setState, CITY: CITY, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt
+    setState: setState, CITY: CITY, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt,
+    // version 4: the generator behind the Kiz Kulesi data (tests try layouts with it)
+    _makeKizKulesi: makeKizKulesi
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

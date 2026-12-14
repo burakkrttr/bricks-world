@@ -2199,7 +2199,7 @@ window.BF = window.BF || {};
   function shade(hex, f) { var n = parseInt(String(hex).replace('#', ''), 16); return 'rgb(' + [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(function (v) { return Math.min(255, Math.round(v * f)); }).join(',') + ')'; }
 
   // ================================================================ screens: home (the city), building, walking
-  function shortName(b) { var n = String((b && b.name) || 'set'); return n.replace(/^castle\s+/i, '').toLowerCase(); }
+  function shortName(b) { var n = String((b && b.name) || 'set'); return b && b.properName ? n : n.replace(/^castle\s+/i, '').toLowerCase(); }   // version 4: a proper name keeps its capitals
   function setTitle(b) { return String((b && b.name) || 'Set'); }
   // bricks out of the box (never more than the box holds), the box size, and how closely the set matches its booklet
   function setNumbers(b, pieces) {

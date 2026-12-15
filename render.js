@@ -36,7 +36,7 @@ window.BF = window.BF || {};
   function _autoDown(on) { if (qMode === 'auto') autoDown = !!on; return quality(); }
 
   /* ---------- colours ---------- */
-  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e'];
+  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92'];
   function colorHex(c) {
     var cols = core() && core().COLORS, e = cols && cols[c | 0];
     return (e && e.hex) || FALLBACK[(c | 0) % FALLBACK.length] || '#c9c3b6';
@@ -360,6 +360,146 @@ window.BF = window.BF || {};
       part(sphere(12, 10), M(cx, H * 0.55, cz, 0.27, 0.25, 0.27), gold),
       part(sphere(12, 10), M(cx, H * 0.76, cz, 0.2, 0.19, 0.2), gold),
       part(cylY(10), M(cx, H - 0.08, cz, 0.16, 0.16, 0.16), gold)], studs: [] };
+  };
+
+  /* --- version 5 kinds (Galata Kulesi): curved pieces, cone sections, a round railing --- */
+  // a triangle soup with given normals; each triangle is turned so that it faces along its normal (front faces outward)
+  function TriSoup() { this.p = []; this.n = []; }
+  TriSoup.prototype.tri = function (a, b, c, na, nb, nc) {
+    var ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    var fx = uy * vz - uz * vy, fy = uz * vx - ux * vz, fz = ux * vy - uy * vx, m = [na[0] + nb[0] + nc[0], na[1] + nb[1] + nc[1], na[2] + nb[2] + nc[2]];
+    if (fx * m[0] + fy * m[1] + fz * m[2] < 0) { var t = b; b = c; c = t; var tn = nb; nb = nc; nc = tn; }
+    this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); this.n.push(na[0], na[1], na[2], nb[0], nb[1], nb[2], nc[0], nc[1], nc[2]);
+  };
+  TriSoup.prototype.quad = function (a, b, c, d, na, nb, nc, nd) { this.tri(a, b, c, na, nb, nc); this.tri(a, c, d, na, nc, nd); };
+  TriSoup.prototype.geo = function () {
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.p), 3)); g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.n), 3));
+    return g;
+  };
+  var DEG = PI / 180;
+  // an annular sector round (cx, cz): radii r0..r1, angles a0..a1 (radians, from +x toward +z), heights y0..y1; smooth curved faces
+  function sector(T, cx, cz, r0, r1, a0, a1, y0, y1, caps) {
+    var n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (5 * DEG))), i;
+    function P(r, a, y) { return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)]; }
+    for (i = 0; i < n; i++) {
+      var aa = a0 + (a1 - a0) * i / n, ab = a0 + (a1 - a0) * (i + 1) / n, oa = [Math.cos(aa), 0, Math.sin(aa)], ob = [Math.cos(ab), 0, Math.sin(ab)];
+      var ia = [-oa[0], 0, -oa[2]], ib = [-ob[0], 0, -ob[2]], up = [0, 1, 0], dn = [0, -1, 0];
+      T.quad(P(r1, aa, y0), P(r1, ab, y0), P(r1, ab, y1), P(r1, aa, y1), oa, ob, ob, oa);
+      if (r0 > 0.01) T.quad(P(r0, aa, y0), P(r0, ab, y0), P(r0, ab, y1), P(r0, aa, y1), ia, ib, ib, ia);
+      if (caps !== false) {
+        T.quad(P(r0, aa, y1), P(r0, ab, y1), P(r1, ab, y1), P(r1, aa, y1), up, up, up, up);
+        T.quad(P(r0, aa, y0), P(r0, ab, y0), P(r1, ab, y0), P(r1, aa, y0), dn, dn, dn, dn);
+      }
+    }
+    [[a0, -1], [a1, 1]].forEach(function (e) {   // the two radial ends
+      var a = e[0], nn = [-Math.sin(a) * e[1] * (a1 > a0 ? 1 : -1), 0, Math.cos(a) * e[1] * (a1 > a0 ? 1 : -1)];
+      T.quad(P(r0, a, y0), P(r1, a, y0), P(r1, a, y1), P(r0, a, y1), nn, nn, nn, nn);
+    });
+  }
+  // solid intervals of [a0, a1] after removing the open intervals (radians)
+  function minusIv(a0, a1, open) {
+    var iv = [[a0, a1]];
+    open.forEach(function (o) {
+      var nx = [];
+      iv.forEach(function (r) { if (o[1] <= r[0] || o[0] >= r[1]) { nx.push(r); return; } if (o[0] > r[0]) nx.push([r[0], o[0]]); if (o[1] < r[1]) nx.push([o[1], r[1]]); });
+      iv = nx;
+    });
+    return iv.filter(function (r) { return r[1] - r[0] > 1e-4; });
+  }
+  K.curve = function (L, H, W, hex, u, ctx) {
+    var C = core(), ly = LYv(), sy = ctx && ctx.sy || Math.round(H / ly), sp = C && C.curveSpec ? C.curveSpec('curve', L, sy, W) : null;
+    if (!sp) return K.brick(L, H, W, hex);
+    var cx = sp.cx, cz = sp.cz, T = new TriSoup(), parts = [], studs = [], gap = 0.025;
+    var A0 = sp.a0 * DEG, A1 = sp.a1 * DEG, rm = (sp.r0 + sp.r1) / 2, ga = gap / rm;
+    if (sp.flat) {
+      // a flat ring: smooth outer edge, inner edge along its cells (it lies flush with plates inside it); quarters only (the centre is the box corner)
+      var shape = new THREE.Shape(), hgt = [], i2, j2;
+      for (i2 = 0; i2 < L; i2++) { var h = 0; for (j2 = 0; j2 < W; j2++) { var dd = Math.hypot(i2 + 0.5, j2 + 0.5); if (dd < sp.r0) h = j2 + 1; } hgt.push(h); }
+      var r1 = sp.r1 - G, pts = [];
+      pts.push([r1, 0]);
+      for (var k = 1; k <= 24; k++) { var a = (PI / 2) * k / 24; pts.push([r1 * Math.cos(a), r1 * Math.sin(a)]); }
+      pts.push([0, hgt[0]]);
+      for (i2 = 0; i2 < L; i2++) { if (i2 > 0 && hgt[i2] !== hgt[i2 - 1]) pts.push([i2, hgt[i2 - 1]], [i2, hgt[i2]]); }
+      var last = 0; for (i2 = 0; i2 < L; i2++) if (hgt[i2] > 0) last = i2 + 1;
+      pts.push([last, hgt[last - 1] || 0]); pts.push([last, 0]);
+      // clean: drop repeated points
+      var clean = []; pts.forEach(function (q) { var pr = clean[clean.length - 1]; if (!pr || Math.abs(pr[0] - q[0]) > 1e-6 || Math.abs(pr[1] - q[1]) > 1e-6) clean.push(q); });
+      var tris = THREE.ShapeUtils.triangulateShape(clean.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), []);
+      var y0 = 0.004, y1 = H - 0.004, up = [0, 1, 0], dn = [0, -1, 0];
+      tris.forEach(function (t) {
+        var a1 = clean[t[0]], b1 = clean[t[1]], c1 = clean[t[2]];
+        T.tri([a1[0], y1, a1[1]], [b1[0], y1, b1[1]], [c1[0], y1, c1[1]], up, up, up);
+        T.tri([a1[0], y0, a1[1]], [b1[0], y0, b1[1]], [c1[0], y0, c1[1]], dn, dn, dn);
+      });
+      // the outer rim (smooth) and the straight edges (the inner steps and the two ends); outward normals from the polygon's winding
+      var area2 = 0; clean.forEach(function (q, i4) { var nq = clean[(i4 + 1) % clean.length]; area2 += q[0] * nq[1] - nq[0] * q[1]; });
+      var orient2 = area2 > 0 ? -1 : 1;
+      for (var e = 0; e < clean.length; e++) {
+        var A = clean[e], B = clean[(e + 1) % clean.length], onArc = Math.abs(Math.hypot(A[0], A[1]) - r1) < 1e-3 && Math.abs(Math.hypot(B[0], B[1]) - r1) < 1e-3;
+        var na, nb;
+        if (onArc) { na = [A[0] / r1, 0, A[1] / r1]; nb = [B[0] / r1, 0, B[1] / r1]; }
+        else { var ex = B[0] - A[0], ez = B[1] - A[1], l2 = Math.hypot(ex, ez) || 1; na = nb = [orient2 * ez / l2, 0, -orient2 * ex / l2]; }
+        T.quad([A[0], y0, A[1]], [B[0], y0, B[1]], [B[0], y1, B[1]], [A[0], y1, A[1]], na, nb, nb, na);
+      }
+      parts.push(part(T.geo(), M(cx, 0, cz), hex));
+      sp.cells.forEach(function (q) { studs.push([q[0] + 0.5, H - 0.004, q[1] + 0.5]); });
+      return { parts: parts, studs: studs };
+    }
+    // walls: horizontal slices; in each slice the open (arched) windows are cut out of the sector
+    var cuts = [0, H], open = sp.open || [];
+    open.forEach(function (o) {
+      var yb = o.y0 * ly, yt = o.y1 * ly, d = o.d, ys = Math.max(yb, yt - d);
+      cuts.push(yb, ys, yt);
+      for (var k2 = 1; k2 < 8; k2++) cuts.push(ys + (yt - ys) * k2 / 8);
+    });
+    cuts = cuts.filter(function (v, i3, arr) { return v >= 0 && v <= H && arr.indexOf(v) === i3; }).sort(function (a, b) { return a - b; });
+    for (var c2 = 0; c2 < cuts.length - 1; c2++) {
+      var ya = cuts[c2], yb2 = cuts[c2 + 1]; if (yb2 - ya < 1e-4) continue;
+      var ym = (ya + yb2) / 2, ivs = [];
+      open.forEach(function (o) {
+        var yb = o.y0 * ly, yt = o.y1 * ly, d = o.d, ys = Math.max(yb, yt - d);
+        if (ym < yb || ym > yt) return;
+        var hw = ym <= ys ? d : d * Math.sqrt(Math.max(0, 1 - Math.pow((ym - ys) / d, 2)));
+        if (hw < 0.02) return;
+        var ha = hw / rm, c = o.c * DEG; ivs.push([c - ha, c + ha]);
+      });
+      minusIv(A0 + ga, A1 - ga, ivs).forEach(function (r) { sector(T, 0, 0, sp.r0 + G, sp.r1 - G, r[0], r[1], Math.max(ya, 0.004), Math.min(yb2, H - 0.004)); });
+    }
+    parts.push(part(T.geo(), M(cx, 0, cz), hex));
+    // course lines on tall pieces: a thin darker groove every brick
+    if (sy > 3) { var Tg = new TriSoup(); for (var yy = 3; yy < sy; yy += 3) { var yl = yy * ly;
+      var gopen = []; open.forEach(function (o) { if (yy > o.y0 && yy < o.y1) { var ha = o.d / rm; gopen.push([o.c * DEG - ha, o.c * DEG + ha]); } });
+      minusIv(A0 + ga, A1 - ga, gopen).forEach(function (r) { sector(Tg, 0, 0, sp.r1 - G - 0.01, sp.r1 - G + 0.012, r[0], r[1], yl - 0.025, yl + 0.025); }); }
+      parts.push(part(Tg.geo(), M(cx, 0, cz), darken(hex, 0.16))); }
+    sp.cells.forEach(function (q) { studs.push([q[0] + 0.5, H - 0.004, q[1] + 0.5]); });
+    return { parts: parts, studs: studs };
+  };
+  // a quarter of a round railing: posts on its cells, two curved rails
+  K.rail = function (L, H, W, hex, u, ctx) {
+    var C = core(), sp = C && C.curveSpec ? C.curveSpec('rail', L, ctx && ctx.sy || 6, W) : null;
+    if (!sp) return K.fence(L, H, W, hex);
+    var T = new TriSoup(), parts = [], studs = [], rm = (sp.r0 + sp.r1) / 2, A0 = sp.a0 * DEG + 0.02, A1 = sp.a1 * DEG - 0.02;
+    sector(T, 0, 0, rm - 0.09, rm + 0.09, A0, A1, H - 0.2, H - 0.04);
+    sector(T, 0, 0, rm - 0.06, rm + 0.06, A0, A1, H * 0.42, H * 0.42 + 0.1);
+    sector(T, 0, 0, rm - 0.2, rm + 0.2, A0, A1, 0.004, 0.12);
+    parts.push(part(T.geo(), M(sp.cx, 0, sp.cz), hex));
+    var np = 7;
+    for (var k = 0; k <= np; k++) { var a = A0 + (A1 - A0) * k / np, px = sp.cx + rm * Math.cos(a), pz = sp.cz + rm * Math.sin(a);
+      parts.push(part(cylY(8), M(px, H / 2, pz, k % np === 0 ? 0.12 : 0.07, H - 0.06, k % np === 0 ? 0.12 : 0.07), hex)); }
+    return { parts: parts, studs: studs };
+  };
+  // a cone section: a ring of the roof, narrowing by one stud of radius, with a darker lead seam at its foot
+  K.roofsec = function (L, H, W, hex) {
+    var rb = L / 2 - G, rt = L / 2 - 1 - G * 0.5, pts = [[0, 0.004], [rb, 0.004], [rt, H - 0.004], [0, H - 0.004]];
+    var parts = [part(lathe(pts, 40), M(L / 2, 0, W / 2), hex)];
+    parts.push(part(lathe([[0, 0.02], [rb + 0.03, 0.02], [rb + 0.03 - 0.1 / H, 0.14], [0, 0.14]], 40), M(L / 2, 0, W / 2), darken(hex, 0.22)));
+    for (var a = 0; a < 12; a++) {   // standing seams of the lead roof
+      var ang = a * PI / 6, dv = new THREE.Vector3((rt - rb) * Math.cos(ang), H, (rt - rb) * Math.sin(ang)), len = dv.length(), rmid = (rb + rt) / 2 + 0.01;
+      var qq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dv.normalize());
+      parts.push(part(cylY(5), new THREE.Matrix4().compose(new THREE.Vector3(L / 2 + Math.cos(ang) * rmid, H / 2, W / 2 + Math.sin(ang) * rmid), qq, new THREE.Vector3(0.035, len, 0.035)), darken(hex, 0.2)));
+    }
+    return { parts: parts, studs: [] };
   };
 
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */

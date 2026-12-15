@@ -19,7 +19,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'Dark stone', hex: '#5e6168' }, { name: 'Sand', hex: '#d8bd84' }, { name: 'Brick red', hex: '#a4442f' },
     { name: 'Roof red', hex: '#c4372a' }, { name: 'Dark wood brown', hex: '#5a3a24' }, { name: 'Black', hex: '#24262b' },
     { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' },
-    { name: 'Lead grey', hex: '#68727e' }   // version 4: the dome of Kiz Kulesi
+    { name: 'Lead grey', hex: '#68727e' },  // version 4: the dome of Kiz Kulesi
+    { name: 'Old stone', hex: '#b8ab92' }   // version 5: the grey-beige rubble stone of Galata Kulesi
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -82,11 +83,58 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'Curved roof pieces: a wide brim for the eaves and a round dome that sits on it.',
       'round, centred on the box: 10x10 brim r<=4.4 / 5.3 / 4.4 per layer; 8x8 dome r = 4*(0.2+0.8*(1-t^1.8)^1.3), t = (dy+0.5)/12'),
     spire: K('spire', 'Spire', 'Details', [[2,9,2]], 1, false, true,
-      'A slender pointed spire with golden balls, for the very top of a dome.', 'full box, drawn as a round base and a thin tapering pole at the centre of the 2x2')
+      'A slender pointed spire with golden balls, for the very top of a dome.', 'full box, drawn as a round base and a thin tapering pole at the centre of the 2x2'),
+    // version 5 (Galata Kulesi): three new kinds; the shapes of every curve and rail size are in CURVE below
+    curve: K('curve', 'Curved piece', 'Bricks', [[6,3,6],[10,3,10],[6,6,6],[6,12,6],[12,15,6],[6,1,6],[8,1,8],[6,3,2],[6,6,2]], 4, false, true,
+      'Curved bricks and plates for a round tower: quarter and half rings, a doorway, arched windows and flat rings.',
+      'a part of a ring round a centre outside or at the edge of the box: the cells whose centre lies between two radii and two angles (CURVE); openings are open below their top'),
+    roofsec: K('roofsec', 'Cone section', 'Slopes and roofs', [[10,3,10],[8,3,8],[6,3,6]], 1, false, true,
+      'A ring of a round pointed roof. Stack them, widest first, and put a cone on top.',
+      'a round ring 2 studs thick, centred on the box, narrowing by 1 stud of radius over its height; a cell is filled when its centre is inside'),
+    rail: K('rail', 'Curved railing', 'Details', [[8,6,8]], 4, false, true,
+      'A quarter of a round railing for a balcony.', 'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0; drawn as posts and curved rails')
   };
+  KINDS.cone.sizes.push([4,6,4]);      // version 5: the top of the Galata roof (same slope as the cone sections)
+  KINDS.spire.sizes.push([2,6,2]);     // version 5: the gold finial of Galata Kulesi
+  /* Curved pieces (version 5). Each size is a part of a ring at r=0: ring centre (cx, cz) in the box (in studs from its min corner, a stud corner),
+     radii r0..r1, angles a0..a1 in degrees measured from +i toward +j (at r=0: from +x toward +z, so 90 = south). A cell is filled when its centre
+     is inside. open: arched openings { c: centre angle, w: half width in degrees for cells, d: half width in studs for drawing, y0, y1: open layers }.
+     flat: a plate (inner edge drawn along its cells). Turning the piece r times adds 90*r degrees. */
+  var CURVE = {
+    '6x3x6': { name: 'quarter ring', r0: 5, r1: 6, a0: 0, a1: 90 },
+    '10x3x10': { name: 'half ring', r0: 5, r1: 6, a0: -45, a1: 135 },
+    '6x6x6': { name: 'quarter ring with a window', r0: 5, r1: 6, a0: 0, a1: 90, open: [{ c: 45, w: 9, d: 0.75, y0: 0, y1: 3 }] },
+    '6x12x6': { name: 'arched windows', r0: 4, r1: 6, a0: 0, a1: 90, open: [{ c: 33.75, w: 11.25, d: 0.95, y0: 0, y1: 9 }, { c: 78.75, w: 11.25, d: 0.95, y0: 0, y1: 9 }] },
+    '12x15x6': { name: 'doorway', r0: 5, r1: 6, a0: 0, a1: 180, open: [{ c: 90, w: 10, d: 1, y0: 0, y1: 14 }] },
+    '6x1x6': { name: 'flat ring', r0: 5, r1: 6, a0: 0, a1: 90, flat: true },
+    '8x1x8': { name: 'balcony', r0: 4, r1: 8, a0: 0, a1: 90, flat: true },
+    '6x3x2': { name: 'small bow', r0: 3, r1: 4, a0: 45, a1: 135, incl: true },
+    '6x6x2': { name: 'small bow with a window', r0: 3, r1: 4, a0: 45, a1: 135, incl: true, open: [{ c: 90, w: 10, d: 0.95, y0: 0, y1: 4 }] },
+    'rail8x6x8': { name: 'railing', r0: 7, r1: 8, a0: 0, a1: 90, rail: true }
+  };
+  (function () {   // the cells of each curve at r=0 and its ring centre in the box
+    Object.keys(CURVE).forEach(function (key) {
+      var c = CURVE[key], R = Math.ceil(c.r1) + 1, cells = [], mi = 1e9, mj = 1e9, Mi = -1e9, Mj = -1e9;
+      for (var a = -R; a < R; a++) for (var b = -R; b < R; b++) {
+        var u = a + 0.5, v = b + 0.5, d = Math.sqrt(u * u + v * v);
+        if (d < c.r0 - 1e-9 || d > c.r1 + 1e-9) continue;
+        var t = Math.atan2(v, u) * 180 / Math.PI; while (t < c.a0 - 1e-6) t += 360; while (t > c.a0 + 360 - 1e-6) t -= 360;
+        if (c.incl ? t > c.a1 + 1e-6 : t > c.a1 - 1e-6) continue;
+        cells.push([a, b, t]); mi = Math.min(mi, a); mj = Math.min(mj, b); Mi = Math.max(Mi, a); Mj = Math.max(Mj, b);
+      }
+      c.cx = 0 - mi; c.cz = 0 - mj; c.L = Mi - mi + 1; c.W = Mj - mj + 1;
+      c.cells = cells.map(function (q) { return [q[0] - mi, q[1] - mj, q[2]]; });
+    });
+  })();
+  function curveSpec(k, L, H, W) { return CURVE[(k === 'rail' ? 'rail' : '') + L + 'x' + H + 'x' + W] || null; }
+  function curveOpen(c, t, dy) {
+    if (!c.open) return false;
+    for (var i = 0; i < c.open.length; i++) { var o = c.open[i]; if (dy >= o.y0 && dy < o.y1 && Math.abs(t - o.c) <= o.w + 1e-9) return true; }
+    return false;
+  }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'cone', 'dome', 'arch', 'window', 'door', 'fence', 'torch', 'flag', 'spire'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -172,6 +220,17 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         return o;
       case 'corner':
         for (i = 0; i < L; i++) for (dy = 0; dy < H; dy++) for (j = 0; j < W; j++) if (i + j >= 1) o.push([i, dy, j]);
+        return o;
+      case 'curve': case 'rail': {
+        var cs = curveSpec(k, L, H, W); if (!cs) return null;
+        cs.cells.forEach(function (q) { for (dy = 0; dy < H; dy++) if (!curveOpen(cs, q[2], dy)) o.push([q[0], dy, q[1]]); });
+        return o;
+      }
+      case 'roofsec':
+        for (dy = 0; dy < H; dy++) {
+          var rs = L / 2 - (dy + 0.5) / H, ri = rs - 2;
+          for (i = 0; i < L; i++) for (j = 0; j < W; j++) { var ea = i + 0.5 - L / 2, eb = j + 0.5 - W / 2, e2 = ea * ea + eb * eb; if (e2 <= rs * rs + 1e-9 && (ri <= 0 || e2 >= ri * ri - 1e-9)) o.push([i, dy, j]); }
+        }
         return o;
       case 'dome':
         for (dy = 0; dy < H; dy++) {
@@ -1305,7 +1364,292 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi()];
+
+  /* ================= Galata Kulesi (version 5) =================
+     A round Genoese tower on a paved square, 40 x 40 plate. The tower (tower-local x, z 0..11, centre at the stud corner (6, 6), plate (TX+6, TZ+6))
+     is a ring of curved pieces (cells at distance 5..6 from the centre), bonded by alternating A courses (four quarter rings, joints at north, east,
+     south, west) and H courses (two half rings, joints on a diagonal). The three lower storeys have a lining (bricks and angled corners at distance
+     4..5) that makes the wall thick and carries the floors; every storey ends with a flat ring (distance 3..6) and the next floor lies inside it.
+     Storey k starts at layer 1 + 19 k: ground floor with the doorway (south, +Z), two floors, the arcade storey with eight arched windows,
+     then the balcony (flat rings out to radius 8 and a round railing), the narrow top storey (radius 4) with doors east and west, and the roof:
+     three cone sections, a cone and a gold finial. Stairs: straight runs of two flights inside, one per storey. */
+  function makeGalata(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_STONE = 13, C_GREY = 2, C_DK = C_DARK, C_W = C_WOOD, C_LEAD = 12, C_GOLD = 11, C_BLK = C_BLACK;
+    var TX = 14, TZ = 12, CX = TX + 6, CZ = TZ + 6;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('galata: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = (r & 1) ? [base[2], base[1], base[0]] : base;
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    // tower-local brick / plate (x, z in tower studs)
+    function tb(k, x, y, z, dx, dy, dz, c) { return box(k, TX + x, y, TZ + z, dx, dy, dz, c); }
+    // a curved piece of size L x H x W, turned r, whose ring centre is the tower centre
+    function ring(k, L, H, W, r, y, c) {
+      var sp = curveSpec(k, L, H, W), o;
+      if (r === 0) o = [sp.cx, sp.cz]; else if (r === 1) o = [W - sp.cz, sp.cx]; else if (r === 2) o = [L - sp.cx, W - sp.cz]; else o = [sp.cz, L - sp.cx];
+      return pc(k, CX - o[0], y, CZ - o[1], [L, H, W], r, c);
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      if (!list.length) return;
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    function steps(title, list, max) {
+      max = max || 8;
+      if (!list.length) return;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+
+    /* ---- the ring ---- */
+    var hTurn = 0;
+    function band(type, y, c, back) {   // one band of the outer ring; back = only the north half (the doorway stands in front)
+      c = c == null ? C_STONE : c;
+      if (type === 'H') { var a = hTurn++ % 2; return [ring('curve', 10, 3, 10, a, y, c), ring('curve', 10, 3, 10, a + 2, y, c)]; }
+      var dims = type === 'A' ? [6, 3, 6] : type === 'W' ? [6, 6, 6] : type === 'ARC' ? [6, 12, 6] : type === 'L' ? [6, 1, 6] : [8, 1, 8];
+      return (back ? [2, 3] : [0, 1, 2, 3]).map(function (r) { return ring('curve', dims[0], dims[1], dims[2], r, y, c); });
+    }
+    /* ---- the lining (distance 4..5): cardinal runs of 1x4 (or two 1x2) and four angled corners ---- */
+    function lining(y, m, o) {
+      o = o || {}; var out = [], two = m % 2 === 1;
+      function run(side) {
+        var cells = side === 'N' ? [4, 1, 'x'] : side === 'S' ? [4, 10, 'x'] : side === 'W' ? [1, 4, 'z'] : [10, 4, 'z'];
+        var x = cells[0], z = cells[1], ax = cells[2];
+        if (o.door && side === 'S') return [tb('brick', 4, y, 10, 1, 3, 1, C_STONE), tb('brick', 7, y, 10, 1, 3, 1, C_STONE)];
+        if (two) return ax === 'x' ? [tb('brick', x, y, z, 2, 3, 1, C_STONE), tb('brick', x + 2, y, z, 2, 3, 1, C_STONE)] : [tb('brick', x, y, z, 1, 3, 2, C_STONE), tb('brick', x, y, z + 2, 1, 3, 2, C_STONE)];
+        return [ax === 'x' ? tb('brick', x, y, z, 4, 3, 1, C_STONE) : tb('brick', x, y, z, 1, 3, 4, C_STONE)];
+      }
+      // corners: NW cells (2,2),(3,2),(2,3) -> r 2; NE (8,2),(9,2),(9,3) -> r 3; SW (2,8),(2,9),(3,9) -> r 1; SE (9,8),(8,9),(9,9) -> r 0
+      var CN = { NW: [2, 2, 2, [[3, 2], [2, 3]]], NE: [8, 2, 3, [[8, 2], [9, 3]]], SW: [2, 8, 1, [[2, 8], [3, 9]]], SE: [8, 8, 0, [[9, 8], [8, 9]]] };
+      ['N', 'E', 'S', 'W'].forEach(function (sd) { out = out.concat(run(sd)); });
+      Object.keys(CN).forEach(function (kk) {
+        var q = CN[kk];
+        if (o.slit && o.slit.indexOf(kk) >= 0) q[3].forEach(function (c2) { out.push(tb('brick', c2[0], y, c2[1], 1, 3, 1, C_STONE)); });   // a window behind: leave the middle open
+        else out.push(pc('corner', TX + q[0], y, TZ + q[1], [2, 3, 2], q[2], C_STONE));
+      });
+      return out;
+    }
+    /* ---- stairs: run k in rows p, p+1 (tower-local), two flights climbing toward +x (dir 1) or -x; a = x of the first flight ---- */
+    var RUN = opt.runs || [{ p: 4, dir: -1, a: 6 }, { p: 6, dir: 1, a: 3 }, { p: 4, dir: -1, a: 6 }, { p: 6, dir: 1, a: 3, side: 5, solid: ['2,7'] }];
+    var F = [1, 20, 39, 58, 78];
+    function stairRun(k) {
+      var R = RUN[k], f = F[k], up = R.dir > 0, r = up ? 0 : 2;
+      var a1 = R.a, a2 = up ? R.a + 3 : R.a - 3, out = { flight1: null, supports: [], flight2: null };
+      out.flight1 = pc('stair', TX + a1, f, TZ + R.p, [3, 9, 2], r, C_STONE);
+      for (var i = 0; i < 3; i++) out.supports.push(tb('brick', a2, f + 3 * i, R.p, 3, 3, 2, C_STONE));
+      out.flight2 = pc('stair', TX + a2, f + 9, TZ + R.p, [3, 9, 2], r, C_STONE);
+      return out;
+    }
+    function runSteps(k, title) {
+      var S = stairRun(k);
+      step(title + ': the first flight', [S.flight1].concat(S.supports.slice(0, 1)));
+      step(title + ': the second flight', S.supports.slice(1).concat([S.flight2]));
+    }
+    // the floor over run k (layer y): the round floor inside radius 5 (rows of the tower), the stairwell over the run left open
+    // (from the foot of the run to the top of the second flight), and plates beside it
+    var ROWS5_ = { 1: [4, 7], 2: [2, 9], 3: [2, 9], 4: [1, 10], 5: [1, 10], 6: [1, 10], 7: [1, 10], 8: [2, 9], 9: [2, 9], 10: [4, 7] };
+    var LENS = [10, 8, 6, 4, 3, 2, 1];
+    function split(a, b, two) {   // plates covering a..b, longest first (10 only as a 10x2)
+      var out = [], x = a;
+      while (x <= b) { var n = b - x + 1, l = LENS.filter(function (v) { return v <= n && (two || v < 10); })[0]; out.push([x, l]); x += l; }
+      return out;
+    }
+    // floor plates over the cells inside radius `rad` (5 or 4) at layer y, leaving `holes` open: rows paired into 2-wide plates where they match
+    var PL1 = [8, 6, 4, 3, 2, 1], PL2 = [12, 10, 8, 6, 4, 3, 2, 1];
+    function fillPlates(y, rad, holes) {
+      var cell = {}, out = [], x, z;
+      for (z = 0; z < 12; z++) for (x = 0; x < 12; x++) { var u = x + 0.5 - 6, v = z + 0.5 - 6; if (u * u + v * v < rad * rad && !holes[x + ',' + z]) cell[x + ',' + z] = 1; }
+      function runs(zz) { var r = [], st = -1; for (var xx = 0; xx <= 12; xx++) { var on = cell[xx + ',' + zz]; if (on && st < 0) st = xx; if (!on && st >= 0) { r.push([st, xx - 1]); st = -1; } } return r; }
+      var below = {};   // cells of layer y - 1 already built (plates must rest on them)
+      P.forEach(function (q) { if (q.y <= y - 1 && q.y + q.sy > y - 1) pieceCells(q).forEach(function (c) { if (c.y === y - 1) below[(c.x - TX) + ',' + (c.z - TZ)] = 1; }); });
+      function lens(n, two) { return (two ? PL2 : PL1).filter(function (v) { return v <= n; }); }
+      function okLen(l, two) { return (two ? PL2 : PL1).indexOf(l) >= 0; }
+      function sup(xa, l, zz, two) { for (var k = xa; k < xa + l; k++) if (below[k + ',' + zz] || (two && below[k + ',' + (zz + 1)])) return true; return false; }
+      for (z = 0; z < 12; z++) {
+        runs(z).forEach(function (r) {
+          var two = runs(z + 1).some(function (q) { return q[0] === r[0] && q[1] === r[1]; });
+          var n = r[1] - r[0] + 1, cut = [];
+          if (okLen(n, two)) cut = [n];
+          else {   // two pieces, each resting on something: the longer first
+            lens(n - 1, two).some(function (l1) { if (okLen(n - l1, two) && sup(r[0], l1, z, two) && sup(r[0] + l1, n - l1, z, two)) { cut = [l1, n - l1]; return true; } return false; });
+            if (!cut.length) { var xa0 = r[0]; while (xa0 <= r[1]) { var l0 = lens(r[1] - xa0 + 1, two)[0]; cut.push(l0); xa0 += l0; } }
+          }
+          var xa = r[0];
+          cut.forEach(function (l) {
+            out.push(tb('plate', xa, y, z, l, 1, two ? 2 : 1, C_STONE));
+            for (var k = xa; k < xa + l; k++) { delete cell[k + ',' + z]; if (two) delete cell[k + ',' + (z + 1)]; }
+            xa += l;
+          });
+        });
+      }
+      return out;
+    }
+    // the stairwell over run k: the run's rows from the foot of the run to the top of the second flight
+    function well(k) {
+      var R = RUN[k], up = R.dir > 0, w0 = up ? R.a - 1 : R.a - 3, w1 = up ? R.a + 5 : R.a + 3, h = {};
+      for (var x = w0; x <= w1; x++) { h[x + ',' + R.p] = 1; h[x + ',' + (R.p + 1)] = 1; }
+      if (R.side) for (x = w0; x <= w1; x++) h[x + ',' + R.side] = 1;
+      (R.solid || []).forEach(function (c) { delete h[c]; });
+      return h;
+    }
+    function floorOver(k, y, rad) { return fillPlates(y, rad || 5, well(k)); }
+    function half(q) { var dx = q.x + q.sx / 2 - CX, dz = q.z + q.sz / 2 - CZ; return dx + dz < 0 || (dx + dz === 0 && dx < 0); }
+    function floorSteps(title, list) { steps(title + ', back half', list.filter(half)); steps(title + ', front half', list.filter(function (q) { return !half(q); })); }
+
+    /* ================= 1: the square ================= */
+    chapter('The square');
+    function Q(x, z, w, d) { return box('plate', x, 0, z, w, 1, d, C_GREY); }
+    step('Four big plates', [Q(0, 0, 16, 16), Q(16, 0, 16, 16), Q(0, 16, 16, 16), Q(16, 16, 16, 16)]);
+    step('The east side', [Q(32, 0, 8, 16), Q(32, 16, 8, 16), Q(32, 32, 8, 8)]);
+    step('The front', [Q(0, 32, 16, 8), Q(16, 32, 16, 8)]);
+    step('The path to the door', [26, 28, 30, 32, 34, 36, 38].map(function (z) { return box('tile', TX + 4, 1, z, 4, 1, 2, C_SAND); }));
+
+    /* ================= storeys ================= */
+    function storey(k, name, bands, o) {
+      o = o || {};
+      var y0 = F[k], top = y0 + 18, yb = y0, lin = 0, skip = o.skipLining || [];
+      function liningUpTo(limit) {   // lining courses whose top is at most `limit`
+        while (lin < 6 && y0 + 3 * lin + 3 <= limit) {
+          if (skip.indexOf(lin) < 0) {
+            var y = y0 + 3 * lin, lo = { door: o.door && lin < 5, slit: o.slitAt === lin ? o.slit : null }, L1 = lining(y, lin, lo);
+            steps(name + ', lining ' + (lin + 1) + ': back and left', L1.filter(half));
+            steps(name + ', lining ' + (lin + 1) + ': front and right', L1.filter(function (q) { return !half(q); }));
+          }
+          lin++;
+          if (o.runAt === lin) runSteps(k, name + ', stairs');
+        }
+      }
+      bands.forEach(function (b) {
+        var list = b.list || band(b.t, yb, b.c, b.back);
+        if (b.extra) list = b.extra.concat(list);
+        steps(b.title, list);
+        yb += b.h;
+        liningUpTo(yb);
+      });
+      if (k <= 3) {
+        step(name + ': a flat ring on top', band('L', top, o.ledgeC));
+        floorSteps(name + ': the next floor', floorOver(k, top));
+      }
+    }
+
+    /* ================= 2: the ground floor ================= */
+    chapter('The ground floor');
+    storey(0, 'Ground floor', [
+      { t: 'A', h: 3, back: true, title: 'The doorway and the back of the first course', extra: [ring('curve', 12, 15, 6, 0, 1, C_STONE)] },
+      { t: 'W', h: 6, back: true, title: 'Two windows at the back' },
+      { t: 'A', h: 3, back: true, title: 'Ground floor: course 4 at the back' },
+      { t: 'A', h: 3, back: true, title: 'Ground floor: course 5 at the back' },
+      { t: 'H', h: 3, title: 'Two half rings over the doorway' }
+    ], { door: true, slit: ['NW', 'NE'], slitAt: 1, runAt: opt.runAt || 4 });
+
+    /* ================= 3, 4: two floors ================= */
+    chapter('The first floor');
+    storey(1, 'First floor', [
+      { t: 'H', h: 3, title: 'First floor: half rings' },
+      { t: 'A', h: 3, title: 'First floor: quarter rings' },
+      { t: 'H', h: 3, title: 'First floor: half rings again' },
+      { t: 'W', h: 6, title: 'First floor: windows' },
+      { t: 'H', h: 3, title: 'First floor: the last half rings' }
+    ], { slit: ['SW', 'SE', 'NW', 'NE'], slitAt: 3, runAt: opt.runAt || 4 });
+    chapter('The second floor');
+    storey(2, 'Second floor', [
+      { t: 'H', h: 3, title: 'Second floor: half rings' },
+      { t: 'A', h: 3, title: 'Second floor: quarter rings' },
+      { t: 'H', h: 3, title: 'Second floor: half rings again' },
+      { t: 'W', h: 6, title: 'Second floor: windows' },
+      { t: 'H', h: 3, title: 'Second floor: the last half rings' }
+    ], { slit: ['SW', 'SE', 'NW', 'NE'], slitAt: 3, runAt: opt.runAt || 4, ledgeC: C_DK });
+
+    /* ================= 5: the arched windows ================= */
+    chapter('The arched windows');
+    storey(3, 'Arcade', [
+      { t: 'H', h: 3, c: C_DK, title: 'A dark band of half rings' },
+      { t: 'ARC', h: 12, title: 'Eight arched windows' },
+      { t: 'H', h: 3, title: 'Half rings over the windows' }
+    ], { skipLining: [1, 2, 3, 4], runAt: 1, ledgeC: C_DK });
+
+    /* ================= 6: the balcony ================= */
+    chapter('The balcony');
+    var yb = 77;
+    floorSteps('The floor of the top storey', floorOver(3, yb, 4));
+    step('The balcony', band('B', yb, C_GREY));
+    step('The railing', [0, 1, 2, 3].map(function (r) { return ring('rail', 8, 6, 8, r, yb + 1, C_BLK); }));
+
+    /* ================= 7: the top storey ================= */
+    chapter('The top storey');
+    var yu = yb + 1;
+    // doors north and south (the stairs come up in the middle and you go out by the north door), curved walls east and west
+    step('Two doors to the balcony', [pc('door', TX + 9, yu, TZ + 4, [4, 15, 1], 1, C_W), pc('door', TX + 2, yu, TZ + 4, [4, 15, 1], 1, C_W),
+      ring('curve', 6, 3, 2, 0, yu, C_STONE), ring('curve', 6, 3, 2, 2, yu, C_STONE)]);
+    step('Windows at the front and back', [ring('curve', 6, 6, 2, 0, yu + 3, C_STONE), ring('curve', 6, 6, 2, 2, yu + 3, C_STONE)]);
+    step('More windows above them', [ring('curve', 6, 6, 2, 0, yu + 9, C_STONE), ring('curve', 6, 6, 2, 2, yu + 9, C_STONE)]);
+
+    /* ================= 8: the roof ================= */
+    chapter('The roof');
+    var yr = yu + 15;
+    step('The wide ring of the roof', [tb('roofsec', 1, yr, 1, 10, 3, 10, C_LEAD), tb('roofsec', 2, yr + 3, 2, 8, 3, 8, C_LEAD)]);
+    step('The point of the roof and the gold tip', [tb('roofsec', 3, yr + 6, 3, 6, 3, 6, C_LEAD), tb('cone', 4, yr + 9, 4, 4, 6, 4, C_LEAD), tb('spire', 5, yr + 13, 5, 2, 6, 2, C_GOLD)]);
+    // the square: two benches beside the path and four stone posts at the street
+    function bench(x, z) { return [box('brick', x, 1, z, 1, 3, 2, C_W), box('brick', x + 3, 1, z, 1, 3, 2, C_W), box('tile', x, 4, z, 4, 1, 2, C_W)]; }
+    step('Two benches on the square', bench(TX - 2, 30).concat(bench(TX + 10, 30)));
+    step('Stone posts at the street', [6, 12, 27, 33].map(function (x) { return box('column', x, 1, 38, 1, 3, 1, C_DK); }));
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      if (p.y === 0 || (p.y < 5 && p.x + p.sx <= TX - 2) || p.z >= TZ + 14 || (p.y < 5 && p.x >= TX + 14)) return;   // the tower, without the square
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'galata', name: 'Galata Kulesi',
+      blurb: 'The round Genoese tower of Istanbul: a plain stone shaft, a ring of arched windows, a balcony all round and a steep dark cone with a gold tip.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      gate: { x0: TX + 5, x1: TX + 6, z0: TZ + 11, z1: TZ + 11, side: 'south', spawnZ: 31.5, spawnY: 1 },
+      stepCount: nSteps,
+      plate: { w: 40, d: 40 }, icon: 'roofsec', difficulty: 2, properName: true,
+      tower: { x: TX, z: TZ, cx: CX, cz: CZ, floors: F.slice(), runs: RUN },
+      board: { city: true, x: 179, z: 121.2, yaw: -0.35 },
+      info: {
+        title: 'Galata Kulesi', subtitle: 'The Galata Tower · Istanbul',
+        photo: null, photoCredit: '',
+        facts: [['Where', 'On a hill in Beyoğlu, above the Golden Horn'], ['Height', 'About 63 m to the tip of the roof'], ['Built', '1348, by the Genoese']],
+        text: [
+          'Galata Kulesi is a round stone tower on the hill of Galata, looking over the Golden Horn, the old city and the Bosphorus.',
+          'Genoese merchants built it in 1348 as the highest point of the walls around their trading colony. They called it the Tower of Christ, and it was the tallest building in the city. Its walls are almost four metres thick.',
+          'In Ottoman times watchmen used it to spot fires in the wooden city below. Fires and storms damaged it more than once: in 1875 a storm blew down the cone roof, and the tower stood without it for ninety years, until the roof was rebuilt in the 1960s.',
+          'A famous story says that in the 17th century Hezarfen Ahmed Çelebi jumped from the top with wings he had made and glided across the Bosphorus to Üsküdar.',
+          'After a restoration in 2020 the tower reopened as a museum. From the narrow balcony under the roof you can see all of Istanbul.'
+        ],
+        sources: ['Wikipedia: Galata Tower', 'istanbul.ktb.gov.tr', 'Google Arts & Culture']
+      }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -1558,7 +1902,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var plots = [
       plot('gatehouse', 'gatehouse', 'Castle gatehouse', 8, 72, 48, 48, 21),
       plot('castle', 'castle', 'Small castle', 64, 48, 72, 72, 36),
-      plot('plot3', null, 'Coming soon', 144, 64, 56, 56, 28),
+      plot('plot3', 'galata', 'Galata Kulesi', 152, 80, 40, 40, 20),   // version 5: Galata Kulesi on a 40 x 40 plate in the middle of the old 56 x 56 plot
       plot('plot4', null, 'Coming soon', 8, 148, 48, 48, 24),
       plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
       plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true })
@@ -1680,7 +2024,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 3: sets, state v2, the city
     setState: setState, CITY: CITY, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt,
     // version 4: the generator behind the Kiz Kulesi data (tests try layouts with it)
-    _makeKizKulesi: makeKizKulesi
+    _makeKizKulesi: makeKizKulesi,
+    // version 5: curved pieces (render draws them from these specs)
+    curveSpec: curveSpec, CURVE: CURVE, _makeGalata: makeGalata
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

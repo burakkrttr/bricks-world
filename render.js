@@ -1530,18 +1530,22 @@ window.BF = window.BF || {};
     g.strokeStyle = '#4a2f1c'; g.lineWidth = 14; g.strokeRect(7, 7, W - 14, H - 14);
     var pc = document.createElement('canvas'); pc.width = 430; pc.height = 520; infoPicture(b, pc, img);
     g.drawImage(pc, 40, 60); g.strokeStyle = '#1d2430'; g.lineWidth = 4; g.strokeRect(40, 60, 430, 520);
-    g.fillStyle = '#1d2430'; g.textBaseline = 'alphabetic'; g.textAlign = 'left';
-    g.font = '600 78px ' + F; g.fillText(I.title || b.name, 510, 140);
-    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(I.subtitle || '', 512, 190);
+    // the text column is centred between the picture and the frame, and the title shrinks until it fits
+    var cx = 742, cw = 470;
+    g.fillStyle = '#1d2430'; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+    var ts = 78, tt = I.title || b.name; g.font = '600 ' + ts + 'px ' + F;
+    while (ts > 40 && g.measureText(tt).width > cw) { ts -= 2; g.font = '600 ' + ts + 'px ' + F; }
+    g.fillText(tt, cx, 140);
+    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(I.subtitle || '', cx, 190);
     var y = 262;
     (I.facts || []).slice(0, 3).forEach(function (f) {
-      g.fillStyle = '#7a6f5d'; g.font = '800 24px ' + N; g.fillText(String(f[0]).toUpperCase(), 512, y);
+      g.fillStyle = '#7a6f5d'; g.font = '800 24px ' + N; g.fillText(String(f[0]).toUpperCase(), cx, y);
       g.fillStyle = '#1d2430'; g.font = '700 28px ' + N;
       var words = String(f[1]).split(' '), line = '', yy = y + 34;
-      words.forEach(function (w) { if (g.measureText(line + ' ' + w).width > 470 && line) { g.fillText(line, 512, yy); yy += 34; line = w; } else line = line ? line + ' ' + w : w; });
-      g.fillText(line, 512, yy); y = yy + 54;
+      words.forEach(function (w) { if (g.measureText(line + ' ' + w).width > cw && line) { g.fillText(line, cx, yy); yy += 34; line = w; } else line = line ? line + ' ' + w : w; });
+      g.fillText(line, cx, yy); y = yy + 54;
     });
-    g.fillStyle = '#1d2430'; g.fillRect(512, 536, 196, 50); g.fillStyle = '#fff'; g.font = '800 26px ' + N; g.textAlign = 'center'; g.fillText('E · Read more', 610, 570);
+    g.fillStyle = '#1d2430'; g.fillRect(cx - 98, 536, 196, 50); g.fillStyle = '#fff'; g.font = '800 26px ' + N; g.textAlign = 'center'; g.fillText('E · Read more', cx, 570);
   }
 
   function makeCity(state, opts) {
@@ -1776,8 +1780,8 @@ window.BF = window.BF || {};
         // a real place has an information board at its entrance, bricks or not
         var bb = buildingFor(p.set);
         if (bb && bb.info && bb.board && !cur.board) { cur.board = makeInfoBoard(p, bb); signs.add(cur.board); boards.push({ id: p.id, building: bb, x: (bb.board.city ? 0 : p.x) + bb.board.x, z: (bb.board.city ? 0 : p.z) + bb.board.z }); }
-        // signpost while the plot has no bricks
-        var wantSign = !pcs.length;
+        // signpost while the plot has no bricks; a real place has its information board instead
+        var wantSign = !pcs.length && !(bb && bb.info && bb.board);
         if (wantSign && !cur.sign) { cur.sign = makeSign(p); signs.add(cur.sign); }
         if (!wantSign && cur.sign) { disposeSign(cur.sign); cur.sign = null; }
       });

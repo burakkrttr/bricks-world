@@ -1635,7 +1635,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       board: { city: true, x: 179, z: 121.2, yaw: -0.35 },
       info: {
         title: 'Galata Kulesi', subtitle: 'The Galata Tower · Istanbul',
-        photo: null, photoCredit: '',
+        photo: 'img/galatakulesi.jpg', photoCredit: 'Photo: A.Savin, WikiPhoto.Space',
         facts: [['Where', 'On a hill in Beyoğlu, above the Golden Horn'], ['Height', 'About 63 m to the tip of the roof'], ['Built', '1348, by the Genoese']],
         text: [
           'Galata Kulesi is a round stone tower on the hill of Galata, looking over the Golden Horn, the old city and the Bosphorus.',

@@ -1011,6 +1011,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
     return {
       id: 'castle', name: 'Small castle',
+      grid: { x: 0, z: 4 },   // where the base plate's 8-stud lines start, so the foundation's edges lie on lines
       blurb: 'A walled castle with four corner towers, a gate, a keep with a great hall and a steep red roof, and a wall walk all the way round.',
       size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
       pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },

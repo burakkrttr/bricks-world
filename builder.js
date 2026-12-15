@@ -280,9 +280,10 @@ window.BF = window.BF || {};
     if (!state.seenStart) screen = 'home';
   }
   function uiOfSet() { return { sel: { k: sel.k, si: sel.si, r: sel.r, u: sel.u, c: sel.c, none: sel.none }, lastOri: lastOri, finish: !!ui.finish }; }
+  var noSave = false;   // set just before a reload that must keep what was written to storage (loading a backup)
   function saveNow() {
     clearTimeout(saveTimer); saveTimer = 0;
-    if (!state) return;
+    if (!state || noSave) return;
     try {
       if (curId) { sub.page = curPage(); sub.done = isFinished(building, sub.pieces); savedUI.sets[curId] = uiOfSet(); }
       var o = {}; for (var k in state) o[k] = state[k];
@@ -2120,8 +2121,110 @@ window.BF = window.BF || {};
   }
   function onKeyUp(e) { if (e.key === 'Alt') { pointer.alt = false; dirty.hover = true; schedule(); } }
 
+  // ================================================================ backup: save to a file or as text, and load it again
+  function bkRaw() { saveNow(); var t = null; try { t = localStorage.getItem(KEY); } catch (e) {} if (!t) { try { t = JSON.stringify(state); } catch (e2) { t = null; } } return t; }
+  function bkText() { var t = bkRaw(); if (!t) return null; return '{"app":"bricks-world","saved":"' + new Date().toISOString() + '","data":' + t + '}'; }
+  function bkParse(text) {
+    var o = null; try { o = JSON.parse(String(text || '').trim()); } catch (e) { return null; }
+    if (!o || typeof o !== 'object') return null;
+    var d = o.app === 'bricks-world' && o.data && typeof o.data === 'object' ? o.data : o;
+    if (!d || typeof d !== 'object' || !(d.sets && typeof d.sets === 'object') && !Array.isArray(d.pieces)) return null;
+    var sn = null; try { sn = toV2(C.sanitize(JSON.parse(JSON.stringify(d)))); } catch (e2) { sn = null; }
+    if (!sn || !sn.sets) return null;
+    var lines = [], total = 0;
+    buildings().forEach(function (b) { var q = sn.sets[b.id], n = q && Array.isArray(q.pieces) ? q.pieces.length : 0; total += n; lines.push([b.name, n, b.pieces.length]); });
+    return { data: d, lines: lines, total: total, saved: typeof o.saved === 'string' ? o.saved : '' };
+  }
+  function bkCountsNode(lines) {
+    var ul = mk('ul', 'bk-list');
+    lines.forEach(function (l) { var li = mk('li'); li.appendChild(mk('span', null, l[0])); li.appendChild(mk('b', 'num', l[1] + ' of ' + l[2] + ' bricks')); ul.appendChild(li); });
+    return ul;
+  }
+  function bkNow() { var lines = []; buildings().forEach(function (b) { var q = subOf(state, b.id); lines.push([b.name, q.pieces.length, b.pieces.length]); }); return lines; }
+  var bkOv = null;
+  function bkClose() { if (bkOv && bkOv.parentNode) bkOv.parentNode.removeChild(bkOv); bkOv = null; }
+  /* a small card over the page: title, nodes, buttons [[label, class, fn]] */
+  function bkDialog(title, nodes, buttons) {
+    bkClose(); closeMenu();
+    bkOv = mk('div', 'bk-ov'); var card = mk('div', 'bk-card'); card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', title);
+    card.appendChild(mk('h2', null, title));
+    nodes.forEach(function (n) { card.appendChild(typeof n === 'string' ? mk('p', null, n) : n); });
+    var row = mk('div', 'bk-row');
+    buttons.forEach(function (b) { var bt = mk('button', 'btn ' + (b[1] || ''), b[0]); bt.type = 'button'; bt.addEventListener('click', function () { b[2](); }); row.appendChild(bt); });
+    card.appendChild(row); bkOv.appendChild(card);
+    bkOv.addEventListener('mousedown', function (e) { if (e.target === bkOv) bkClose(); });
+    document.body.appendChild(bkOv);
+    return card;
+  }
+  function bkApply(data) {
+    var cur = bkRaw();
+    try { if (cur) localStorage.setItem(KEY + '.undo', cur); localStorage.setItem(KEY, JSON.stringify(data)); }
+    catch (e) { bkDialog('Could not load', ['This browser did not let the game store the progress.'], [['Close', 'go', bkClose]]); return; }
+    noSave = true; try { location.reload(); } catch (e2) {}
+  }
+  function bkOffer(text, what) {
+    var r = bkParse(text);
+    if (!r) { bkDialog('This is not a Bricks World save', ['The ' + what + ' could not be read as saved progress. Nothing was changed.'], [['Close', 'go', bkClose]]); return; }
+    var nodes = [];
+    if (r.saved) { var dt = new Date(r.saved); if (!isNaN(dt.getTime())) nodes.push('Saved on ' + dt.toLocaleDateString() + ' at ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.'); }
+    nodes.push(mk('h3', null, 'In this save')); nodes.push(bkCountsNode(r.lines));
+    nodes.push(mk('h3', null, 'You have now')); nodes.push(bkCountsNode(bkNow()));
+    nodes.push('Loading replaces what you have now. You can go back once with “Undo the last load” in the menu.');
+    bkDialog('Load this progress?', nodes, [['Cancel', '', bkClose], ['Load it', 'go', function () { bkApply(r.data); }]]);
+  }
+  function bkSaveFile() {
+    closeMenu(); var t = bkText(); if (!t) return;
+    var d = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    var name = 'bricks-world-save-' + d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '.json';
+    var ok = false;
+    try {
+      var url = URL.createObjectURL(new Blob([t], { type: 'application/json' })), a = document.createElement('a');
+      a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();
+      setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 1500); ok = true;
+    } catch (e) { ok = false; }
+    var nodes = [ok ? 'Your browser is saving the file “' + name + '”. Keep it somewhere safe; “Load from file” brings it back, on this or another computer.'
+      : 'This browser did not allow the download. Use “Copy save code” instead.', bkCountsNode(bkNow())];
+    if (ok) nodes.push('If no file appears, downloads are blocked here: use “Copy save code” instead.');
+    bkDialog(ok ? 'Progress saved to a file' : 'Could not save a file', nodes, [['Close', 'go', bkClose]]);
+  }
+  function bkLoadFile() {
+    closeMenu();
+    var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json,text/plain'; inp.style.display = 'none';
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      var rd = new FileReader(); rd.onload = function () { bkOffer(rd.result, 'file'); }; rd.onerror = function () { bkOffer('', 'file'); }; rd.readAsText(f);
+    });
+    document.body.appendChild(inp); inp.click(); setTimeout(function () { try { document.body.removeChild(inp); } catch (e) {} }, 60000);
+  }
+  function bkCopy() {
+    closeMenu(); var t = bkText(); if (!t) return;
+    var ta = mk('textarea', 'bk-ta'); ta.value = t; ta.readOnly = true; ta.setAttribute('aria-label', 'Save code');
+    var note = mk('p', null, 'Copying…');
+    bkDialog('Your save code', [note, ta, 'Paste it into a note or a message to keep it. “Paste save code” brings it back.'], [['Copy again', '', function () { doCopy(); }], ['Close', 'go', bkClose]]);
+    function doCopy() {
+      var done = function (ok) { note.textContent = ok ? 'Copied. The code is ' + Math.round(t.length / 1024) + ' KB of text.' : 'Could not copy by itself: select the text below and copy it (Ctrl+C).'; };
+      try { ta.focus(); ta.select(); } catch (e) {}
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { done(true); }, function () { var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} done(ok); });
+      else { var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} done(ok); }
+    }
+    doCopy();
+  }
+  function bkPaste() {
+    closeMenu();
+    var ta = mk('textarea', 'bk-ta'); ta.placeholder = 'Paste your save code here'; ta.setAttribute('aria-label', 'Save code');
+    bkDialog('Paste your save code', [ta], [['Cancel', '', bkClose], ['Read it', 'go', function () { bkOffer(ta.value, 'text'); }]]);
+    try { ta.focus(); } catch (e) {}
+  }
+  function bkHasUndo() { try { return !!localStorage.getItem(KEY + '.undo'); } catch (e) { return false; } }
+  function bkUndo() {
+    closeMenu(); var u = null; try { u = localStorage.getItem(KEY + '.undo'); } catch (e) {}
+    var r = u ? bkParse(u) : null; if (!r) return;
+    bkDialog('Go back to before the last load?', [mk('h3', null, 'You would get back'), bkCountsNode(r.lines), mk('h3', null, 'You have now'), bkCountsNode(bkNow())],
+      [['Cancel', '', bkClose], ['Go back', 'go', function () { bkApply(r.data); }]]);
+  }
+
   // ================================================================ menu, start screen, walk
-  function openMenu() { el.menu.hidden = false; el.menuBtn.setAttribute('aria-expanded', 'true'); }
+  function openMenu() { if (el.mUndoLoad) el.mUndoLoad.hidden = !bkHasUndo(); el.menu.hidden = false; el.menuBtn.setAttribute('aria-expanded', 'true'); }
   function closeMenu() { el.menu.hidden = true; el.menuBtn.setAttribute('aria-expanded', 'false'); disarm(); }
   function disarm() { clearTimeout(armTimer); el.mReset.classList.remove('armed'); el.mResetT.textContent = 'Start over'; el.mResetS.textContent = 'Take all bricks off and begin at step 1'; }
   function resetClick() {
@@ -2464,7 +2567,7 @@ window.BF = window.BF || {};
   // ================================================================ init
   function grab() {
     ['build', 'walkView', 'home', 'plots', 'cityPic', 'cityCanvas', 'cityWalkBtn', 'homeHow', 'homeSound', 'cityBtn', 'setName',
-      'progBricks', 'progBar', 'walkBtn', 'soundBtn', 'menuBtn', 'menu', 'mHow', 'mReset', 'mResetT', 'mResetS', 'gfxAuto', 'gfxLow', 'gfxHigh',
+      'progBricks', 'progBar', 'walkBtn', 'soundBtn', 'menuBtn', 'menu', 'mHow', 'mReset', 'mResetT', 'mResetS', 'mSave', 'mLoad', 'mCopy', 'mPaste', 'mUndoLoad', 'gfxAuto', 'gfxLow', 'gfxHigh',
       'guide', 'page', 'chStrip', 'rows', 'pagePrev', 'pageNext', 'pageNo', 'chBtn', 'chPop', 'chList',
       'finish', 'finTitle', 'finPic', 'finPct', 'finBar', 'finList', 'finWalk', 'helpFind',
       'view', 'gl', 'labels', 'undoBtn', 'redoBtn', 'eraseBtn', 'compareBtn', 'v3d', 'vTop', 'vFront', 'vSide', 'showStepBtn', 'vhelp', 'vnote', 'nogl', 'slidePad',
@@ -2489,6 +2592,12 @@ window.BF = window.BF || {};
     });
     el.mHow.addEventListener('click', function () { closeMenu(); showStart(true); });
     el.mReset.addEventListener('click', function (e) { e.stopPropagation(); resetClick(); });
+    if (el.mSave) el.mSave.addEventListener('click', bkSaveFile);
+    if (el.mLoad) el.mLoad.addEventListener('click', bkLoadFile);
+    if (el.mCopy) el.mCopy.addEventListener('click', bkCopy);
+    if (el.mPaste) el.mPaste.addEventListener('click', bkPaste);
+    if (el.mUndoLoad) el.mUndoLoad.addEventListener('click', bkUndo);
+    window.addEventListener('keydown', function (e) { if (bkOv && e.key === 'Escape') { e.stopPropagation(); bkClose(); } }, true);
     [['gfxAuto', 'auto'], ['gfxLow', 'low'], ['gfxHigh', 'high']].forEach(function (a) { el[a[0]].addEventListener('click', function (e) { e.stopPropagation(); state.gfx = a[1]; applyGfx(); saveSoon(); }); });
     el.pagePrev.addEventListener('click', function () { turnPage(-1); });
     el.pageNext.addEventListener('click', function () { turnPage(1); });

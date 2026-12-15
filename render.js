@@ -1063,6 +1063,8 @@ window.BF = window.BF || {};
     else { pa0 = dir[1] > 0 ? Math.ceil(gi.bb.z1) : 0; pa1 = dir[1] > 0 ? GZ : Math.floor(gi.bb.z0); }
     return along ? { x0: pa0, z0: pc, w: pa1 - pa0, d: pw } : { x0: pc, z0: pa0, w: pw, d: pa1 - pa0 };
   }
+  /* where a set's 8-stud lines start (0..7 studs from the plate's corner) */
+  function gridOff(b) { var g = b && b.grid ? b.grid : null; return { x: g ? ((g.x | 0) % 8 + 8) % 8 : 0, z: g ? ((g.z | 0) % 8 + 8) % 8 : 0 }; }
   function makeGround(arg, size) {
     var pl = plateOf(arg, size), GX = pl.w, GZ = pl.d, g = new THREE.Group(), m = mats(), rnd = seeded(7);
     g.name = 'ground';
@@ -1084,8 +1086,9 @@ window.BF = window.BF || {};
       bt.add(chamferBox(2 - 0.06, 0.07, 2 - 0.06, 0.02), M(x0 + 0.03, 0, z0 + 0.03), tone);
     }
     // a faint line every 8 studs, like squares on graph paper: places can be counted in squares instead of single studs
-    for (var gx8 = 8; gx8 < GX; gx8 += 8) bt.add(chamferBox(0.14, 0.02, GZ, 0.004), M(gx8 - 0.07, 0, 0), '#2f7f3f');
-    for (var gz8 = 8; gz8 < GZ; gz8 += 8) bt.add(chamferBox(GX, 0.02, 0.14, 0.004), M(0, 0, gz8 - 0.07), '#2f7f3f');
+    var gof = gridOff(arg);
+    for (var gx8 = gof.x || 8; gx8 < GX; gx8 += 8) bt.add(chamferBox(0.14, 0.02, GZ, 0.004), M(gx8 - 0.07, 0, 0), '#2f7f3f');
+    for (var gz8 = gof.z || 8; gz8 < GZ; gz8 += 8) bt.add(chamferBox(GX, 0.02, 0.14, 0.004), M(0, 0, gz8 - 0.07), '#2f7f3f');
     var body = new THREE.Mesh(bt.geometry(), m.plastic);
     body.receiveShadow = true;
     g.add(body);
@@ -2049,8 +2052,9 @@ window.BF = window.BF || {};
     var side = new THREE.Mesh(new THREE.BoxGeometry(w + 0.5, 0.28, d + 0.5), new THREE.MeshBasicMaterial({ color: 0x2f7f3f }));
     side.position.set(w / 2, -0.17, d / 2); g.add(side);
     var pts = [], y = 0.02;
-    for (var x = 8; x < w; x += 8) pts.push(x, y, 0, x, y, d);
-    for (var z = 8; z < d; z += 8) pts.push(0, y, z, w, y, z);
+    var gof = gridOff(b);
+    for (var x = gof.x || 8; x < w; x += 8) pts.push(x, y, 0, x, y, d);
+    for (var z = gof.z || 8; z < d; z += 8) pts.push(0, y, z, w, y, z);
     var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2f7f3f })));
     if (b) { try { var pr = pathRect(b, { w: w, d: d }); if (pr.w > 0 && pr.d > 0) { var pm = new THREE.Mesh(new THREE.BoxGeometry(pr.w, 0.06, pr.d), new THREE.MeshBasicMaterial({ color: 0xe6d3a3 })); pm.position.set(pr.x0 + pr.w / 2, 0.03, pr.z0 + pr.d / 2); g.add(pm); } } catch (e) {} }

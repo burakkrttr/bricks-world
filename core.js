@@ -20,7 +20,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'Roof red', hex: '#c4372a' }, { name: 'Dark wood brown', hex: '#5a3a24' }, { name: 'Black', hex: '#24262b' },
     { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' },
     { name: 'Lead grey', hex: '#68727e' },  // version 4: the dome of Kiz Kulesi
-    { name: 'Old stone', hex: '#b8ab92' }   // version 5: the grey-beige rubble stone of Galata Kulesi
+    { name: 'Old stone', hex: '#b8ab92' },  // version 5: the grey-beige rubble stone of Galata Kulesi
+    { name: 'Limestone', hex: '#ece6d8' }   // version 7: the pale lioz limestone of Belém Tower
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -92,10 +93,18 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'A ring of a round pointed roof. Stack them, widest first, and put a cone on top.',
       'a round ring 2 studs thick, centred on the box, narrowing by 1 stud of radius over its height; a cell is filled when its centre is inside'),
     rail: K('rail', 'Curved railing', 'Details', [[8,6,8]], 4, false, true,
-      'A quarter of a round railing for a balcony.', 'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0; drawn as posts and curved rails')
+      'A quarter of a round railing for a balcony.', 'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0; drawn as posts and curved rails'),
+    // version 7 (Belém Tower): two new kinds; both are round or four-sided alike, so a turn never changes them
+    turret: K('turret', 'Round turret', 'Slopes and roofs', [[2,12,2]], 1, false, true,
+      'A small round watch turret with a ribbed dome on top, for the corners of walls.',
+      'round body r 0.95 on the 2x2 up to 3 layers below the top (all four cells), then the dome: a layer is filled where turretDomeR(t) covers the cell centres (0.71 from the axis)'),
+    shield: K('shield', 'Shield battlement', 'Bricks', [[1,3,1]], 1, false, true,
+      'A battlement tooth shaped like a shield, with a cross on each face.',
+      'full 1x1 box one brick tall; drawn as a shield on all four sides (flat top, pointed foot) with a stud on top')
   };
   KINDS.cone.sizes.push([4,6,4]);      // version 5: the top of the Galata roof (same slope as the cone sections)
   KINDS.spire.sizes.push([2,6,2]);     // version 5: the gold finial of Galata Kulesi
+  KINDS.corner.sizes.push([2,1,2]);    // version 7: an angled plate, for the deck of Belém Tower's bastion along its slanted walls
   /* Curved pieces (version 5). Each size is a part of a ring at r=0: ring centre (cx, cz) in the box (in studs from its min corner, a stud corner),
      radii r0..r1, angles a0..a1 in degrees measured from +i toward +j (at r=0: from +x toward +z, so 90 = south). A cell is filled when its centre
      is inside. open: arched openings { c: centre angle, w: half width in degrees for cells, d: half width in studs for drawing, y0, y1: open layers }.
@@ -134,10 +143,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'crenel', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
+  // the turret's dome (version 7): radius in cells at height fraction t of its top 3 layers (render.js draws the same curve)
+  function turretDomeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1.02 * Math.pow(1 - t * t, 0.6); }
 
   /* ---------------- helpers ---------------- */
   function num(v, d) { v = +v; return isFinite(v) ? v : d; }
@@ -230,6 +241,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         for (dy = 0; dy < H; dy++) {
           var rs = L / 2 - (dy + 0.5) / H, ri = rs - 2;
           for (i = 0; i < L; i++) for (j = 0; j < W; j++) { var ea = i + 0.5 - L / 2, eb = j + 0.5 - W / 2, e2 = ea * ea + eb * eb; if (e2 <= rs * rs + 1e-9 && (ri <= 0 || e2 >= ri * ri - 1e-9)) o.push([i, dy, j]); }
+        }
+        return o;
+      case 'turret':
+        for (dy = 0; dy < H; dy++) {
+          var tr2 = dy < H - 3 ? 1 : turretDomeR((dy - (H - 3) + 0.5) / 3);
+          for (i = 0; i < L; i++) for (j = 0; j < W; j++) { var ta = i + 0.5 - L / 2, tb = j + 0.5 - W / 2; if (ta * ta + tb * tb <= tr2 * tr2 + 1e-9) o.push([i, dy, j]); }
         }
         return o;
       case 'dome':
@@ -1650,7 +1667,404 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata()];
+
+  /* ================= Belém Tower (version 7) =================
+     Torre de Belém on a 40 x 32 plate standing in the sea; the footbridge from the shore reaches its west edge (gate side 'west').
+     Bastion-local studs (bx, bz): the bastion's min corner sits at plate (8, 8). The bastion is 25 x 20 and six-sided like a prow:
+       west wall bx = 0 (bz 0..19), north wall bz = 0 and south wall bz = 19 (bx 0..17), two slanted walls of angled corners
+       (north-east: cells bx - bz = 17, south-east: bx + bz = 36, one angled corner every 2 studs, joints offset course by course)
+       and a short nose at bx = 24 (bz 8..11). Inside: a casemate with cannon ports, a door from the footbridge (west), and an
+       open cloister (bx 12..16, bz 4..15) with the stairs up to the deck. The deck (layer 16) is plates, with angled plates along the
+       slanted walls; a parapet with shield battlements, railings round the cloister and four round turrets.
+     The tower (12 x 12, bx 0..11, bz 4..15) stands on the deck: three storeys of 5 courses (floors at 17, 33, 49; floor plates at
+       32, 48, 64), the covered balcony (loggia) on the river side (east) of the second storey, small balconies on the other sides,
+       a battlement band at 65 with shields and four corner turrets, then the narrower top storey (10 x 10, 5 courses) and its
+       roof terrace at 81 with shields and four more turrets. Stairs: two flights per storey (as in Kız Kulesi), the last one comes
+       out through the roof onto the terrace. */
+  function makeBelem(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_LIME = 14, C_ROCK = 2, C_SANDb = 4, C_DKb = 3, C_Wb = 7;
+    var BX = 8, BZ = 8, A = 17;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('belem: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = (r & 1) ? [base[2], base[1], base[0]] : base;
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    // bastion-local pieces
+    function lb(k, x, y, z, dx, dy, dz, c) { return box(k, BX + x, y, BZ + z, dx, dy, dz, c == null ? C_LIME : c); }
+    function lp(k, x, y, z, base, r, c, u) { return pc(k, BX + x, y, BZ + z, base, r, c == null ? C_LIME : c, u); }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      if (!list.length) return;
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    function steps(title, list, max) {
+      max = max || 8;
+      if (!list.length) return;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+
+    function byType(list) { return list.slice().sort(function (a, b) { return partKey(a) < partKey(b) ? -1 : partKey(a) > partKey(b) ? 1 : 0; }); }
+    /* ---- bonded straight walls (as in Kiz Kulesi), in bastion-local studs ---- */
+    function minus(a, b, gaps) {
+      var iv = [[a, b]];
+      (gaps || []).forEach(function (g) {
+        var nx = [];
+        iv.forEach(function (r) {
+          if (g[1] < r[0] || g[0] > r[1]) { nx.push(r); return; }
+          if (g[0] > r[0]) nx.push([r[0], g[0] - 1]);
+          if (g[1] < r[1]) nx.push([g[1] + 1, r[1]]);
+        });
+        iv = nx;
+      });
+      return iv;
+    }
+    var _comps = {};
+    function comps(n, most) {
+      var key = n + ',' + most; if (_comps[key]) return _comps[key];
+      var out = [];
+      (function rec(left, acc) {
+        if (left === 0) { out.push(acc.slice()); return; }
+        if (acc.length >= most) return;
+        [8, 6, 4, 3, 2, 1].forEach(function (l) { if (l <= left) { acc.push(l); rec(left - l, acc); acc.pop(); } });
+      })(n, []);
+      return (_comps[key] = out);
+    }
+    var lastJoints = {};
+    function wall(alongX, a, b, o, y, gaps, c, tag) {
+      var out = [], line = (tag || '') + (alongX ? 'x' : 'z') + o, prev = lastJoints[line] && lastJoints[line].y < y && lastJoints[line].y >= y - 4 ? lastJoints[line].j : {}, joints = {};
+      minus(a, b, gaps).forEach(function (r) {
+        var n = r[1] - r[0] + 1, minP = Math.ceil(n / 8) + (n % 8 === 5 || n % 8 === 7 ? 1 : 0), best = null;
+        comps(n, minP + 1).forEach(function (ls) {
+          var at = r[0], hit = 0, ones = 0;
+          for (var i = 0; i < ls.length; i++) { if (ls[i] === 1) ones++; at += ls[i]; if (i < ls.length - 1 && prev[at]) hit++; }
+          var score = ls.length * 2 + hit * 5 + ones * 1.5 + (ls[0] === 1 || ls[ls.length - 1] === 1 ? 1 : 0);
+          if (!best || score < best.score) best = { score: score, ls: ls };
+        });
+        var at = r[0];
+        best.ls.forEach(function (l, i) {
+          out.push(alongX ? lb('brick', at, y, o, l, 3, 1, c) : lb('brick', o, y, at, 1, 3, l, c));
+          at += l; if (i < best.ls.length - 1) joints[at] = 1;
+        });
+      });
+      lastJoints[line] = { y: y, j: joints };
+      return out;
+    }
+
+    /* ---- the bastion: one course c (layer 1 + 3c); even courses: the west wall runs its full length, odd: the north and south walls ---- */
+    var OPEN_B = [
+      { side: 'W', a: 8, b: 11, c0: 0, c1: 4 },                              // the door from the footbridge
+      { side: 'N', a: 4, b: 5, c0: 1, c1: 2 }, { side: 'N', a: 13, b: 14, c0: 1, c1: 2 },   // cannon ports
+      { side: 'S', a: 4, b: 5, c0: 1, c1: 2 }, { side: 'S', a: 13, b: 14, c0: 1, c1: 2 },
+      { side: 'iW', a: 8, b: 11, c0: 0, c1: 4 }                               // the doorway from the hall into the cloister
+    ];
+    function gapsB(side, c) { return OPEN_B.filter(function (o) { return o.side === side && c >= o.c0 && c <= o.c1; }).map(function (o) { return [o.a, o.b]; }); }
+    // the slanted walls: angled corners every 2 studs; even courses start at the straight walls' ends, odd courses one stud further
+    function diagNE(y, ev, h, skip) {
+      var o = [], n = ev ? 4 : 3;
+      for (var k = 0; k < n; k++) { var ox = A + 2 * k + (ev ? 0 : 1), oz = 2 * k + (ev ? 0 : 1); if (!(skip && skip(ox, oz))) o.push(lp('corner', ox, y, oz, [2, h, 2], 1)); }
+      return o;
+    }
+    function diagSE(y, ev, h, skip) {
+      var o = [], n = ev ? 4 : 3;
+      for (var k = 0; k < n; k++) { var ox = A + 6 - 2 * k - (ev ? 0 : 1), oz = 12 + 2 * k + (ev ? 0 : 1); if (!(skip && skip(ox, oz))) o.push(lp('corner', ox, y, oz, [2, h, 2], 2)); }
+      return o;
+    }
+    function nose(y) { return [lb('brick', 24, y, 8, 1, 3, 4)]; }
+    // the slanted walls are tall angled corners (four bricks) for the lower four courses and one course of angled corners on top
+    function bastionCourse(c) {
+      var y = 1 + 3 * c, ev = c % 2 === 0;
+      return {
+        W: wall(false, ev ? 0 : 1, ev ? 19 : 18, 0, y, gapsB('W', c)),
+        N: wall(true, ev ? 1 : 0, A - 1, 0, y, gapsB('N', c)),
+        S: wall(true, ev ? 1 : 0, A - 1, 19, y, gapsB('S', c)),
+        NE: c === 0 ? diagNE(y, true, 12) : c === 4 ? diagNE(y, true, 3) : [], SE: c === 0 ? diagSE(y, true, 12) : c === 4 ? diagSE(y, true, 3) : [], nose: nose(y),
+        // the cloister: walls bx 11 and 17 (bz 3..16), bz 3 and 16 (bx 11..17)
+        iW: wall(false, ev ? 3 : 4, ev ? 16 : 15, 11, y, gapsB('iW', c), C_LIME, 'i'),
+        iE: wall(false, ev ? 3 : 4, ev ? 16 : 15, 17, y, [], C_LIME, 'i'),
+        iN: wall(true, ev ? 12 : 11, ev ? 16 : 17, 3, y, [], C_LIME, 'i'),
+        iS: wall(true, ev ? 12 : 11, ev ? 16 : 17, 16, y, [], C_LIME, 'i')
+      };
+    }
+    function portsAt(c) {
+      return OPEN_B.filter(function (o) { return o.c0 === c && o.b - o.a === 1; }).map(function (o) {
+        var y = 1 + 3 * c;
+        if (o.side === 'N') return lp('window', o.a, y, 0, [2, 6, 1], 0, C_LIME);
+        if (o.side === 'S') return lp('window', o.a, y, 19, [2, 6, 1], 0, C_LIME);
+        return null;
+      }).filter(Boolean);
+    }
+
+    /* ================= 1: the rocks ================= */
+    chapter('The rocks');
+    function Q(x, z, w, d) { return box('plate', x, 0, z, w, 1, d, C_ROCK); }
+    step('Two big plates', [Q(0, 0, 16, 16), Q(16, 0, 16, 16)]);
+    step('Two more in front of them', [Q(0, 16, 16, 16), Q(16, 16, 16, 16)]);
+    step('The east side, and a path from the footbridge', [Q(32, 0, 8, 16), Q(32, 16, 8, 16), box('tile', 0, 1, 17, 4, 1, 2, C_SANDb)]);
+
+    /* ================= 2, 3: the bastion walls and the cloister ================= */
+    var PIL = [[19, 4], [19, 15], [21, 6], [21, 13]];
+    chapter('The bastion');
+    for (var c = 0; c < 5; c++) {
+      if (c === 3) chapter('The cloister');
+      var bc = bastionCourse(c), n = c + 1;
+      if (c === 0) step('The door from the footbridge, and a doorway inside', [lp('door', 0, 1, 8, [4, 15, 1], 1), lp('door', 11, 1, 8, [4, 15, 1], 1)]);
+      if (c === 1) step('Cannon ports', portsAt(1));
+      steps('Course ' + n + ': the outer walls', byType(bc.W.concat(bc.N, bc.S, bc.NE.length ? [] : bc.nose)));
+      if (bc.NE.length) steps(c === 0 ? 'Tall angled corners for the prow' : 'Course ' + n + ': the prow', bc.NE.concat(bc.nose, bc.SE));
+      steps('Course ' + n + ': the cloister', byType(bc.iW.concat(bc.iN, bc.iE, bc.iS)));
+      if (c === 0) {
+        // the stairs up to the deck in the cloister's east side (bx 15..16), climbing north
+        step('Stairs in the cloister: the first flight', [lp('stair', 15, 1, 7, [3, 9, 2], 3), lb('brick', 15, 1, 4, 2, 3, 3)]);
+        step('Stairs in the cloister: the second flight', [lb('brick', 15, 4, 4, 2, 3, 3), lp('stair', 15, 7, 4, [3, 9, 2], 3)]);
+      }
+      // four round pillars in the casemate under the prow carry the deck
+      if (c === 1) step('Pillars under the prow', PIL.map(function (q) { return lb('column', q[0], 1, q[1], 1, 12, 1); }));
+      if (c === 4) step('The tops of the pillars', PIL.map(function (q) { return lb('column', q[0], 13, q[1], 1, 3, 1); }));
+    }
+
+    var out = { P: P, chapters: chapters, step: step, steps: steps, lb: lb, lp: lp, box: box, pc: pc, wall: wall, chapter: chapter, diagNE: diagNE, diagSE: diagSE, nose: nose, BX: BX, BZ: BZ, A: A };
+    if (opt.stage === 'walls') return out;
+
+    /* ================= 4: the deck ================= */
+    chapter('The deck');
+    var YD = 16;
+    // angled plates along the slanted walls (on the corners of course 5), then plates found by test_h/deck.js: each one settles
+    // exactly where it belongs when pointed at a stud it rests on, in this order ([bx, bz, sx, sz])
+    step('Angled plates along the prow', diagNE(YD, true, 1).concat(diagSE(YD, true, 1)));
+    var DECK = opt.deck || [[0,0,12,2],[0,2,12,2],[0,4,12,2],[0,6,12,2],[0,8,12,2],[0,10,12,2],[0,12,12,2],[0,14,12,2],[0,16,12,2],[0,18,12,2],
+      [17,8,8,4],[12,16,4,4],[16,16,1,4],[12,0,4,4],[16,0,1,4],[17,2,2,6],[19,4,2,4],[21,6,2,2],[17,12,6,2],[17,14,4,2],[17,16,2,2]];
+    var deckP = DECK.map(function (q) { return lb('plate', q[0], YD, q[1], q[2], 1, q[3]); });
+    steps('The deck over the hall', deckP.slice(0, 10));
+    steps('The deck round the cloister', deckP.slice(10));
+    if (opt.stage === 'deck') return out;
+    // the parapet (layer 17): odd layout on the slanted walls; the six corners are left for the turrets
+    var yp = YD + 1;
+    var par = { W: [lb('brick', 0, yp, 1, 1, 3, 3), lb('brick', 0, yp, 16, 1, 3, 3)], N: wall(true, 1, 16, 0, yp, []), S: wall(true, 1, 16, 19, yp, []),
+      NE: diagNE(yp, false, 3), SE: diagSE(yp, false, 3), nose: [lb('brick', 24, yp, 8, 1, 3, 4)] };
+    steps('The parapet: the long sides', par.W.concat(par.N, par.S));
+    steps('The parapet: the prow', par.NE.concat(par.nose, par.SE));
+    var TUR = [[-1, -1], [-1, 19], [17, -1], [17, 19], [24, 6], [24, 12]];
+    steps('Six round turrets at the corners', TUR.map(function (q) { return lb('turret', q[0], yp, q[1], 2, 12, 2); }));
+    var ys = yp + 3, sh = [];
+    for (var sx2 = 2; sx2 <= 16; sx2 += 2) sh.push([sx2, 0], [sx2, 19]);
+    sh.push([0, 2], [0, 17]);
+    for (var k2 = 0; k2 < 6; k2++) sh.push([18 + k2, 1 + k2], [23 - k2, 13 + k2]);
+    sh.push([18, 2], [20, 4], [22, 6], [22, 13], [20, 15], [18, 17]);   // the inner cells of the slanted parapet too, so nobody climbs onto it
+    sh.push([24, 9], [24, 10]);
+    function shields(list, y) { return list.map(function (q) { return lb('shield', q[0], y, q[1], 1, 3, 1); }); }
+    var shL = shields(sh, ys);
+    steps('Shield battlements on the long sides', shL.filter(function (p) { return p.x < BX + 17; }));
+    steps('Shield battlements on the prow', shL.filter(function (p) { return p.x >= BX + 17; }));
+    // railings round the cloister; the deck's corners stay open so you can walk all the way round
+    step('Railings round the cloister', [lp('fence', 12, yp, 3, [2, 6, 1], 0), lp('fence', 12, yp, 16, [4, 6, 1], 0),
+      lp('fence', 17, yp, 6, [4, 6, 1], 1), lp('fence', 17, yp, 10, [4, 6, 1], 1)]);
+
+    /* ================= 5..9: the tower (tower-local tx 0..11, tz 0..11 = bastion bx 0..11, bz 4..15) ================= */
+    var TZ0 = 4, F = [17, 33, 49, 65], NC = 5;
+    function tl(k, x, y, z, dx, dy, dz, c) { return lb(k, x, y, z + TZ0, dx, dy, dz, c); }
+    function tp(k, x, y, z, base, r, c, u) { return lp(k, x, y, z + TZ0, base, r, c, u); }
+    // openings: storey s, side N|S|W|E, a..b along that side (tower-local), courses c0..c1 of that storey
+    var OPEN_T = [
+      { s: 0, side: 'N', a: 7, b: 10, c0: 0, c1: 4, door: 1 },
+      { s: 0, side: 'W', a: 3, b: 4, c0: 2, c1: 3 }, { s: 0, side: 'S', a: 3, b: 4, c0: 2, c1: 3 },
+      { s: 1, side: 'E', a: 4, b: 7, c0: 0, c1: 4, door: 1 },
+      { s: 1, side: 'N', a: 3, b: 4, c0: 1, c1: 4 }, { s: 1, side: 'S', a: 5, b: 6, c0: 1, c1: 4 }, { s: 1, side: 'W', a: 5, b: 6, c0: 1, c1: 4 },
+      { s: 2, side: 'N', a: 5, b: 6, c0: 2, c1: 3 }, { s: 2, side: 'E', a: 5, b: 6, c0: 2, c1: 3 }, { s: 2, side: 'W', a: 5, b: 6, c0: 2, c1: 3 },
+      { s: 2, side: 'S', a: 5, b: 6, c0: 2, c1: 3 }
+    ];
+    // brackets in the last course of the first storey: under the loggia (east) and the three small balconies
+    var BRK = { E: [2, 9], N: [2, 5], S: [4, 7], W: [4, 7] };
+    function gapsT(s2, side, c) {
+      var o2 = OPEN_T.filter(function (o) { return o.s === s2 && o.side === side && c >= o.c0 && c <= o.c1; }).map(function (o) { return [o.a, o.b]; });
+      if (s2 === 0 && c === NC - 1) BRK[side].forEach(function (v) { o2.push([v, v]); });
+      if (s2 === 1 && c === NC - 1 && side === 'E') BRK.E.forEach(function (v) { o2.push([v, v]); });
+      return o2;
+    }
+    // one course of the tower ring: even courses run the north and south sides the full 12, odd ones the west and east sides
+    function towerCourse(s2, c) {
+      var y = F[s2] + 3 * c, ev = c % 2 === 0, lo = function (g) { return g.map(function (q) { return [q[0] + TZ0, q[1] + TZ0]; }); };
+      return {
+        N: wall(true, ev ? 0 : 1, ev ? 11 : 10, TZ0, y, gapsT(s2, 'N', c), C_LIME, 't'),
+        S: wall(true, ev ? 0 : 1, ev ? 11 : 10, TZ0 + 11, y, gapsT(s2, 'S', c), C_LIME, 't'),
+        W: wall(false, (ev ? 1 : 0) + TZ0, (ev ? 10 : 11) + TZ0, 0, y, lo(gapsT(s2, 'W', c)), C_LIME, 't'),
+        E: wall(false, (ev ? 1 : 0) + TZ0, (ev ? 10 : 11) + TZ0, 11, y, lo(gapsT(s2, 'E', c)), C_LIME, 't')
+      };
+    }
+    function openingsAt(s2, c) {
+      return OPEN_T.filter(function (o) { return o.s === s2 && o.c0 === c; }).map(function (o) {
+        var y = F[s2] + 3 * c, base = o.door ? [4, 15, 1] : o.c1 - o.c0 >= 3 ? [2, 12, 1] : [2, 6, 1];
+        if (o.side === 'N') return tp(o.door ? 'door' : 'window', o.a, y, 0, base, 0);
+        if (o.side === 'S') return tp(o.door ? 'door' : 'window', o.a, y, 11, base, 0);
+        if (o.side === 'W') return tp(o.door ? 'door' : 'window', 0, y, o.a, base, 1);
+        return tp(o.door ? 'door' : 'window', 11, y, o.a, base, 1);
+      });
+    }
+    // stairs: storey k climbs 16 layers along x in rows p, p+1 (tower-local): two flights, the second on two bricks
+    // the last run starts one stud further in: the top storey's wall stands over the first stud of the floor
+    var RUN = [{ p: 8, dir: 1 }, { p: 2, dir: -1 }, { p: 4, dir: 1, shift: 1 }];
+    // the foot of the stairs (two studs) lies under the opening in the floor above, so the figure has room to climb;
+    // a round post beside the top of the stairs carries the landing above
+    function runSteps(k, title) {
+      var R = RUN[k], f = F[k], up = R.dir > 0, sh = R.shift || 0, a1 = (up ? 3 : 6) + sh, a2 = (up ? 6 : 3) + sh, r = up ? 0 : 2, nx = (up ? 9 : 2) + sh;
+      step(title + ': the first flight', [tp('stair', a1, f, R.p, [3, 9, 2], r), tl('brick', a2, f, R.p, 3, 3, 2), tl('column', nx, f, R.p + 1, 1, 12, 1)]);
+      step(title + ': the second flight', [tl('brick', a2, f + 3, R.p, 3, 3, 2), tp('stair', a2, f + 6, R.p, [3, 9, 2], r), tl('column', nx, f + 12, R.p + 1, 1, 3, 1)]);
+    }
+    // the floor above storey k: 12 x 2 strips; the stair rows get caps (1 stud at the foot, 4 at the top) and stay open between them
+    function band(k) {
+      var R = RUN[k], y = F[k + 1] - 1, up = R.dir > 0, rows = [0, 2, 4, 6, 8, 10].filter(function (q) { return q !== R.p; })
+        .sort(function (a, b) { return Math.abs(b - R.p) - Math.abs(a - R.p); });
+      var strips = rows.map(function (q) { return tl('plate', 0, y, q, 12, 1, 2); });
+      var sh = R.shift || 0, caps = up ? [tl('plate', 0, y, R.p, 1 + sh, 1, 2), tl('plate', 9 + sh, y, R.p, 3 - sh, 1, 2)] : [tl('plate', 11 - sh, y, R.p, 1 + sh, 1, 2), tl('plate', 0, y, R.p, 3 - sh, 1, 2)];
+      return strips.concat(caps);
+    }
+    function storey(s2, name, extra) {
+      extra = extra || {};
+      for (var c = 0; c < NC; c++) {
+        var op = openingsAt(s2, c), t = towerCourse(s2, c);
+        if (op.length && c > 0) step(name + ': windows', op);
+        steps(name + ', course ' + (c + 1), (c === 0 ? op : []).concat(byType(t.N.concat(t.E, t.S, t.W))));
+        if (c === 1) runSteps(s2, name + ', stairs');
+        if (extra[c]) extra[c]();
+      }
+    }
+
+    /* ================= 5: the first floor ================= */
+    chapter('The first floor');
+    storey(0, 'First floor', { 4: function () {
+      var y = F[0] + 12;
+      step('Brackets for the loggia', [tp('slope', 11, y, BRK.E[0], [2, 3, 1], 0, C_LIME, 1), tp('slope', 11, y, BRK.E[1], [2, 3, 1], 0, C_LIME, 1)]);
+      steps('Brackets for the small balconies', BRK.N.map(function (v) { return tp('slope', v, y, -1, [2, 3, 1], 3, C_LIME, 1); })
+        .concat(BRK.S.map(function (v) { return tp('slope', v, y, 11, [2, 3, 1], 1, C_LIME, 1); }), BRK.W.map(function (v) { return tp('slope', -1, y, v, [2, 3, 1], 2, C_LIME, 1); })));
+    } });
+    var b0 = band(0), yb1 = F[1] - 1;
+    steps('The floor of the second storey', b0.slice(0, b0.length - 2));
+    step('The floor of the loggia and the balconies', [tl('plate', 12, yb1, 2, 2, 1, 8), tl('plate', 2, yb1, -1, 4, 1, 1), tl('plate', 4, yb1, 12, 4, 1, 1), tl('plate', -1, yb1, 4, 1, 1, 4)]);
+    step('The floor beside the stairs', b0.slice(b0.length - 2));
+
+    /* ================= 6: the loggia ================= */
+    chapter('The loggia');
+    var yl = F[1];
+    step('Railings on the small balconies', [tp('fence', 2, yl, -1, [4, 6, 1], 0), tp('fence', 4, yl, 12, [4, 6, 1], 0), tp('fence', -1, yl, 4, [4, 6, 1], 1)]);
+    storey(1, 'Second floor', { 4: function () {
+      step('Brackets for the roof of the loggia', BRK.E.map(function (v) { return tp('slope', 11, F[1] + 12, v, [2, 3, 1], 0, C_LIME, 1); }));
+    }, 1: function () {
+      step('The loggia: columns and railings', [2, 5, 6, 9].map(function (z) { return tl('column', 13, yl, z, 1, 9, 1); }).concat([tp('fence', 13, yl, 3, [2, 6, 1], 1), tp('fence', 13, yl, 7, [2, 6, 1], 1)]));
+    }, 3: function () {
+      step('The loggia: two arches', [tp('arch', 13, yl + 9, 2, [4, 6, 1], 1), tp('arch', 13, yl + 9, 6, [4, 6, 1], 1)]);
+    } });
+    var yb2 = F[2] - 1;
+    steps('The floor of the third storey', band(1).concat([tl('plate', 12, yb2, 2, 2, 1, 8)]));
+    step('The roof of the loggia', [2, 4, 6, 8].map(function (z) { return tp('slope', 12, yb2 + 1, z, [2, 3, 2], 0); }));
+
+    /* ================= 7: the third floor ================= */
+    chapter('The third floor');
+    storey(2, 'Third floor');
+    steps('The floor of the battlements', band(2));
+
+    /* ================= 8: the battlements ================= */
+    chapter('The battlements');
+    var yr = F[3];
+    steps('The top storey, course 1', byType(topCourse(0)));
+    var ring = wall(true, 1, 10, TZ0, yr, [], C_LIME, 'r').concat(wall(true, 1, 10, TZ0 + 11, yr, [], C_LIME, 'r'), wall(false, TZ0 + 1, TZ0 + 10, 0, yr, [], C_LIME, 'r'), wall(false, TZ0 + 1, TZ0 + 10, 11, yr, [], C_LIME, 'r'));
+    steps('A parapet round the top of the tower', ring);
+    step('Four round turrets at the corners', [[-1, -1], [11, -1], [-1, 11], [11, 11]].map(function (q) { return tl('turret', q[0], yr, q[1], 2, 12, 2); }));
+    var sh2 = [];
+    [2, 4, 7, 9].forEach(function (v) { sh2.push([v, 0], [v, 11], [0, v], [11, v]); });
+    var sh2p = sh2.map(function (q) { return tl('shield', q[0], yr + 3, q[1], 1, 3, 1); });
+    step('Shield battlements: north and east', sh2p.filter(function (p, i) { return i % 4 === 0 || i % 4 === 3; }));
+    step('Shield battlements: south and west', sh2p.filter(function (p, i) { return i % 4 === 1 || i % 4 === 2; }));
+
+    /* ================= 9: the top ================= */
+    chapter('The top');
+    // the top storey: 10 x 10 (tower-local 1..10), five courses, a small window on each side; its stairs climb west in rows 7, 8
+    // and come out through the roof onto the terrace
+    function topCourse(c) {
+      var y = yr + 3 * c, ev = c % 2 === 0, win = c >= 1 && c <= 2 ? [[5, 6]] : [];
+      return wall(true, ev ? 1 : 2, ev ? 10 : 9, TZ0 + 1, y, win, C_LIME, 'u').concat(wall(true, ev ? 1 : 2, ev ? 10 : 9, TZ0 + 10, y, win, C_LIME, 'u'),
+        wall(false, TZ0 + (ev ? 2 : 1), TZ0 + (ev ? 9 : 10), 1, y, win.map(function (q) { return [q[0] + TZ0, q[1] + TZ0]; }), C_LIME, 'u'),
+        wall(false, TZ0 + (ev ? 2 : 1), TZ0 + (ev ? 9 : 10), 10, y, win.map(function (q) { return [q[0] + TZ0, q[1] + TZ0]; }), C_LIME, 'u'));
+    }
+    for (var c3 = 1; c3 < 5; c3++) {
+      if (c3 === 1) step('The top storey: four small windows', [tp('window', 5, yr + 3, 1, [2, 6, 1], 0), tp('window', 5, yr + 3, 10, [2, 6, 1], 0), tp('window', 1, yr + 3, 5, [2, 6, 1], 1), tp('window', 10, yr + 3, 5, [2, 6, 1], 1)]);
+      steps('The top storey, course ' + (c3 + 1), byType(topCourse(c3)));
+      if (c3 === 1) {
+        step('Stairs to the terrace: the first flight', [tp('stair', 5, yr, 7, [3, 9, 2], 2), tl('brick', 2, yr, 7, 3, 3, 2)]);
+        step('Stairs to the terrace: the second flight', [tl('brick', 2, yr + 3, 7, 3, 3, 2), tp('stair', 2, yr + 6, 7, [3, 9, 2], 2)]);
+      }
+    }
+    var yt = yr + 15;   // 89: the roof
+    // the roof: the stairs come up through the open rows 7 and 8, which only have plates on the walls
+    steps('The roof terrace', [1, 3, 5, 9].map(function (z) { return tl('plate', 1, yt, z, 10, 1, 2); }).concat([tl('plate', 1, yt, 7, 1, 1, 2), tl('plate', 10, yt, 7, 1, 1, 2)]));
+    var yq = yt + 1;
+    steps('A parapet round the terrace', [tl('brick', 2, yq, 1, 8, 3, 1), tl('brick', 2, yq, 10, 8, 3, 1), tl('brick', 1, yq, 2, 1, 3, 8), tl('brick', 10, yq, 2, 1, 3, 8)]);
+    var sh3 = [];
+    [3, 5, 7, 9].forEach(function (v) { sh3.push([v, 1], [11 - v, 10], [1, 11 - v], [10, v]); });
+    var sh3p = sh3.map(function (q) { return tl('shield', q[0], yq + 3, q[1], 1, 3, 1); });
+    step('Shield battlements on the terrace: north and east', sh3p.filter(function (p, i) { return i % 4 === 0 || i % 4 === 3; }));
+    step('Shield battlements on the terrace: south and west', sh3p.filter(function (p, i) { return i % 4 === 1 || i % 4 === 2; }));
+    step('Four turrets on the terrace', [[0, 0], [10, 0], [0, 10], [10, 10]].map(function (q) { return tl('turret', q[0], yq, q[1], 2, 12, 2); }));
+    if (opt.stage) return out;
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      if (p.y <= 1) return;   // the building, without the rocks and the path
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'belem', name: 'Belém Tower',
+      blurb: 'The tower of Lisbon on the river: a low bastion like a ship’s prow with round turrets and shield battlements, and a slim tower with a loggia that steps in at the top.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      // the footbridge comes from the west: the door is in the bastion's west wall (plate z 17..18); a walk starts on the plate's
+      // west edge looking east at it
+      gate: { x0: BX, x1: BX, z0: BZ + 9, z1: BZ + 10, side: 'west', spawnX: 2, spawnZ: BZ + 10, spawnY: 1, spawnYaw: -Math.PI / 2 },
+      stepCount: nSteps,
+      plate: { w: 40, d: 32 }, icon: 'turret', difficulty: 2, properName: true,
+      tower: { x: BX, z: BZ + TZ0, floors: F.slice(), terrace: yq, deck: YD + 1, runs: RUN },
+      bastion: { x: BX, z: BZ, A: A },
+      board: { city: true, x: 222.5, z: 172.6, yaw: -0.55 },   // city studs: on the grass where the path to the footbridge leaves the cross street (east of its lamp post)
+      info: {
+        title: 'Belém Tower', subtitle: 'Torre de Belém · Lisbon, Portugal',
+        photo: null, photoCredit: '',
+        facts: [['Where', 'On the bank of the Tagus in Belém, Lisbon'], ['Height', 'About 30 m, four storeys above the bastion'], ['Built', 'About 1514–1519, for King Manuel I']],
+        text: [
+          'Belém Tower stands at the edge of the river Tagus in Lisbon, where ships leave for the Atlantic.',
+          'King Manuel I had it built between about 1514 and 1519 to guard the entrance to Lisbon’s harbour. Its designer, the military architect Francisco de Arruda, joined a low bastion for cannons to a four-storey tower about 30 m high.',
+          'It is built of pale lioz limestone in the rich Manueline style of Portugal’s age of sea voyages: carved ropes, crosses and shields, small domed watch turrets and open balconies.',
+          'For sailors it was the last sight of home when they left and the first when they returned. When it was built it stood on a small island in the river; the shore has since moved out to meet it. Over the centuries it also served as a customs post, a lighthouse and a prison.',
+          'Since 1983 it has been a UNESCO World Heritage Site, together with the nearby Jerónimos Monastery.'
+        ],
+        sources: ['Wikipedia: Belém Tower', 'Smarthistory', 'Google Arts & Culture']
+      }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -1750,7 +2164,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   // (three.js convention: forward = (-sin yaw, 0, -cos yaw)).
   function spawn(building) {
     var b = building && building.gate ? building : BUILDINGS[0], g = b.gate;
-    return { x: (g.x0 + g.x1 + 1) / 2, y: g.spawnY || 0, z: g.spawnZ != null ? g.spawnZ : g.z1 + 6.5, yaw: 0 };
+    return { x: g.spawnX != null ? g.spawnX : (g.x0 + g.x1 + 1) / 2, y: g.spawnY || 0, z: g.spawnZ != null ? g.spawnZ : g.z1 + 6.5, yaw: g.spawnYaw || 0 };
   }
 
   /* ---------------- the brick box (version 2) ---------------- */
@@ -1907,7 +2321,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plot('plot3', 'galata', 'Galata Kulesi', 152, 80, 40, 40, 20),   // version 5: Galata Kulesi on a 40 x 40 plate in the middle of the old 56 x 56 plot
       plot('plot4', null, 'Coming soon', 8, 148, 48, 48, 24),
       plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
-      plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true })
+      plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true }),
+      // version 7: Belém Tower on a 40 x 32 plate in the sea south of the causeway; its door faces west, toward the shore
+      plot('belem', 'belem', 'Belém Tower', 264, 160, 40, 32, 0, { water: true, gate: { x: 264, z: 178, side: 'west' }, added: 7, was: 'water' })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -1916,19 +2332,27 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       { x: 0, z: 204, w: 216, d: 8 }                                      // south street
     ];
     plots.forEach(function (p) {   // a 6-stud path from each plot's gate to its street
+      if (p.gate.side === 'west') return;
       var zs = p.z + p.d, ze = p.id === 'plot4' || p.id === 'fortress' ? 204 : 124;
       road.push({ x: p.gate.x - 3, z: zs, w: 6, d: ze - zs, plot: p.id });
     });
+    // version 7: from the cross street east to the shore (a path), then a footbridge over the sea to Belém Tower's plate
+    // (added / was: what these cells were before version 7; render.js uses it to keep the city's trees and shore rocks where they were)
+    road.push({ x: 216, z: 175, w: 32, d: 6, plot: 'belem', added: 7, was: 'grass' });
+    road.push({ x: 248, z: 176, w: 16, d: 4, plot: 'belem', bridge: true, added: 7, was: 'water' });
     return {
       size: { w: 320, d: 232 },
       road: road,
       plots: plots,
       spawn: { x: 32, y: 0, z: 128, yaw: 0 },                              // on the main street in front of the gatehouse, facing it (north)
+      // the sea south of the causeway (version 7: around Belém Tower's rock and its footbridge)
       water: [{ x: 248, z: 0, w: 72, d: 76 }, { x: 248, z: 76, w: 16, d: 48 }, { x: 312, z: 76, w: 8, d: 48 },
-        { x: 292, z: 124, w: 28, d: 8 }, { x: 248, z: 132, w: 72, d: 100 }],
+        { x: 292, z: 124, w: 28, d: 8 }, { x: 248, z: 132, w: 72, d: 26 }, { x: 248, z: 158, w: 14, d: 18 }, { x: 248, z: 180, w: 14, d: 14 },
+        { x: 306, z: 158, w: 14, d: 36 }, { x: 248, z: 194, w: 72, d: 38 }],
       // raised ground (solid from layer 0 to y-1): the fortress hill and two steps up its path from the south street
       hills: [{ x: 68, z: 136, w: 88, d: 62, y: 6 }, { x: 109, z: 198, w: 6, d: 3, y: 4 }, { x: 109, z: 201, w: 6, d: 3, y: 2 }],
       islet: { x: 264, z: 76, w: 48, d: 48 },
+      islets: [{ x: 264, z: 76, w: 48, d: 48 }, { x: 262, z: 158, w: 44, d: 36, added: 7, was: 'water' }],   // version 7: Kiz Kulesi's islet and Belém Tower's rock
       waterWall: 24          // water cells are solid from layer 0 up to this layer: an invisible shore wall the figure cannot pass
     };
   })();
@@ -1937,7 +2361,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
   function setTr(obj, tr) { if (obj && typeof obj === 'object') Object.defineProperty(obj, 'tr', { value: tr, enumerable: false, configurable: true, writable: true }); return obj; }
   var COLOR_TR = ['Beyaz sıva', 'Açık taş', 'Taş grisi', 'Koyu taş', 'Kum', 'Tuğla kırmızısı', 'Kiremit kırmızısı', 'Koyu ahşap', 'Siyah', 'Orman yeşili', 'Gök mavisi', 'Sarı',
-    'Kurşun grisi', 'Eski taş'];
+    'Kurşun grisi', 'Eski taş', 'Kireçtaşı'];
   COLORS.forEach(function (c, i) { if (COLOR_TR[i]) setTr(c, { name: COLOR_TR[i] }); });
   var KIND_TR = {
     brick: ['Tuğla', 'Tuğlalar'], column: ['Yuvarlak sütun', 'Yuvarlak sütunlar'], crenel: ['Mazgal', 'Mazgallar'], stair: ['Merdiven', 'Merdivenler'],
@@ -1945,7 +2369,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     ridge: ['Mahya', 'Mahyalar'], cone: ['Koni', 'Koniler'], arch: ['Kemer', 'Kemerler'], window: ['Pencere', 'Pencereler'], door: ['Kapı', 'Kapılar'],
     fence: ['Korkuluk', 'Korkuluklar'], torch: ['Duvar meşalesi', 'Duvar meşaleleri'], flag: ['Bayrak', 'Bayraklar'], corner: ['Kesik köşe', 'Kesik köşeler'],
     dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
-    rail: ['Kavisli korkuluk', 'Kavisli korkuluklar']
+    rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar']
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -2006,10 +2430,33 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The floor of the top storey, back half': 'En üst katın zemini, arka yarı', 'The floor of the top storey, front half': 'En üst katın zemini, ön yarı', 'The balcony': 'Balkon',
     'Two doors to the balcony': 'Balkona açılan iki kapı', 'Windows at the front and back': 'Önde ve arkada pencereler', 'More windows above them': 'Onların üstüne yine pencereler',
     'The wide ring of the roof': 'Çatının geniş halkası', 'The point of the roof and the gold tip': 'Çatının sivri ucu ve altın tepe', 'Two benches on the square': 'Meydana iki bank',
-    'Stone posts at the street': 'Sokak kenarına taş direkler'
+    'Stone posts at the street': 'Sokak kenarına taş direkler',
+    // version 7: Belém Tower
+    'Two big plates': 'İki büyük plaka', 'The east side, and a path from the footbridge': 'Doğu tarafı ve yaya köprüsünden gelen yol',
+    'The door from the footbridge, and a doorway inside': 'Yaya köprüsünden giriş kapısı ve içeride bir kapı', 'Course #: the outer walls': '#. sıra: dış duvarlar',
+    'Tall angled corners for the prow': 'Pruva için uzun kesik köşeler', 'Course #: the cloister': '#. sıra: iç avlu',
+    'Stairs in the cloister: the first flight': 'İç avludaki merdiven: ilk kol', 'Stairs in the cloister: the second flight': 'İç avludaki merdiven: ikinci kol',
+    'Cannon ports': 'Top mazgalları', 'Pillars under the prow': 'Pruvanın altına sütunlar', 'Course #: the prow': '#. sıra: pruva',
+    'The tops of the pillars': 'Sütunların başları', 'Angled plates along the prow': 'Pruva boyunca kesik köşeli plakalar',
+    'The deck over the hall': 'Salonun üstündeki teras', 'The deck round the cloister': 'İç avlunun çevresindeki teras',
+    'The parapet: the long sides': 'Siper duvarı: uzun kenarlar', 'The parapet: the prow': 'Siper duvarı: pruva',
+    'Six round turrets at the corners': 'Köşelere altı yuvarlak gözcü kulesi', 'Shield battlements on the long sides': 'Uzun kenarlara kalkanlı mazgallar',
+    'Shield battlements on the prow': 'Pruvaya kalkanlı mazgallar', 'Railings round the cloister': 'İç avlunun çevresine korkuluklar',
+    'Brackets for the loggia': 'Kapalı balkon için konsollar', 'Brackets for the small balconies': 'Küçük balkonlar için konsollar',
+    'The floor of the second storey': 'İkinci katın zemini', 'The floor of the loggia and the balconies': 'Kapalı balkonun ve küçük balkonların zemini',
+    'The floor beside the stairs': 'Merdivenin yanındaki zemin', 'Railings on the small balconies': 'Küçük balkonlara korkuluklar',
+    'The loggia: columns and railings': 'Kapalı balkon: sütunlar ve korkuluklar', 'The loggia: two arches': 'Kapalı balkon: iki kemer',
+    'Brackets for the roof of the loggia': 'Kapalı balkonun çatısı için konsollar', 'The floor of the third storey': 'Üçüncü katın zemini',
+    'The roof of the loggia': 'Kapalı balkonun çatısı', 'The floor of the battlements': 'Mazgalların zemini', 'The top storey, course #': 'En üst kat, #. sıra',
+    'A parapet round the top of the tower': 'Kulenin tepesine çepeçevre siper duvarı', 'Four round turrets at the corners': 'Köşelere dört yuvarlak gözcü kulesi',
+    'Shield battlements: north and east': 'Kalkanlı mazgallar: kuzey ve doğu', 'Shield battlements: south and west': 'Kalkanlı mazgallar: güney ve batı',
+    'The top storey: four small windows': 'En üst kat: dört küçük pencere', 'Stairs to the terrace: the first flight': 'Terasa çıkan merdiven: ilk kol',
+    'Stairs to the terrace: the second flight': 'Terasa çıkan merdiven: ikinci kol', 'The roof terrace': 'Çatı terası',
+    'A parapet round the terrace': 'Terasın çevresine siper duvarı', 'Shield battlements on the terrace: north and east': 'Terasa kalkanlı mazgallar: kuzey ve doğu',
+    'Shield battlements on the terrace: south and west': 'Terasa kalkanlı mazgallar: güney ve batı', 'Four turrets on the terrace': 'Terasa dört gözcü kulesi'
   };
   // the storeys of Galata Kulesi share their step titles
-  [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat']].forEach(function (f) {
+  [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
     var e = f[0], t = f[1];
     STEP_TR[e + ', lining #: back and left'] = t + ', #. iç sıra: arka ve sol'; STEP_TR[e + ', lining #: front and right'] = t + ', #. iç sıra: ön ve sağ';
     STEP_TR[e + ': course # at the back'] = t + ': arkada #. sıra';
@@ -2018,6 +2465,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     STEP_TR[e + ': the next floor, back half'] = t + ': üst katın zemini, arka yarı'; STEP_TR[e + ': the next floor, front half'] = t + ': üst katın zemini, ön yarı';
     STEP_TR[e + ': half rings'] = t + ': yarım halkalar'; STEP_TR[e + ': quarter rings'] = t + ': çeyrek halkalar'; STEP_TR[e + ': half rings again'] = t + ': yine yarım halkalar';
     STEP_TR[e + ': windows'] = t + ': pencereler'; STEP_TR[e + ': the last half rings'] = t + ': son yarım halkalar';
+    STEP_TR[e + ', course #'] = t + ', #. sıra';   // version 7 (Belém Tower)
   });
   function stepTitleTr(title) {
     var m = /^(.*) \((\d+) of (\d+)\)$/.exec(String(title)), base = m ? m[1] : String(title), nums = [];
@@ -2034,7 +2482,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The islet': 'Adacık', 'The ground floor': 'Zemin kat', 'The red roof': 'Kırmızı çatı', 'The tower': 'Kule', 'The top of the tower': 'Kulenin tepesi',
     'The balcony': 'Balkon', 'The kiosk': 'Köşk', 'The dome and the flag': 'Kubbe ve bayrak',
     'The square': 'Meydan', 'The first floor': 'Birinci kat', 'The second floor': 'İkinci kat', 'The arched windows': 'Kemerli pencereler', 'The top storey': 'En üst kat',
-    'The roof': 'Çatı'
+    'The roof': 'Çatı',
+    'The rocks': 'Kayalar', 'The bastion': 'Tabya', 'The cloister': 'İç avlu', 'The deck': 'Tabyanın terası', 'The loggia': 'Kapalı balkon',
+    'The third floor': 'Üçüncü kat', 'The battlements': 'Mazgallar', 'The top': 'Tepe'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -2068,6 +2518,19 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           'Ünlü bir hikâyeye göre 17. yüzyılda Hezârfen Ahmed Çelebi, kendi yaptığı kanatlarla kulenin tepesinden atladı ve Boğaz’ın üzerinden süzülerek Üsküdar’a ulaştı.',
           'Kule, 2020’deki restorasyonun ardından müze olarak yeniden açıldı. Çatının altındaki dar balkondan bütün İstanbul’u görebilirsin.'
         ]
+      } },
+    belem: { name: 'Belém Kulesi', nameAcc: 'Belém Kulesi’ni',
+      blurb: 'Lizbon’un nehir kıyısındaki kulesi: gemi pruvası gibi suya uzanan alçak bir tabya, yuvarlak gözcü kuleleri, kalkan biçimli mazgallar ve tepede daralan, kapalı balkonlu ince bir kule.',
+      info: {
+        title: 'Belém Kulesi', subtitle: 'Torre de Belém · Lizbon, Portekiz',
+        facts: [['Nerede', 'Lizbon’un Belém semtinde, Tejo Nehri kıyısında'], ['Yükseklik', 'Yaklaşık 30 m; tabyanın üstünde dört kat'], ['Yapım', 'Yaklaşık 1514–1519, Kral I. Manuel için']],
+        text: [
+          'Belém Kulesi, Lizbon’da Tejo Nehri’nin kıyısında, gemilerin Atlas Okyanusu’na açıldığı yerde durur.',
+          'Kral I. Manuel onu yaklaşık 1514–1519 arasında, Lizbon limanının girişini korumak için yaptırdı. Askerî mimar Francisco de Arruda, toplar için alçak bir tabyayı yaklaşık 30 metre yüksekliğinde dört katlı bir kuleyle birleştirdi.',
+          'Kule, açık renkli lioz kireçtaşından, Portekiz’in büyük deniz yolculukları çağına özgü süslü Manuelin üslubuyla yapıldı: taşa oyulmuş halatlar, haçlar ve kalkanlar, küçük kubbeli gözcü kuleleri ve açık balkonlar.',
+          'Denizciler için yola çıkarken gördükleri son, dönerken gördükleri ilk yerdi. Yapıldığında nehirdeki küçük bir adada duruyordu; kıyı zamanla ona doğru ilerledi. Yüzyıllar içinde gümrük noktası, deniz feneri ve hapishane olarak da kullanıldı.',
+          '1983’ten beri, yakınındaki Jerónimos Manastırı ile birlikte UNESCO Dünya Mirası Listesi’nde.'
+        ]
       } }
   };
   BUILDINGS.forEach(function (b) {
@@ -2080,7 +2543,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     });
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
-    'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)' };
+    'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -2180,6 +2643,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     _makeKizKulesi: makeKizKulesi,
     // version 5: curved pieces (render draws them from these specs)
     curveSpec: curveSpec, CURVE: CURVE, _makeGalata: makeGalata,
+    // version 7: the generator behind the Belém Tower data (test_h/deck.js solves its deck plates with it)
+    _makeBelem: makeBelem,
     // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
     GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr
   };

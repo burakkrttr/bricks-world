@@ -36,7 +36,7 @@ window.BF = window.BF || {};
   function _autoDown(on) { if (qMode === 'auto') autoDown = !!on; return quality(); }
 
   /* ---------- colours ---------- */
-  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92'];
+  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92', '#ece6d8'];
   function colorHex(c) {
     var cols = core() && core().COLORS, e = cols && cols[c | 0];
     return (e && e.hex) || FALLBACK[(c | 0) % FALLBACK.length] || '#c9c3b6';
@@ -500,6 +500,68 @@ window.BF = window.BF || {};
       parts.push(part(cylY(5), new THREE.Matrix4().compose(new THREE.Vector3(L / 2 + Math.cos(ang) * rmid, H / 2, W / 2 + Math.sin(ang) * rmid), qq, new THREE.Vector3(0.035, len, 0.035)), darken(hex, 0.2)));
     }
     return { parts: parts, studs: [] };
+  };
+
+  /* --- version 7 kinds (Belém Tower): a round turret with a ribbed dome, a shield battlement --- */
+  // the turret's dome radius at height fraction t of its top 3 layers (core.js turretDomeR: the same curve)
+  function turretDomeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 1.02 * Math.pow(1 - t * t, 0.6); }
+  // a round watch turret on a 2 x 2: a corbelled foot, the round body with slit windows on four sides, a twisted rope band,
+  // a ribbed melon dome in a weathered grey and a small finial. Round and the same on all four sides: a turn changes nothing.
+  K.turret = function (L, H, W, hex) {
+    var cx = L / 2, cz = W / 2, R = Math.min(L, W) / 2 - 0.05, ly = LYv(), dh = 3 * ly, yb = H - dh, parts = [];
+    var stone = darken(hex, 0.12), dome = '#' + new THREE.Color(darken(hex, 0.3)).lerp(new THREE.Color('#8b8f94'), 0.55).getHexString();
+    // foot: a ring of corbels (a slightly narrower drum with a moulding), then the body
+    parts.push(part(frustY(24, 1.04), M(cx, 0.17, cz, R * 0.9, 0.34, R * 0.9), stone));
+    parts.push(part(cylY(24), M(cx, (0.3 + yb) / 2, cz, R, yb - 0.3, R), hex));
+    parts.push(part(cylY(24), M(cx, 0.34, cz, R + 0.04, 0.09, R + 0.04), stone));
+    for (var a = 0; a < 4; a++) {   // slit windows, one per side
+      var an = a * PI / 2 + PI / 4, sx = Math.cos(an) * (R - 0.02), sz = Math.sin(an) * (R - 0.02);
+      parts.push(part(cylY(6), M(cx + sx, yb * 0.55, cz + sz, 0.06, Math.min(0.55, yb * 0.3), 0.06), '#2a2a2e'));
+    }
+    // the twisted rope band under the dome (Manueline), a cornice and the dome
+    parts.push(part(torus(0.065, 6, 28), M(cx, yb - 0.08, cz, R + 0.01, R + 0.01, R + 0.01, PI / 2, 0, 0), stone));
+    parts.push(part(torus(0.05, 6, 28), M(cx, yb - 0.19, cz, R + 0.005, R + 0.005, R + 0.005, PI / 2, 0, 0.4), stone));
+    parts.push(part(cylY(24), M(cx, yb + 0.04, cz, R + 0.07, 0.08, R + 0.07), stone));
+    var top = H - 0.3, pts = [[0, yb + 0.004]];
+    for (var i = 0; i <= 12; i++) { var t = i / 12; pts.push([Math.max(0.04, turretDomeR(t) * R - 0.02), yb + 0.08 + t * (top - yb - 0.08)]); }
+    pts.push([0, top]);
+    parts.push(part(lathe(pts, 24), M(cx, 0, cz), dome));
+    for (var rb = 0; rb < 8; rb++) {   // eight ribs down the melon dome
+      var ang = rb * PI / 4;
+      for (var k = 0; k < 5; k++) {
+        var t0 = k / 5, t1 = (k + 1) / 5, r0 = turretDomeR(t0) * R, r1 = turretDomeR(t1) * R, y0 = yb + 0.08 + t0 * (top - yb - 0.08), y1 = yb + 0.08 + t1 * (top - yb - 0.08);
+        var dv = new THREE.Vector3((r1 - r0) * Math.cos(ang), y1 - y0, (r1 - r0) * Math.sin(ang)), len = dv.length(), rm = (r0 + r1) / 2;
+        var qq = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dv.normalize());
+        parts.push(part(cylY(6), new THREE.Matrix4().compose(new THREE.Vector3(cx + Math.cos(ang) * rm, (y0 + y1) / 2, cz + Math.sin(ang) * rm), qq, new THREE.Vector3(0.045, len, 0.045)), darken(dome, 0.18)));
+      }
+    }
+    parts.push(part(sphere(10, 8), M(cx, top + 0.1, cz, 0.11, 0.11, 0.11), dome));
+    parts.push(part(frustY(8, 0.15), M(cx, top + 0.22, cz, 0.05, 0.22, 0.05), dome));
+    return { parts: parts, studs: [] };
+  };
+  // a battlement tooth shaped like a shield seen from every side: a flat top, straight sides, a curved point at the foot (on a small
+  // square foot that sits on the stud), and a raised cross on each face (the cross of the Order of Christ, as on Belém Tower)
+  K.shield = function (L, H, W, hex) {
+    var cx = L / 2, cz = W / 2, T = new TriSoup(), prof = [[0.004, 0.1], [0.07, 0.1], [0.12, 0.15], [0.2, 0.23], [0.3, 0.31], [0.42, 0.38], [0.56, 0.42], [H - 0.1, 0.42], [H - 0.04, 0.44], [H - 0.004, 0.42]];
+    var sides = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    function pt(side, y, hw, s) { var n = sides[side], t = [-n[1], n[0]]; return [cx + n[0] * hw + t[0] * hw * s, y, cz + n[1] * hw + t[1] * hw * s]; }
+    for (var i = 0; i < prof.length - 1; i++) {
+      var a = prof[i], b = prof[i + 1];
+      for (var sd = 0; sd < 4; sd++) {
+        var n = sides[sd], dy = b[0] - a[0], dw = b[1] - a[1], ln = Math.hypot(dy, dw) || 1, nn = [n[0] * dy / ln, -dw / ln, n[1] * dy / ln];
+        T.quad(pt(sd, a[0], a[1], -1), pt(sd, a[0], a[1], 1), pt(sd, b[0], b[1], 1), pt(sd, b[0], b[1], -1), nn, nn, nn, nn);
+      }
+    }
+    var tp = prof[prof.length - 1], bt = prof[0], up = [0, 1, 0], dn = [0, -1, 0];
+    T.quad([cx - tp[1], tp[0], cz - tp[1]], [cx + tp[1], tp[0], cz - tp[1]], [cx + tp[1], tp[0], cz + tp[1]], [cx - tp[1], tp[0], cz + tp[1]], up, up, up, up);
+    T.quad([cx - bt[1], bt[0], cz - bt[1]], [cx + bt[1], bt[0], cz - bt[1]], [cx + bt[1], bt[0], cz + bt[1]], [cx - bt[1], bt[0], cz + bt[1]], dn, dn, dn, dn);
+    var parts = [part(T.geo(), new THREE.Matrix4(), hex)], cr = darken(hex, 0.2), ym = H * 0.6;
+    for (var sd2 = 0; sd2 < 4; sd2++) {   // the cross, a little proud of each face
+      var n2 = sides[sd2], fx = cx + n2[0] * 0.425, fz = cz + n2[1] * 0.425, along = n2[0] === 0;
+      parts.push(box(fx - (along ? 0.04 : 0.02), ym - 0.2, fz - (along ? 0.02 : 0.04), fx + (along ? 0.04 : 0.02), ym + 0.2, fz + (along ? 0.02 : 0.04), 0.005, cr));
+      parts.push(box(fx - (along ? 0.15 : 0.02), ym + 0.02, fz - (along ? 0.02 : 0.15), fx + (along ? 0.15 : 0.02), ym + 0.1, fz + (along ? 0.02 : 0.15), 0.005, cr));
+    }
+    return { parts: parts, studs: [[cx, H - 0.004, cz]] };
   };
 
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */
@@ -1386,7 +1448,9 @@ window.BF = window.BF || {};
     }
     sea.forEach(function (r) { fill({ x: r.ex0, z: r.ez0, w: r.ex1 - r.ex0, d: r.ez1 - r.ez0 }, function (i) { kind[i] = GK.WATER; }); });
     // islets: CITY.islet (land in the sea) is sand; else a sandy rim around plots that stand in the water
-    if (CY.islet && isFinite(CY.islet.x)) fill(CY.islet, function (i) { kind[i] = GK.SAND; });
+    // version 7: CITY.islets lists every islet (Kiz Kulesi's and Belém Tower's rock); CITY.islet alone is the older form
+    var isl = Array.isArray(CY.islets) ? CY.islets : CY.islet && isFinite(CY.islet.x) ? [CY.islet] : null;
+    if (isl) isl.forEach(function (r) { fill(r, function (i) { kind[i] = GK.SAND; }); });
     else (CY.plots || []).forEach(function (p) {
       if (!p.water) return;
       fill({ x: p.x - 3, z: p.z - 3, w: p.w + 6, d: p.d + 6 }, function (i, x, z) { if (kind[i] === GK.WATER) kind[i] = GK.SAND; });
@@ -1407,7 +1471,15 @@ window.BF = window.BF || {};
     });
     (CY.road || []).forEach(function (r) { fill(r, function (i) { kind[i] = GK.ROAD; }); });
     (CY.plots || []).forEach(function (p, n) { fill(p, function (i) { kind[i] = GK.PLOT; pidx[i] = n + 1; }); });
-    gridCache = { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt };
+    // version 7: the city as it was before Belém Tower's rock, footbridge and path (rects marked added / was). The random trees, flowers,
+    // shore rocks and far hills are placed from this older map, so they stay exactly where the owner knows them.
+    var kind0 = kind, sea0 = sea, was = [].concat(CY.road || [], CY.plots || [], CY.islets || []).filter(function (r) { return r && r.added && (r.was === 'water' || r.was === 'grass'); });
+    if (was.length) {
+      kind0 = kind.slice();
+      was.forEach(function (r) { fill(r, function (i) { kind0[i] = r.was === 'water' ? GK.WATER : GK.GRASS; }); });
+      sea0 = sea.concat(was.filter(function (r) { return r.was === 'water'; }).map(function (r) { return { x0: r.x, z0: r.z, x1: r.x + r.w, z1: r.z + r.d, ex0: r.x, ez0: r.z, ex1: r.x + r.w, ez1: r.z + r.d }; }));
+    }
+    gridCache = { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt, kind0: kind0, sea0: sea0 };
     return gridCache;
   }
   // what is at city stud (x, z): { kind, plot, top (layers of raised ground: the walker stands on it), drop (visual surface offset in cells) }
@@ -1550,7 +1622,10 @@ window.BF = window.BF || {};
     var ts = 78, tt = DL(I, 'title') || DL(b, 'name'); g.font = FW + ts + 'px ' + F;
     while (ts > 40 && g.measureText(tt).width > cw) { ts -= 2; g.font = FW + ts + 'px ' + F; }
     g.fillText(tt, cx, 140);
-    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(DL(I, 'subtitle') || '', cx, 190);
+    // the subtitle shrinks too when it is wider than the column (version 7: "Torre de Belém · Lisbon, Portugal"); shorter ones are unchanged
+    var sub = DL(I, 'subtitle') || '', ss = 30; g.font = '800 ' + ss + 'px ' + N;
+    while (ss > 20 && g.measureText(sub).width > cw) { ss -= 1; g.font = '800 ' + ss + 'px ' + N; }
+    g.fillStyle = '#b5372c'; g.fillText(sub, cx, 190);
     // the facts; when they would run into the button (a longer language), they are set a little smaller until they fit
     var facts = (DL(I, 'facts') || []).slice(0, 3);
     function factsAt(k, draw) {
@@ -1642,6 +1717,31 @@ window.BF = window.BF || {};
       var k = kmap[key], x = k[0], z = k[1], yb = k[4] ? -0.45 : -0.25, yt = k[5] * ly + 0.12, t = 0.28;
       deco.add(chamferBox(k[2] ? t : 1, yt - yb, k[3] ? t : 1, 0.03), M(k[2] > 0 ? x + 1 - t : x, yb, k[3] > 0 ? z + 1 - t : z), '#a7a39b');
     });
+    // version 7: a footbridge (a road rectangle with bridge: true) gets a plank deck, posts and rails along both sides and stone piers
+    (CY.road || []).forEach(function (r) {
+      if (!r.bridge) return;
+      var alongX = r.w >= r.d, len = alongX ? r.w : r.d, wid = alongX ? r.d : r.w, wood = '#7a5232', dark = '#5a3a24';
+      for (var a2 = 0; a2 < len; a2 += 1) {   // planks across the deck
+        var tone = a2 % 3 === 0 ? dark : a2 % 3 === 1 ? wood : '#6b4528';
+        if (alongX) deco.add(chamferBox(0.92, 0.08, wid - 0.5, 0.02), M(r.x + a2 + 0.04, 0.0, r.z + 0.25), tone);
+        else deco.add(chamferBox(wid - 0.5, 0.08, 0.92, 0.02), M(r.x + 0.25, 0.0, r.z + a2 + 0.04), tone);
+      }
+      [0, 1].forEach(function (sd) {   // posts and two rails on each side
+        var e = sd ? wid - 0.22 : 0.02;
+        for (var a3 = 0; a3 <= len; a3 += 2) {
+          var px = alongX ? r.x + Math.min(a3, len - 0.2) : r.x + e, pz = alongX ? r.z + e : r.z + Math.min(a3, len - 0.2);
+          deco.add(chamferBox(0.2, 1.35, 0.2, 0.03), M(px, 0.05, pz), dark);
+        }
+        [0.7, 1.3].forEach(function (hy) {
+          if (alongX) deco.add(chamferBox(len, 0.1, 0.14, 0.02), M(r.x, hy, r.z + e + 0.03), wood);
+          else deco.add(chamferBox(0.14, 0.1, len, 0.02), M(r.x + e + 0.03, hy, r.z), wood);
+        });
+      });
+      for (var a4 = 3; a4 < len - 1; a4 += 5) {   // stone piers in the water
+        if (alongX) deco.add(chamferBox(1.2, 1.2, wid + 0.4, 0.08), M(r.x + a4, -1.1, r.z - 0.2), '#9a968d');
+        else deco.add(chamferBox(wid + 0.4, 1.2, 1.2, 0.08), M(r.x - 0.2, -1.1, r.z + a4), '#9a968d');
+      }
+    });
     // the mound: tiers of stone with a grassy top
     gridRects(g, function (i) { return g.hgt[i] && g.kind[i] !== GK.ROAD && g.kind[i] !== GK.PLOT ? g.hgt[i] : null; }).forEach(function (r) {
       var top = r.v * ly;
@@ -1652,12 +1752,16 @@ window.BF = window.BF || {};
     gridRects(g, function (i) { return g.kind[i] === GK.SAND ? 1 : null; }).forEach(function (r) {
       deco.add(chamferBox(r.x1 - r.x0, 0.3, r.z1 - r.z0, 0.05), M(r.x0, -0.42, r.z0), '#dcc79a');
     });
+    // rocks: chosen on the older map (same random numbers, same rocks), drawn only where the ground is still open shore; then the new
+    // shores (round Belém Tower's rock and beside the footbridge) get rocks of their own from a second random stream
+    function kindAt0(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kind0[i]; }
+    function shore(kf, x, z) { var k0 = kf(x, z); if (k0 === GK.WATER || k0 === GK.ROAD) return 0; return kf(x + 1, z) === GK.WATER || kf(x - 1, z) === GK.WATER || kf(x, z + 1) === GK.WATER || kf(x, z - 1) === GK.WATER ? (k0 === GK.SAND ? 2 : 1) : 0; }
+    function rock(rn, x, z) { var rs = 0.5 + rn() * 0.9, ry = rn() * PI, rc = rn() < 0.5 ? '#9a9c9e' : '#868a8c'; return function () { deco.add(chamferBox(rs * 1.5, rs * 0.8, rs * 1.2, 0.15 * rs), M(x + 0.5, -0.5, z + 0.5, 1, 1, 1, 0, ry, 0), rc); }; }
+    var rnd7 = seeded(917);
     for (z = g.z0; z < g.z1; z++) for (x = g.x0; x < g.x1; x++) {
-      var kk = kindAt(x, z); if (kk === GK.WATER || kk === GK.ROAD) continue;
-      var wet2 = kindAt(x + 1, z) === GK.WATER || kindAt(x - 1, z) === GK.WATER || kindAt(x, z + 1) === GK.WATER || kindAt(x, z - 1) === GK.WATER;
-      if (!wet2 || rnd() > (kk === GK.SAND ? 0.35 : 0.55)) continue;
-      var rs = 0.5 + rnd() * 0.9;
-      deco.add(chamferBox(rs * 1.5, rs * 0.8, rs * 1.2, 0.15 * rs), M(x + 0.5, -0.5, z + 0.5, 1, 1, 1, 0, rnd() * PI, 0), rnd() < 0.5 ? '#9a9c9e' : '#868a8c');
+      var s0 = shore(kindAt0, x, z), s1 = g.kind0 === g.kind ? s0 : shore(kindAt, x, z);
+      if (s0 && rnd() <= (s0 === 2 ? 0.35 : 0.55)) { var dr = rock(rnd, x, z); if (s1) dr(); }
+      else if (s1 && !s0 && rnd7() <= (s1 === 2 ? 0.35 : 0.55)) rock(rnd7, x, z)();
     }
     // plots: plate bodies (their tops are a stud texture), hedges on the sides and back
     var pq = new QuadBatch(), hedge = [];
@@ -1683,21 +1787,27 @@ window.BF = window.BF || {};
       deco.add(chamferBox(hd[2] - 0.3, 0.18, hd[3] - 0.3, 0.06), M(hd[0] + 0.15, hy + 0.48, hd[1] + 0.15), '#4c9447');
     });
     // trees and bushes on open grass, away from roads, plots, water and the mound
-    function inSea(x, z, m) { for (var i = 0; i < g.sea.length; i++) { var r = g.sea[i]; if (x > r.ex0 - m && x < r.ex1 + m && z > r.ez0 - m && z < r.ez1 + m) return true; } return false; }
-    function clear(x, z, r) {
-      if (inSea(x, z, r + 1)) return false;
-      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cell(Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (g.kind[i] !== GK.GRASS || g.hgt[i])) return false; }
+    // (version 7: decided on the older map so every tree and flower stays where it was; one that the new path would cover is left out)
+    function inSea(x, z, m, sea) { sea = sea || g.sea0; for (var i = 0; i < sea.length; i++) { var r = sea[i]; if (x > r.ex0 - m && x < r.ex1 + m && z > r.ez0 - m && z < r.ez1 + m) return true; } return false; }
+    function clear(x, z, r, now) {
+      var kd = now ? g.kind : g.kind0;
+      if (inSea(x, z, r + 1, now ? g.sea : g.sea0)) return false;
+      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cell(Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (kd[i] !== GK.GRASS || g.hgt[i])) return false; }
       return true;
     }
+    var keepAll = g.kind0 === g.kind;
+    function boardNear(x, z, r) { return (cityBoards || []).some(function (q) { return Math.hypot(q.x - x, q.z - z) < r; }); }
+    var cityBoards = (CY.plots || []).map(function (p) { var b = buildingFor(p.set); return b && b.board && b.board.city ? { x: b.board.x, z: b.board.z } : null; }).filter(function (q) { return q && q.x > 200 && q.z > 150; });
     var greens = ['#2f7a3a', '#3b8b43', '#2a6b35', '#4a9a48'], trees = 0, tries = 0;
     var area = (g.W + 60) * (g.D + 60), want = Math.round(area / 1800);
     while (trees < want && tries++ < want * 30) {
       var tx = g.x0 - 30 + rnd() * (g.W + 60), tz = g.z0 - 30 + rnd() * (g.D + 60);
       if (!clear(tx, tz, 4)) continue;
       trees++;
-      var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4];
+      var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4], pine = rnd() < 0.45;
+      if (!keepAll && (!clear(tx, tz, 3, true) || boardNear(tx, tz, 5))) continue;
       deco.add(chamferBox(1, 3 * s2, 1, 0.06), M(tx - 0.5, -0.25, tz - 0.5), '#6b4528');
-      if (rnd() < 0.45) { for (var l2 = 0; l2 < 3; l2++) deco.add(coneY(8), M(tx, -0.25 + (2.6 + l2 * 1.6) * s2, tz, (2.4 - l2 * 0.6) * s2, 2.6 * s2, (2.4 - l2 * 0.6) * s2), gr); }
+      if (pine) { for (var l2 = 0; l2 < 3; l2++) deco.add(coneY(8), M(tx, -0.25 + (2.6 + l2 * 1.6) * s2, tz, (2.4 - l2 * 0.6) * s2, 2.6 * s2, (2.4 - l2 * 0.6) * s2), gr); }
       else {
         deco.add(chamferBox(4 * s2, 2.2 * s2, 4 * s2, 0.3), M(tx - 2 * s2, -0.25 + 2.6 * s2, tz - 2 * s2), gr);
         deco.add(chamferBox(3 * s2, 1.6 * s2, 3 * s2, 0.25), M(tx - 1.5 * s2, -0.25 + 4.7 * s2, tz - 1.5 * s2), lighten(gr, 0.1));
@@ -1708,8 +1818,9 @@ window.BF = window.BF || {};
     for (var fi = 0, ft = 0; fi < want * 1.5 && ft < want * 20; ft++) {
       var fx = g.x0 - 10 + rnd() * (g.W + 20), fz = g.z0 - 10 + rnd() * (g.D + 20);
       if (!clear(fx, fz, 1)) continue; fi++;
-      if (rnd() < 0.55) deco.add(sphere(6, 4), M(fx, -0.25, fz, 0.5 + rnd() * 0.6, 0.35 + rnd() * 0.3, 0.5 + rnd() * 0.6), greens[fi % 4]);
-      else { deco.add(cylY(5), M(fx, -0.05, fz, 0.04, 0.45, 0.04), '#3b8b43'); deco.add(sphere(5, 4), M(fx, 0.2, fz, 0.14, 0.1, 0.14), flowers[fi % 4]); }
+      var show = keepAll || (clear(fx, fz, 1, true) && !boardNear(fx, fz, 2));
+      if (rnd() < 0.55) { var bsx = 0.5 + rnd() * 0.6, bsy = 0.35 + rnd() * 0.3, bsz = 0.5 + rnd() * 0.6; if (show) deco.add(sphere(6, 4), M(fx, -0.25, fz, bsx, bsy, bsz), greens[fi % 4]); }
+      else if (show) { deco.add(cylY(5), M(fx, -0.05, fz, 0.04, 0.45, 0.04), '#3b8b43'); deco.add(sphere(5, 4), M(fx, 0.2, fz, 0.14, 0.1, 0.14), flowers[fi % 4]); }
     }
     // low hills far away (in the fog)
     var hillB = new Batch();

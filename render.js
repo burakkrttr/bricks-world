@@ -1492,23 +1492,34 @@ window.BF = window.BF || {};
     }
     return out;
   }
+  /* version 6: texts in the city follow the language (BF.i18n; film.html has none: English) */
+  function TL(k, en) { return BF.i18n ? BF.i18n.t(k) : en; }
+  function DL(o, f) { return o ? (BF.i18n ? BF.i18n.d(o, f) : o[f]) : ''; }
+  function langNow() { return BF.i18n ? BF.i18n.lang() : 'en'; }
+  function dispFont() { return BF.i18n ? BF.i18n.display() : "Fredoka, 'Trebuchet MS', sans-serif"; }
+  function dispW(w) { return BF.i18n ? BF.i18n.displayWeight(w) : w; }
+  function upperL(x) { return BF.i18n ? BF.i18n.upper(x) : String(x).toUpperCase(); }
   function signTexture(text) {
     var cv = document.createElement('canvas'); cv.width = 512; cv.height = 160;
-    var g = cv.getContext('2d');
+    drawSign(cv, text);
+    var t = new THREE.CanvasTexture(cv); t.anisotropy = 4;
+    return t;
+  }
+  function drawSign(cv, text) {
+    var g = cv.getContext('2d'), SF = dispW(600) + ' ', FF = 'px ' + dispFont();
+    g.clearRect(0, 0, 512, 160);
     g.fillStyle = '#7a5232'; g.fillRect(0, 0, 512, 160);
     for (var i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#86603d' : '#6f4a2c'; g.fillRect(0, i * 40, 512, 38); }
     g.strokeStyle = '#4a2f1c'; g.lineWidth = 10; g.strokeRect(5, 5, 502, 150);
     g.fillStyle = '#fff6e0'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    var fs = 66; g.font = '600 ' + fs + "px Fredoka, 'Trebuchet MS', sans-serif";
-    while (fs > 26 && g.measureText(text).width > 470) { fs -= 4; g.font = '600 ' + fs + "px Fredoka, 'Trebuchet MS', sans-serif"; }
+    var fs = 66; g.font = SF + fs + FF;
+    while (fs > 26 && g.measureText(text).width > 470) { fs -= 4; g.font = SF + fs + FF; }
     var words = String(text);
     if (g.measureText(words).width > 470) {   // two lines
       var parts = words.split(' '), a = '', b = '';
       parts.forEach(function (w) { if (!b && g.measureText((a ? a + ' ' : '') + w).width < 470) a = (a ? a + ' ' : '') + w; else b = (b ? b + ' ' : '') + w; });
       g.fillText(a, 256, 52); g.fillText(b, 256, 112);
     } else g.fillText(words, 256, 84);
-    var t = new THREE.CanvasTexture(cv); t.anisotropy = 4;
-    return t;
   }
 
   /* the picture for a real place's information: its photo when there is one, else the brick model */
@@ -1528,7 +1539,7 @@ window.BF = window.BF || {};
     return false;
   }
   function infoBoardDraw(cv, b, img) {
-    var g = cv.getContext('2d'), W = cv.width, H = cv.height, I = b.info, F = "Fredoka, 'Trebuchet MS', sans-serif", N = "Nunito, 'Segoe UI', sans-serif";
+    var g = cv.getContext('2d'), W = cv.width, H = cv.height, I = b.info, F = dispFont(), N = "Nunito, 'Segoe UI', sans-serif", FW = dispW(600) + ' ';
     g.fillStyle = '#fbf6e8'; g.fillRect(0, 0, W, H);
     g.strokeStyle = '#4a2f1c'; g.lineWidth = 14; g.strokeRect(7, 7, W - 14, H - 14);
     var pc = document.createElement('canvas'); pc.width = 430; pc.height = 520; infoPicture(b, pc, img);
@@ -1536,19 +1547,29 @@ window.BF = window.BF || {};
     // the text column is centred between the picture and the frame, and the title shrinks until it fits
     var cx = 742, cw = 470;
     g.fillStyle = '#1d2430'; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
-    var ts = 78, tt = I.title || b.name; g.font = '600 ' + ts + 'px ' + F;
-    while (ts > 40 && g.measureText(tt).width > cw) { ts -= 2; g.font = '600 ' + ts + 'px ' + F; }
+    var ts = 78, tt = DL(I, 'title') || DL(b, 'name'); g.font = FW + ts + 'px ' + F;
+    while (ts > 40 && g.measureText(tt).width > cw) { ts -= 2; g.font = FW + ts + 'px ' + F; }
     g.fillText(tt, cx, 140);
-    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(I.subtitle || '', cx, 190);
-    var y = 262;
-    (I.facts || []).slice(0, 3).forEach(function (f) {
-      g.fillStyle = '#7a6f5d'; g.font = '800 24px ' + N; g.fillText(String(f[0]).toUpperCase(), cx, y);
-      g.fillStyle = '#1d2430'; g.font = '700 28px ' + N;
-      var words = String(f[1]).split(' '), line = '', yy = y + 34;
-      words.forEach(function (w) { if (g.measureText(line + ' ' + w).width > cw && line) { g.fillText(line, cx, yy); yy += 34; line = w; } else line = line ? line + ' ' + w : w; });
-      g.fillText(line, cx, yy); y = yy + 54;
-    });
-    g.fillStyle = '#1d2430'; g.fillRect(cx - 98, 536, 196, 50); g.fillStyle = '#fff'; g.font = '800 26px ' + N; g.textAlign = 'center'; g.fillText('E · Read more', cx, 570);
+    g.fillStyle = '#b5372c'; g.font = '800 30px ' + N; g.fillText(DL(I, 'subtitle') || '', cx, 190);
+    // the facts; when they would run into the button (a longer language), they are set a little smaller until they fit
+    var facts = (DL(I, 'facts') || []).slice(0, 3);
+    function factsAt(k, draw) {
+      var y = 262;
+      facts.forEach(function (f) {
+        g.fillStyle = '#7a6f5d'; g.font = '800 ' + Math.round(24 * k) + 'px ' + N; if (draw) g.fillText(upperL(String(f[0])), cx, y);
+        g.fillStyle = '#1d2430'; g.font = '700 ' + Math.round(28 * k) + 'px ' + N;
+        var words = String(f[1]).split(' '), line = '', yy = y + 34 * k;
+        words.forEach(function (w) { if (g.measureText(line + ' ' + w).width > cw && line) { if (draw) g.fillText(line, cx, yy); yy += 34 * k; line = w; } else line = line ? line + ' ' + w : w; });
+        if (draw) g.fillText(line, cx, yy); y = yy + 54 * k;
+      });
+      return y - 54 * k;
+    }
+    var fk = 1; while (fk > 0.7 && factsAt(fk, false) > 516) fk -= 0.05;
+    factsAt(fk, true);
+    try { (window.__boardK = window.__boardK || {})[b.id + ':' + langNow()] = +fk.toFixed(2); } catch (e) {}   // test hook: the scale used
+    var more = TL('board.more', 'E · Read more'); g.font = '800 26px ' + N;
+    var bw = Math.max(196, Math.ceil(g.measureText(more).width) + 24);   // the English button keeps its width; a longer text widens it
+    g.fillStyle = '#1d2430'; g.fillRect(cx - bw / 2, 536, bw, 50); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(more, cx, 570);
   }
 
   function makeCity(state, opts) {
@@ -1800,7 +1821,8 @@ window.BF = window.BF || {};
       var cv = document.createElement('canvas'); cv.width = 1024; cv.height = 640;
       var tx = new THREE.CanvasTexture(cv); tx.anisotropy = 8;
       infoBoardDraw(cv, b, null); tx.needsUpdate = true;
-      if (b.info.photo) { var im = new Image(); im.onload = function () { infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
+      grp.userData.redraw = function () { infoBoardDraw(cv, b, grp.userData.img || null); tx.needsUpdate = true; };
+      if (b.info.photo) { var im = new Image(); im.onload = function () { grp.userData.img = im; infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
       var face = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 5.0), new THREE.MeshBasicMaterial({ map: tx }));
       face.position.set(0, 4.0, -0.08); grp.add(face);
       var bx = (b.board.city ? 0 : p.x) + b.board.x, bz = (b.board.city ? 0 : p.z) + b.board.z;
@@ -1810,7 +1832,7 @@ window.BF = window.BF || {};
       return grp;
     }
     function makeSign(p) {
-      var b = buildingFor(p.set), name = p.name || (b && b.name) || 'Coming soon';
+      var name = signName(p);
       var sgn = new THREE.Group(), h = plotRaise(p) * ly, x = numOr(p.x, 0) + numOr(p.w, 48) / 2 + 7, z = numOr(p.z, 0) + numOr(p.d, 48) - 4;
       if (x > p.x + p.w - 6) x = p.x + p.w / 2;
       var bt = new Batch();
@@ -1822,7 +1844,13 @@ window.BF = window.BF || {};
       var back = new THREE.Mesh(new THREE.PlaneGeometry(8.8, 2.8), new THREE.MeshLambertMaterial({ map: tx })); back.position.set(0, 2.9, -0.47); back.rotation.y = PI; sgn.add(back);
       sgn.position.set(x, h, z);
       sgn.userData.tex = tx; sgn.name = 'sign:' + p.id;
+      sgn.userData.redraw = function () { drawSign(tx.image, signName(p)); tx.needsUpdate = true; };
       return sgn;
+    }
+    function signName(p) { var b = buildingFor(p.set); return DL(p, 'name') || (b && DL(b, 'name')) || TL('city.soon', 'Coming soon'); }
+    // version 6: a language switch redraws the board faces and the signs
+    function relabel() {
+      for (var id in plots) { var c = plots[id]; [c.board, c.sign].forEach(function (o) { if (o && o.userData.redraw) o.userData.redraw(); }); }
     }
     function disposeSign(sg) {
       sg.traverse(function (o) { if (o.isMesh) { o.geometry.dispose(); if (o.material !== m.plastic) o.material.dispose(); } });
@@ -1903,7 +1931,7 @@ window.BF = window.BF || {};
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
-    return { group: root, update: update, rebuild: rebuild, dispose: dispose, stats: stats, buildMs: buildMs,
+    return { group: root, update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs,
       bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards };
   }
 
@@ -2204,6 +2232,7 @@ window.BF = window.BF || {};
     try { (C && C.cityPieces ? C.cityPieces(state) || [] : []).forEach(function (e) { sig += (e.plot && e.plot.id) + ':' + picHash(e.pieces || [], []) + ';'; }); } catch (er) { sig = 'x'; }
     var night = !!(state && state.day === false);
     sig += night ? 'n' : 'd';
+    sig += langNow();
     if (entry.sig === sig) return entry.cv;
     var rig = modelRig(), ctx = entry.cv.getContext('2d');
     if (!CY || !rig.ok) {
@@ -2216,7 +2245,9 @@ window.BF = window.BF || {};
       cpic.hemi = new THREE.HemisphereLight(0xeaf4ff, 0x6a8a52, 0.7); cpic.scene.add(cpic.hemi);
       cpic.sun = new THREE.DirectionalLight(0xfff1dc, 0.8); cpic.sun.position.set(-0.45, 0.62, 0.64).multiplyScalar(100); cpic.scene.add(cpic.sun);
       cpic.cam = new THREE.PerspectiveCamera(32, 1, 5, 3000);
+      cpic.lang = langNow();
     } else cpic.city.rebuild(state);
+    if (cpic.lang !== langNow()) { cpic.city.relabel(); cpic.lang = langNow(); }
     // frame the plots and roads (not the whole sea), seen from the south, high up, looking down at about 55 degrees
     var bx0 = 1e9, bz0 = 1e9, bx1 = -1e9, bz1 = -1e9;
     [].concat(CY.plots || [], CY.road || []).forEach(function (r) { bx0 = Math.min(bx0, r.x); bz0 = Math.min(bz0, r.z); bx1 = Math.max(bx1, r.x + r.w); bz1 = Math.max(bz1, r.z + r.d); });

@@ -16,41 +16,44 @@
 <main id="home" hidden>
   <header class="top">
     <h1><span class="studs" aria-hidden="true"><i></i><i></i></span>Bricks World</h1>
-    <span class="htag">Your city</span>
+    <span class="htag" data-i18n="home.tag">Your city</span>
     <span class="sp"></span>
-    <button class="tbtn" id="homeHow" type="button">How to play</button>
-    <button class="tbtn" id="homeSound" type="button" aria-pressed="true" title="Sound on or off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh">Sound</span></button>
+    <span class="segs langsw" role="group" aria-label="Language" data-i18n-aria="lang"><button type="button" class="seg" data-lang="tr" lang="tr" aria-pressed="false">TR</button><button type="button" class="seg" data-lang="en" lang="en" aria-pressed="false">EN</button></span>
+    <button class="tbtn" id="homeHow" type="button" data-i18n="home.how">How to play</button>
+    <button class="tbtn" id="homeSound" type="button" aria-pressed="true" title="Sound on or off" data-i18n-title="sound.toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh" data-i18n="sound">Sound</span></button>
   </header>
   <div class="hwork">
-    <section class="citypane" aria-label="Your city">
-      <p class="hlead">Pick a set and build it from its booklet. Every brick you place stands here, in your city.</p>
-      <div class="citypic" id="cityPic"><canvas id="cityCanvas" aria-label="Your city seen from above"></canvas></div>
-      <button class="btn go big citywalk" id="cityWalkBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="currentColor"/><path d="M12 8v6l-3 7M12 14l3 7M7 11l5-3 5 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Walk in the city</button>
+    <section class="citypane" aria-label="Your city" data-i18n-aria="home.cityAria">
+      <p class="hlead" data-i18n="home.lead">Pick a set and build it from its booklet. Every brick you place stands here, in your city.</p>
+      <div class="citypic" id="cityPic"><canvas id="cityCanvas" aria-label="Your city seen from above" data-i18n-aria="home.cityPicAria"></canvas></div>
+      <button class="btn go big citywalk" id="cityWalkBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="4.5" r="2.5" fill="currentColor"/><path d="M12 8v6l-3 7M12 14l3 7M7 11l5-3 5 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="home.walk">Walk in the city</span></button>
     </section>
-    <section class="plots" id="plots" aria-label="Sets and plots"></section>
+    <section class="plots" id="plots" aria-label="Sets and plots" data-i18n-aria="home.plotsAria"></section>
   </div>
 </main>
 
 <main id="build" hidden>
   <header class="top">
-    <button class="tbtn citybtn" id="cityBtn" type="button" title="Back to your city"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l5-3v3l5-3v3l5-3v14z" fill="currentColor"/><path d="M6 21v-3h3v3M14 21v-4h3v4" fill="none" stroke="#c8321f" stroke-width="1.6"/></svg>City</button>
+    <button class="tbtn citybtn" id="cityBtn" type="button" title="Back to your city" data-i18n-title="top.cityTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V10l5-3v3l5-3v3l5-3v14z" fill="currentColor"/><path d="M6 21v-3h3v3M14 21v-4h3v4" fill="none" stroke="#c8321f" stroke-width="1.6"/></svg><span data-i18n="top.city">City</span></button>
     <h1><span class="studs" aria-hidden="true"><i></i><i></i></span><span id="setName">Bricks World</span></h1>
-    <span class="prog" id="progChip" title="Bricks out of the box"><span class="num" id="progBricks">0 of 0</span><span class="pbar" aria-hidden="true"><i id="progBar"></i></span></span>
+    <span class="prog" id="progChip" title="Bricks out of the box" data-i18n-title="top.progTitle"><span class="num" id="progBricks">0 of 0</span><span class="pbar" aria-hidden="true"><i id="progBar"></i></span></span>
     <span class="sp"></span>
-    <button class="btn go walkbtn" id="walkBtn" type="button" title="Walk around your building as a small brick figure">Walk inside</button>
-    <button class="tbtn" id="soundBtn" type="button" aria-pressed="true" title="Sound on or off"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh">Sound</span></button>
+    <button class="btn go walkbtn" id="walkBtn" type="button" title="Walk around your building as a small brick figure" data-i18n-title="top.walkTitle" data-i18n="top.walk">Walk inside</button>
+    <button class="tbtn" id="soundBtn" type="button" aria-pressed="true" title="Sound on or off" data-i18n-title="sound.toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh" data-i18n="sound">Sound</span></button>
     <span class="menuwrap">
-      <button class="tbtn" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu">Menu</button>
+      <button class="tbtn" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" data-i18n="top.menu">Menu</button>
       <span class="menu" id="menu" role="menu" hidden>
-        <button type="button" role="menuitem" id="mHow"><b>How to play</b><small>The goal and the controls</small></button>
-        <span class="mrow" role="group" aria-label="Graphics"><span class="mlbl">Graphics</span>
-          <button type="button" class="seg" id="gfxAuto" aria-pressed="true">Auto</button><button type="button" class="seg" id="gfxLow" aria-pressed="false">Low</button><button type="button" class="seg" id="gfxHigh" aria-pressed="false">High</button></span>
+        <button type="button" role="menuitem" id="mHow"><b data-i18n="menu.how">How to play</b><small data-i18n="menu.howSub">The goal and the controls</small></button>
+        <span class="mrow" role="group" aria-label="Graphics" data-i18n-aria="menu.gfx"><span class="mlbl" data-i18n="menu.gfx">Graphics</span>
+          <button type="button" class="seg" id="gfxAuto" aria-pressed="true" data-i18n="menu.auto">Auto</button><button type="button" class="seg" id="gfxLow" aria-pressed="false" data-i18n="menu.low">Low</button><button type="button" class="seg" id="gfxHigh" aria-pressed="false" data-i18n="menu.high">High</button></span>
+        <span class="mrow" role="group" aria-label="Language" data-i18n-aria="lang"><span class="mlbl" data-i18n="lang">Language</span>
+          <button type="button" class="seg" id="langTr" data-lang="tr" lang="tr" aria-pressed="false">TR</button><button type="button" class="seg" id="langEn" data-lang="en" lang="en" aria-pressed="false">EN</button></span>
         <span class="msep" role="separator"></span>
-        <button type="button" role="menuitem" id="mSave"><b>Save to file</b><small>Download all your progress as one file</small></button>
-        <button type="button" role="menuitem" id="mLoad"><b>Load from file</b><small>Bring back progress from a saved file</small></button>
-        <button type="button" role="menuitem" id="mCopy"><b>Copy save code</b><small>Copy your progress as text, to paste elsewhere</small></button>
-        <button type="button" role="menuitem" id="mPaste"><b>Paste save code</b><small>Bring back progress from copied text</small></button>
-        <button type="button" role="menuitem" id="mUndoLoad" hidden><b>Undo the last load</b><small>Go back to the progress you had before loading</small></button>
+        <button type="button" role="menuitem" id="mSave"><b data-i18n="menu.save">Save to file</b><small data-i18n="menu.saveSub">Download all your progress as one file</small></button>
+        <button type="button" role="menuitem" id="mLoad"><b data-i18n="menu.load">Load from file</b><small data-i18n="menu.loadSub">Bring back progress from a saved file</small></button>
+        <button type="button" role="menuitem" id="mCopy"><b data-i18n="menu.copy">Copy save code</b><small data-i18n="menu.copySub">Copy your progress as text, to paste elsewhere</small></button>
+        <button type="button" role="menuitem" id="mPaste"><b data-i18n="menu.paste">Paste save code</b><small data-i18n="menu.pasteSub">Bring back progress from copied text</small></button>
+        <button type="button" role="menuitem" id="mUndoLoad" hidden><b data-i18n="menu.undoLoad">Undo the last load</b><small data-i18n="menu.undoLoadSub">Go back to the progress you had before loading</small></button>
         <span class="msep" role="separator"></span>
         <button type="button" role="menuitem" id="mReset" class="danger"><b id="mResetT">Start over</b><small id="mResetS">Take all bricks off and begin at step 1</small></button>
       </span>
@@ -58,70 +61,70 @@
   </header>
 
   <div class="work">
-    <aside class="booklet" id="guide" aria-label="Instruction booklet">
+    <aside class="booklet" id="guide" aria-label="Instruction booklet" data-i18n-aria="book.aria">
       <div class="page" id="page">
         <div class="chstrip" id="chStrip" hidden></div>
         <div class="rows" id="rows"></div>
         <div class="finish" id="finish" hidden>
           <div class="trophy" aria-hidden="true"><span class="studs"><i></i><i></i></span></div>
-          <h2 id="finTitle">Your building is finished!</h2>
+          <h2 id="finTitle" data-i18n="fin.title">Your building is finished!</h2>
           <img class="finpic" id="finPic" alt="" hidden>
-          <p class="match">It matches the booklet: <b class="num" id="finPct">0%</b></p>
+          <p class="match"><span data-i18n="fin.match">It matches the booklet:</span> <b class="num" id="finPct">0%</b></p>
           <div class="mbar" aria-hidden="true"><i id="finBar"></i></div>
           <ul class="finlist" id="finList"></ul>
-          <button class="btn go big" id="finWalk" type="button">Walk inside</button>
+          <button class="btn go big" id="finWalk" type="button" data-i18n="fin.walk">Walk inside</button>
         </div>
       </div>
-      <div class="chpop" id="chPop" role="menu" aria-label="Chapters" hidden><div class="chlist" id="chList"></div></div>
+      <div class="chpop" id="chPop" role="menu" aria-label="Chapters" data-i18n-aria="book.chapters" hidden><div class="chlist" id="chList"></div></div>
       <div class="pfoot">
-        <button class="pturn" id="pagePrev" type="button" title="Previous page (Page Up)" aria-label="Previous page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4L6 12l10 8z" fill="currentColor"/></svg></button>
-        <span class="pmid"><button class="chbtn" id="chBtn" type="button" aria-haspopup="true" aria-expanded="false" title="All chapters of the booklet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>Chapters</button>
+        <button class="pturn" id="pagePrev" type="button" title="Previous page (Page Up)" aria-label="Previous page" data-i18n-title="book.prevTitle" data-i18n-aria="book.prev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 4L6 12l10 8z" fill="currentColor"/></svg></button>
+        <span class="pmid"><button class="chbtn" id="chBtn" type="button" aria-haspopup="true" aria-expanded="false" title="All chapters of the booklet" data-i18n-title="book.chaptersTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg><span data-i18n="book.chapters">Chapters</span></button>
         <span class="pno num" id="pageNo">Page 1 of 1</span></span>
-        <button class="pturn" id="pageNext" type="button" title="Next page (Page Down)" aria-label="Next page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l10 8-10 8z" fill="currentColor"/></svg></button>
+        <button class="pturn" id="pageNext" type="button" title="Next page (Page Down)" aria-label="Next page" data-i18n-title="book.nextTitle" data-i18n-aria="book.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4l10 8-10 8z" fill="currentColor"/></svg></button>
       </div>
     </aside>
 
     <section class="stage">
-      <div class="view" id="view" tabindex="0" aria-label="3D building area. Click where the brick in your hand should go.">
+      <div class="view" id="view" tabindex="0" aria-label="3D building area. Click where the brick in your hand should go." data-i18n-aria="view.aria">
         <canvas id="gl"></canvas>
         <div class="labels" id="labels" aria-hidden="true"></div>
         <div class="vtools vtl">
-          <button class="btn sm ico" id="undoBtn" type="button" title="Undo (Ctrl+Z)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg><span class="vh">Undo</span></button>
-          <button class="btn sm ico" id="redoBtn" type="button" title="Redo (Ctrl+Y)" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg><span class="vh">Redo</span></button>
-          <button class="btn sm" id="eraseBtn" type="button" aria-pressed="false" title="Take bricks off: click a brick to remove it (E). Right-click also removes.">Remove <kbd>E</kbd></button>
-          <button class="btn sm" id="compareBtn" type="button" aria-pressed="false" title="Mark bricks that differ from the guide, and show the ones still missing">Compare with the guide</button>
+          <button class="btn sm ico" id="undoBtn" type="button" title="Undo (Ctrl+Z)" data-i18n-title="view.undoTitle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4 12l5 5M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg><span class="vh" data-i18n="view.undo">Undo</span></button>
+          <button class="btn sm ico" id="redoBtn" type="button" title="Redo (Ctrl+Y)" data-i18n-title="view.redoTitle" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l5 5-5 5M20 12H10a6 6 0 0 0 0 12" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></svg><span class="vh" data-i18n="view.redo">Redo</span></button>
+          <button class="btn sm" id="eraseBtn" type="button" aria-pressed="false" title="Take bricks off: click a brick to remove it (E). Right-click also removes." data-i18n-title="view.removeTitle"><span data-i18n="view.remove">Remove</span> <kbd>E</kbd></button>
+          <button class="btn sm" id="compareBtn" type="button" aria-pressed="false" title="Mark bricks that differ from the guide, and show the ones still missing" data-i18n-title="view.compareTitle" data-i18n="view.compare">Compare with the guide</button>
         </div>
         <div class="vtools vtr">
-          <span class="segs" role="group" aria-label="View">
-            <button class="seg" id="v3d" type="button" aria-pressed="false">3D</button><button class="seg" id="vTop" type="button" aria-pressed="false">Top</button><button class="seg" id="vFront" type="button" aria-pressed="false">Front</button><button class="seg" id="vSide" type="button" aria-pressed="false">Side</button>
+          <span class="segs" role="group" aria-label="View" data-i18n-aria="view.views">
+            <button class="seg" id="v3d" type="button" aria-pressed="false" data-i18n="view.3d">3D</button><button class="seg" id="vTop" type="button" aria-pressed="false" data-i18n="view.top">Top</button><button class="seg" id="vFront" type="button" aria-pressed="false" data-i18n="view.front">Front</button><button class="seg" id="vSide" type="button" aria-pressed="false" data-i18n="view.side">Side</button>
           </span>
-          <button class="btn sm" id="showStepBtn" type="button" title="Turn the view to where this step is built">Show step</button>
+          <button class="btn sm" id="showStepBtn" type="button" title="Turn the view to where this step is built" data-i18n-title="view.showStepTitle" data-i18n="view.showStep">Show step</button>
         </div>
-        <p class="vhelp" id="vhelp">Drag to turn &middot; wheel to zoom &middot; right-click removes &middot; arrow keys slide the brick</p>
+        <p class="vhelp" id="vhelp" data-i18n="view.help">Drag to turn &middot; wheel to zoom &middot; right-click removes &middot; arrow keys slide the brick</p>
         <p class="vnote" id="vnote" role="status" aria-live="polite" hidden></p>
-        <div class="slidepad" id="slidePad" role="group" aria-label="Slide the brick you just placed" hidden>
-          <button type="button" data-d="u" title="Slide it one stud away"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l7 9H5z" fill="currentColor"/></svg><span class="vh">Away</span></button>
-          <button type="button" data-d="l" title="Slide it one stud left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l9-7v14z" fill="currentColor"/></svg><span class="vh">Left</span></button>
-          <button type="button" data-d="r" title="Slide it one stud right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12l-9 7V5z" fill="currentColor"/></svg><span class="vh">Right</span></button>
-          <button type="button" data-d="d" title="Slide it one stud nearer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l-7-9h14z" fill="currentColor"/></svg><span class="vh">Nearer</span></button>
+        <div class="slidepad" id="slidePad" role="group" aria-label="Slide the brick you just placed" data-i18n-aria="view.slide" hidden>
+          <button type="button" data-d="u" title="Slide it one stud away" data-i18n-title="view.slideUTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l7 9H5z" fill="currentColor"/></svg><span class="vh" data-i18n="view.slideU">Away</span></button>
+          <button type="button" data-d="l" title="Slide it one stud left" data-i18n-title="view.slideLTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l9-7v14z" fill="currentColor"/></svg><span class="vh" data-i18n="view.slideL">Left</span></button>
+          <button type="button" data-d="r" title="Slide it one stud right" data-i18n-title="view.slideRTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12l-9 7V5z" fill="currentColor"/></svg><span class="vh" data-i18n="view.slideR">Right</span></button>
+          <button type="button" data-d="d" title="Slide it one stud nearer" data-i18n-title="view.slideDTitle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19l-7-9h14z" fill="currentColor"/></svg><span class="vh" data-i18n="view.slideD">Nearer</span></button>
         </div>
-        <div class="lightbox" id="lightbox" hidden><canvas id="lbCanvas"></canvas><span class="lbno num" id="lbNo">1</span><span class="lbhint">Drag to turn &middot; wheel to zoom &middot; right-drag to move</span><div class="lbbar"><button class="btn sm" id="lbOut" type="button" title="Zoom out" aria-label="Zoom out">&minus;</button><span class="num" id="lbZoom">100%</span><button class="btn sm" id="lbIn" type="button" title="Zoom in" aria-label="Zoom in">+</button><button class="btn sm" id="lbClose" type="button" title="Close (Esc)" aria-label="Close">&times;</button></div></div>
-        <div class="nogl" id="nogl" hidden><h2>3D is not available</h2><p>This browser could not start 3D graphics (WebGL). Try another browser, or turn on hardware acceleration in its settings.</p></div>
+        <div class="lightbox" id="lightbox" hidden><canvas id="lbCanvas"></canvas><span class="lbno num" id="lbNo">1</span><span class="lbhint" data-i18n="lb.hint">Drag to turn &middot; wheel to zoom &middot; right-drag to move</span><div class="lbbar"><button class="btn sm" id="lbOut" type="button" title="Zoom out" aria-label="Zoom out" data-i18n-title="lb.out" data-i18n-aria="lb.out">&minus;</button><span class="num" id="lbZoom">100%</span><button class="btn sm" id="lbIn" type="button" title="Zoom in" aria-label="Zoom in" data-i18n-title="lb.in" data-i18n-aria="lb.in">+</button><button class="btn sm" id="lbClose" type="button" title="Close (Esc)" aria-label="Close" data-i18n-title="closeEsc" data-i18n-aria="close">&times;</button></div></div>
+        <div class="nogl" id="nogl" hidden><h2 data-i18n="nogl.title">3D is not available</h2><p data-i18n="nogl.text">This browser could not start 3D graphics (WebGL). Try another browser, or turn on hardware acceleration in its settings.</p></div>
       </div>
 
-      <div class="tray" id="tray" aria-label="Brick box">
+      <div class="tray" id="tray" aria-label="Brick box" data-i18n-aria="box.aria">
         <div class="hand" id="hand">
           <canvas id="handIcon" width="112" height="60" aria-hidden="true"></canvas>
           <div class="handtx"><b class="num" id="handCount">-</b><span class="vh" id="handName"></span></div>
           <div class="handbtns">
-            <button class="btn sm" id="turnBtn" type="button" title="Turn the brick in your hand (R)">Turn <kbd>R</kbd></button>
-            <button class="btn sm" id="flipBtn" type="button" title="Turn it upside down (F)">Flip <kbd>F</kbd></button>
+            <button class="btn sm" id="turnBtn" type="button" title="Turn the brick in your hand (R)" data-i18n-title="hand.turnTitle"><span data-i18n="hand.turn">Turn</span> <kbd>R</kbd></button>
+            <button class="btn sm" id="flipBtn" type="button" title="Turn it upside down (F)" data-i18n-title="hand.flipTitle"><span data-i18n="hand.flip">Flip</span> <kbd>F</kbd></button>
           </div>
-          <label class="switch sm" title="When on, the bricks the current step needs glow softly in the box"><input type="checkbox" id="helpFind"><span class="knob" aria-hidden="true"></span>Help me find it</label>
+          <label class="switch sm" title="When on, the bricks the current step needs glow softly in the box" data-i18n-title="hand.helpTitle"><input type="checkbox" id="helpFind"><span class="knob" aria-hidden="true"></span><span data-i18n="hand.help">Help me find it</span></label>
         </div>
         <div class="boxcol">
-          <div class="boxnav" id="boxNav" role="group" aria-label="Parts of the box" hidden></div>
-          <div class="box" id="box" role="group" aria-label="Bricks in the box"></div>
+          <div class="boxnav" id="boxNav" role="group" aria-label="Parts of the box" data-i18n-aria="box.navAria" hidden></div>
+          <div class="box" id="box" role="group" aria-label="Bricks in the box" data-i18n-aria="box.boxAria"></div>
         </div>
       </div>
     </section>
@@ -133,25 +136,26 @@
   <div class="overlay" id="start" hidden>
     <div class="card startcard" role="dialog" aria-modal="true" aria-labelledby="startTitle">
       <h1 id="startTitle"><span class="studs" aria-hidden="true"><i></i><i></i></span>Bricks World</h1>
-      <p class="lead">Build sets of buildings from bricks, step by step, with a picture booklet. Each set then stands in your city, and you can walk around inside it.</p>
+      <p class="lead" data-i18n="start.lead">Build sets of buildings from bricks, step by step, with a picture booklet. Each set then stands in your city, and you can walk around inside it.</p>
       <ol class="how3">
-        <li><canvas id="pic1" width="150" height="100" aria-hidden="true"></canvas><b>1. Look at the booklet</b><span>Each step shows the bricks it needs and the castle after it.</span></li>
-        <li><canvas id="pic2" width="150" height="100" aria-hidden="true"></canvas><b>2. Find the brick in the box</b><span>The box holds exactly the bricks this castle needs.</span></li>
-        <li><canvas id="pic3" width="150" height="100" aria-hidden="true"></canvas><b>3. Put it in place</b><span>Click (or tap) where the booklet picture shows it. Your set grows in your city.</span></li>
+        <li><canvas id="pic1" width="150" height="100" aria-hidden="true"></canvas><b data-i18n="start.s1">1. Look at the booklet</b><span data-i18n="start.s1t">Each step shows the bricks it needs and the castle after it.</span></li>
+        <li><canvas id="pic2" width="150" height="100" aria-hidden="true"></canvas><b data-i18n="start.s2">2. Find the brick in the box</b><span data-i18n="start.s2t">The box holds exactly the bricks this castle needs.</span></li>
+        <li><canvas id="pic3" width="150" height="100" aria-hidden="true"></canvas><b data-i18n="start.s3">3. Put it in place</b><span data-i18n="start.s3t">Click (or tap) where the booklet picture shows it. Your set grows in your city.</span></li>
       </ol>
       <div class="howkeys" id="howKeys" hidden>
-        <p><b>Booklet:</b> the arrows (or <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) turn the pages; click a step to work on it. "Chapters" opens the list of chapters. Click a castle picture to see it large.</p>
-        <p><b>Building:</b> drag to turn the view, wheel or pinch to zoom, middle-drag or two fingers to slide. <kbd>R</kbd> turns the brick in your hand, <kbd>F</kbd> flips it, the arrow keys slide it one stud (on a touch screen, small arrows slide the brick you just placed), <kbd>E</kbd> removes bricks (right-click also removes), <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. Hold <kbd>Alt</kbd> and click a brick to take another of the same from the box.</p>
-        <p><b>Wrong brick?</b> That is allowed. "Compare with the guide" shows what differs.</p>
-        <p><b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings.</p>
+        <p data-i18n-html="start.k1"><b>Booklet:</b> the arrows (or <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) turn the pages; click a step to work on it. "Chapters" opens the list of chapters. Click a castle picture to see it large.</p>
+        <p data-i18n-html="start.k2"><b>Building:</b> drag to turn the view, wheel or pinch to zoom, middle-drag or two fingers to slide. <kbd>R</kbd> turns the brick in your hand, <kbd>F</kbd> flips it, the arrow keys slide it one stud (on a touch screen, small arrows slide the brick you just placed), <kbd>E</kbd> removes bricks (right-click also removes), <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. Hold <kbd>Alt</kbd> and click a brick to take another of the same from the box.</p>
+        <p data-i18n-html="start.k3"><b>Wrong brick?</b> That is allowed. "Compare with the guide" shows what differs.</p>
+        <p data-i18n-html="start.k4"><b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings.</p>
       </div>
-      <button class="btn go big" id="startBtn" type="button">Start building</button>
-      <button class="linkbtn" id="lookBtn" type="button">Just look around the city</button>
+      <button class="btn go big" id="startBtn" type="button" data-i18n="start.start">Start building</button>
+      <button class="linkbtn" id="lookBtn" type="button" data-i18n="start.look">Just look around the city</button>
     </div>
   </div>
 
 
 <script src="vendor/three.min.js"></script>
+<script src="i18n.js"></script>
 <script src="core.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>

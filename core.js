@@ -1847,7 +1847,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     if (!v.every(isFinite)) return null;
     return { x: clamp(v[0], -50, CITY.size.w + 50), y: clamp(v[1], 0, GY), z: clamp(v[2], -50, CITY.size.d + 50), yaw: v[3] % (2 * Math.PI) };
   }
-  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1 };
+  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1 };
   function validId(id) { return typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_-]+$/.test(id); }
   function sanitize(s) {
     var d = defaultState();
@@ -1872,6 +1872,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     o.gfx = s.gfx === 'low' || s.gfx === 'high' ? s.gfx : 'auto';
     o.day = typeof s.day === 'boolean' ? s.day : true;
     o.city = cleanCity(s.city);
+    if (s.lang === 'tr' || s.lang === 'en') o.lang = s.lang;   // version 6: the player's language (absent: the game follows the browser)
     extras(s, o, KNOWN, 8000);
     return o;
   }
@@ -1931,6 +1932,157 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       waterWall: 24          // water cells are solid from layer 0 up to this layer: an invisible shore wall the figure cannot pass
     };
   })();
+  /* ---------------- Turkish (version 6) ----------------
+     Every text of the game data has a Turkish form beside it in `obj.tr` (read through BF.i18n.d(obj, field)).
+     `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
+  function setTr(obj, tr) { if (obj && typeof obj === 'object') Object.defineProperty(obj, 'tr', { value: tr, enumerable: false, configurable: true, writable: true }); return obj; }
+  var COLOR_TR = ['Beyaz sıva', 'Açık taş', 'Taş grisi', 'Koyu taş', 'Kum', 'Tuğla kırmızısı', 'Kiremit kırmızısı', 'Koyu ahşap', 'Siyah', 'Orman yeşili', 'Gök mavisi', 'Sarı',
+    'Kurşun grisi', 'Eski taş'];
+  COLORS.forEach(function (c, i) { if (COLOR_TR[i]) setTr(c, { name: COLOR_TR[i] }); });
+  var KIND_TR = {
+    brick: ['Tuğla', 'Tuğlalar'], column: ['Yuvarlak sütun', 'Yuvarlak sütunlar'], crenel: ['Mazgal', 'Mazgallar'], stair: ['Merdiven', 'Merdivenler'],
+    plate: ['Plaka', 'Plakalar'], tile: ['Düz karo', 'Düz karolar'], slope: ['Eğimli tuğla', 'Eğimli tuğlalar'], roof: ['Dik çatı', 'Dik çatılar'],
+    ridge: ['Mahya', 'Mahyalar'], cone: ['Koni', 'Koniler'], arch: ['Kemer', 'Kemerler'], window: ['Pencere', 'Pencereler'], door: ['Kapı', 'Kapılar'],
+    fence: ['Korkuluk', 'Korkuluklar'], torch: ['Duvar meşalesi', 'Duvar meşaleleri'], flag: ['Bayrak', 'Bayraklar'], corner: ['Kesik köşe', 'Kesik köşeler'],
+    dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
+    rail: ['Kavisli korkuluk', 'Kavisli korkuluklar']
+  };
+  Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
+  var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
+  // step titles are tooltips in the booklet; '#' stands for a number, in the same order in both languages; "(1 of 2)" becomes "(1/2)"
+  var STEP_TR = {
+    'The back base plates': 'Arkadaki taban plakaları', 'The front base plates': 'Öndeki taban plakaları', 'A sandy road through the gate': 'Kapıdan geçen kumlu yol',
+    'The road out front': 'Öndeki yol', 'The tower doorway': 'Kule kapısı', 'Course #: back and left walls': '#. sıra: arka ve sol duvarlar',
+    'Course #: front and right walls': '#. sıra: ön ve sağ duvarlar', 'Course #: tower walls': '#. sıra: kule duvarları', 'Three windows': 'Üç pencere',
+    'The two gate arches': 'İki kapı kemeri', 'The wall walk floor': 'Sur yolunun zemini', 'Finish the floor edges': 'Zeminin kenarlarını tamamla',
+    'Battlements over the gate': 'Kapının üstündeki mazgallar', 'Battlements on the left side': 'Sol taraftaki mazgallar', 'Railings at the back': 'Arkadaki korkuluklar',
+    'Stair base': 'Merdiven altlığı', 'Two flights of stairs': 'İki merdiven kolu', 'Course #: tower': '#. sıra: kule', 'The high window': 'Yüksek pencere',
+    'The pointed roof': 'Sivri çatı', 'Torches and a flag': 'Meşaleler ve bir bayrak',
+    'Three big plates': 'Üç büyük plaka', 'Three more behind them': 'Arkalarına üç tane daha', 'The back row': 'Arka sıra', 'The front strip': 'Ön şerit',
+    'The east strip and the corner': 'Doğu şeridi ve köşe', 'The road to the gate': 'Kapıya giden yol', 'South wall, course #': 'Güney duvarı, #. sıra',
+    'Front towers, course #': 'Ön kuleler, #. sıra', 'Windows in the front towers': 'Ön kulelerin pencereleri', 'West wall, course #': 'Batı duvarı, #. sıra',
+    'North-west tower, courses # and #': 'Kuzeybatı kulesi, #. ve #. sıra', 'Windows in the north-west tower': 'Kuzeybatı kulesinin pencereleri',
+    'North-west tower, course #': 'Kuzeybatı kulesi, #. sıra', 'North wall, course #': 'Kuzey duvarı, #. sıra',
+    'North-east tower, courses # and #': 'Kuzeydoğu kulesi, #. ve #. sıra', 'Windows in the north-east tower': 'Kuzeydoğu kulesinin pencereleri',
+    'North-east tower, course #': 'Kuzeydoğu kulesi, #. sıra', 'East wall, course #': 'Doğu duvarı, #. sıra', 'A round well: the first ring': 'Yuvarlak bir kuyu: ilk halka',
+    'The second ring and two posts': 'İkinci halka ve iki direk', 'A little roof over the well': 'Kuyunun üstüne küçük bir çatı',
+    'The other side of the well roof': 'Kuyu çatısının öbür yanı', 'Tower floors at the front': 'Öndeki kulelerin zeminleri', 'Back towers, course #': 'Arka kuleler, #. sıra',
+    'Tower floors at the back': 'Arkadaki kulelerin zeminleri', 'The road into the courtyard': 'Avluya giden yol', 'The road to the keep': 'İç kaleye giden yol',
+    'Stairs to the west wall: the base': 'Batı duvarına merdiven: altlık', 'Stairs to the west wall: two flights': 'Batı duvarına merdiven: iki kol',
+    'Stairs to the east wall: the base': 'Doğu duvarına merdiven: altlık', 'Stairs to the east wall: two flights': 'Doğu duvarına merdiven: iki kol',
+    'The keep door': 'İç kalenin kapısı', 'Keep, course #: front': 'İç kale, #. sıra: ön', 'Keep, course #: sides': 'İç kale, #. sıra: yanlar',
+    'Columns for the hall': 'Salonun sütunları', 'Windows of the hall': 'Salonun pencereleri', 'Stairs in the hall: the base': 'Salondaki merdiven: altlık',
+    'Stairs in the hall: two flights': 'Salondaki merdiven: iki kol', 'Arches over the columns': 'Sütunların üstündeki kemerler',
+    'The floor: the back strip': 'Zemin: arka şerit', 'The floor: the front, round the stairs': 'Zemin: ön taraf, merdivenin çevresi',
+    'Railings round the stairs': 'Merdivenin çevresine korkuluklar', 'Three doors: two to the wall walk, one to the terrace': 'Üç kapı: ikisi sur yoluna, biri terasa',
+    'Upper floor, course #: front': 'Üst kat, #. sıra: ön', 'Upper floor, course #: back and sides': 'Üst kat, #. sıra: arka ve yanlar', 'Upper windows': 'Üst pencereler',
+    'Battlements round the terrace': 'Terasın çevresine mazgallar', 'Battlements beside the keep': 'İç kalenin yanındaki mazgallar',
+    'The walkway over the gate': 'Kapının üstündeki geçit', 'Battlements on the west wall': 'Batı duvarındaki mazgallar', 'The walkway on the west wall': 'Batı duvarındaki geçit',
+    'Battlements on the east wall': 'Doğu duvarındaki mazgallar', 'The walkway on the east wall': 'Doğu duvarındaki geçit',
+    'The walkway west of the keep': 'İç kalenin batısındaki geçit', 'The walkway east of the keep': 'İç kalenin doğusundaki geçit',
+    'Steps up to the front towers': 'Ön kulelere çıkan basamaklar', 'Steps up to the back towers': 'Arka kulelere çıkan basamaklar',
+    'Battlements on the south-west tower': 'Güneybatı kulesindeki mazgallar', 'Battlements on the south-east tower': 'Güneydoğu kulesindeki mazgallar',
+    'Two flags': 'İki bayrak', 'Lookout: four columns': 'Gözetleme yeri: dört sütun', 'Lookout: railings': 'Gözetleme yeri: korkuluklar',
+    'Lookout: short columns on top': 'Gözetleme yeri: üstte kısa sütunlar', 'Lookout: the roof': 'Gözetleme yeri: çatı', 'Tall tower: two doors': 'Yüksek kule: iki kapı',
+    'Tall tower, course #': 'Yüksek kule, #. sıra', 'Tall tower: windows': 'Yüksek kule: pencereler', 'Tall tower: the slate roof': 'Yüksek kule: arduvaz çatı',
+    'Gables, row #': 'Alınlıklar, #. sıra', 'Roof, row #: back': 'Çatı, #. sıra: arka', 'Roof, row #: front': 'Çatı, #. sıra: ön', 'The tops of the gables': 'Alınlıkların tepeleri',
+    'The roof ridge': 'Çatı mahyası', 'Torches at the gates': 'Kapılara meşaleler', 'Flags on the keep': 'İç kaleye bayraklar',
+    'Two big plates in the back corner': 'Arka köşeye iki büyük plaka', 'Two more in front of them': 'Önlerine iki tane daha', 'The east side': 'Doğu tarafı',
+    'The front, and the path from the landing': 'Ön taraf ve iskeleden gelen yol', 'The path to the door': 'Kapıya giden yol', 'Two doors': 'İki kapı',
+    'Course #: the house': '#. sıra: alçak yapı', 'Course #: the tower': '#. sıra: kule', 'Stairs in the tower: the first flight': 'Kuledeki merdiven: ilk kol',
+    'Stairs in the tower: the second flight': 'Kuledeki merdiven: ikinci kol', 'Windows': 'Pencereler', 'The first floor of the tower': 'Kulenin birinci katı',
+    'The gable and the first roof row at the back': 'Alınlık ve arkada ilk çatı sırası', 'The first roof row at the front': 'Önde ilk çatı sırası',
+    'The second roof row at the back': 'Arkada ikinci çatı sırası', 'The second roof row at the front': 'Önde ikinci çatı sırası', 'The ridge': 'Mahya',
+    'Tower, course #: front and back': 'Kule, #. sıra: ön ve arka', 'Tower, course #: sides': 'Kule, #. sıra: yanlar', 'Stairs: the first flight': 'Merdiven: ilk kol',
+    'Stairs: the second flight': 'Merdiven: ikinci kol', 'Windows of the tower': 'Kulenin pencereleri', 'The second floor': 'İkinci kat', 'More windows': 'Yine pencereler',
+    'The last course': 'Son sıra', 'Brackets for the balcony': 'Balkon için konsollar', 'More brackets': 'Yine konsollar', 'The top of the tower': 'Kulenin tepesi',
+    'The balcony: front and back': 'Balkon: ön ve arka', 'The balcony: the sides': 'Balkon: yanlar', 'The railing': 'Korkuluk', 'Four angled corners': 'Dört kesik köşe',
+    'The sill and two doors to the balcony': 'Denizlik ve balkona açılan iki kapı', 'Tall corners': 'Uzun köşeler', 'Tall windows front and back': 'Önde ve arkada uzun pencereler',
+    'The top of the kiosk': 'Köşkün tepesi', 'The wide brim, and lamps by the door': 'Geniş saçak ve kapının yanına lambalar', 'The dome and the spire': 'Kubbe ve alem',
+    'The red flag, and bollards on the quay': 'Kırmızı bayrak ve rıhtıma babalar',
+    'Four big plates': 'Dört büyük plaka', 'The front': 'Ön taraf', 'The doorway and the back of the first course': 'Kapı ve ilk sıranın arkası',
+    'Two windows at the back': 'Arkada iki pencere', 'Two half rings over the doorway': 'Kapının üstüne iki yarım halka', 'A dark band of half rings': 'Yarım halkalardan koyu bir şerit',
+    'Eight arched windows': 'Sekiz kemerli pencere', 'Half rings over the windows': 'Pencerelerin üstüne yarım halkalar',
+    'The floor of the top storey, back half': 'En üst katın zemini, arka yarı', 'The floor of the top storey, front half': 'En üst katın zemini, ön yarı', 'The balcony': 'Balkon',
+    'Two doors to the balcony': 'Balkona açılan iki kapı', 'Windows at the front and back': 'Önde ve arkada pencereler', 'More windows above them': 'Onların üstüne yine pencereler',
+    'The wide ring of the roof': 'Çatının geniş halkası', 'The point of the roof and the gold tip': 'Çatının sivri ucu ve altın tepe', 'Two benches on the square': 'Meydana iki bank',
+    'Stone posts at the street': 'Sokak kenarına taş direkler'
+  };
+  // the storeys of Galata Kulesi share their step titles
+  [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat']].forEach(function (f) {
+    var e = f[0], t = f[1];
+    STEP_TR[e + ', lining #: back and left'] = t + ', #. iç sıra: arka ve sol'; STEP_TR[e + ', lining #: front and right'] = t + ', #. iç sıra: ön ve sağ';
+    STEP_TR[e + ': course # at the back'] = t + ': arkada #. sıra';
+    STEP_TR[e + ', stairs: the first flight'] = t + ', merdiven: ilk kol'; STEP_TR[e + ', stairs: the second flight'] = t + ', merdiven: ikinci kol';
+    STEP_TR[e + ': a flat ring on top'] = t + ': üste düz bir halka';
+    STEP_TR[e + ': the next floor, back half'] = t + ': üst katın zemini, arka yarı'; STEP_TR[e + ': the next floor, front half'] = t + ': üst katın zemini, ön yarı';
+    STEP_TR[e + ': half rings'] = t + ': yarım halkalar'; STEP_TR[e + ': quarter rings'] = t + ': çeyrek halkalar'; STEP_TR[e + ': half rings again'] = t + ': yine yarım halkalar';
+    STEP_TR[e + ': windows'] = t + ': pencereler'; STEP_TR[e + ': the last half rings'] = t + ': son yarım halkalar';
+  });
+  function stepTitleTr(title) {
+    var m = /^(.*) \((\d+) of (\d+)\)$/.exec(String(title)), base = m ? m[1] : String(title), nums = [];
+    var key = base.replace(/\d+/g, function (d) { nums.push(d); return '#'; });
+    var t = STEP_TR[key]; if (t == null) return null;
+    var i = 0; t = t.replace(/#/g, function () { return nums[i++]; });
+    return m ? t + ' (' + m[2] + '/' + m[3] + ')' : t;
+  }
+  var CHAPTER_TR = {
+    'Foundation': 'Temel', 'Walls': 'Duvarlar', 'Gate arch': 'Kapı kemeri', 'Wall walk': 'Sur yolu', 'Tower': 'Kule', 'Roof and details': 'Çatı ve detaylar',
+    'South wall and gate': 'Güney duvarı ve kapı', 'West wall': 'Batı duvarı', 'North wall': 'Kuzey duvarı', 'East wall and the well': 'Doğu duvarı ve kuyu',
+    'Corner towers': 'Köşe kuleleri', 'Courtyard': 'Avlu', 'Keep: the great hall': 'İç kale: büyük salon', 'Keep: the upper floor': 'İç kale: üst kat',
+    'Tower tops': 'Kule tepeleri', 'Keep roof and details': 'İç kale çatısı ve detaylar',
+    'The islet': 'Adacık', 'The ground floor': 'Zemin kat', 'The red roof': 'Kırmızı çatı', 'The tower': 'Kule', 'The top of the tower': 'Kulenin tepesi',
+    'The balcony': 'Balkon', 'The kiosk': 'Köşk', 'The dome and the flag': 'Kubbe ve bayrak',
+    'The square': 'Meydan', 'The first floor': 'Birinci kat', 'The second floor': 'İkinci kat', 'The arched windows': 'Kemerli pencereler', 'The top storey': 'En üst kat',
+    'The roof': 'Çatı'
+  };
+  var BUILDING_TR = {
+    gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
+      blurb: 'Yüksek kemerli, mazgallı bir sur yolu ve sivri kırmızı çatılı bir kulesi olan taş bir kale kapısı.' },
+    castle: { name: 'Küçük kale', nameAcc: 'Küçük kaleyi',
+      blurb: 'Dört köşe kulesi, bir kapısı, büyük salonlu ve dik kırmızı çatılı bir iç kalesi ve çepeçevre dolaşan bir sur yolu olan surlu bir kale.' },
+    kizkulesi: { name: 'Kız Kulesi', nameAcc: 'Kız Kulesi’ni',
+      blurb: 'Adacığının üstünde İstanbul’un Kız Kulesi: alçak beyaz bir yapı, çevresi balkonla dolanan sağlam bir taş kule, sekiz köşeli bir köşk ve kırmızı bayraklı kurşun bir kubbe.',
+      info: {
+        title: 'Kız Kulesi', subtitle: 'Üsküdar · İstanbul',
+        photoCredit: 'Fotoğraf 2021–2023 restorasyonundan önce çekildi',
+        facts: [['Nerede', 'Boğaz’da, Üsküdar’ın yaklaşık 200\u00a0m açığındaki bir adacıkta'], ['Yükseklik', 'Bayrak direğiyle birlikte 25 metreden yüksek'], ['Restorasyon', '2021–2023; yeniden ziyarete açık']],
+        text: [
+          'Kız Kulesi, İstanbul’un Avrupa ve Asya yakaları arasında, Boğaz’ın güney girişindeki küçücük bir adacıkta durur.',
+          'Adacık yaklaşık 2.400 yıldır kullanılıyor. Önce Karadeniz’den gelen gemiler için bir uğrak yeri oldu. 12. yüzyılda bir Bizans imparatoru buraya bir kule yaptırdı; boğazdan kimlerin geçeceğini denetlemek için kuleden karşı kıyıya bir zincir gerildi.',
+          'Osmanlılar döneminde önce gözetleme kulesi, sonra deniz feneri, 1829’da da karantina istasyonu oldu. Daha önceki kuleleri 1509’daki bir deprem ve 1721’deki bir yangın yıktı. Bugünkü taş kule 18. yüzyıldan kalmadır; Sultan II. Mahmud onu 1832’de onarttı.',
+          'Adını bir efsaneden alır. Bir imparatora, kızını bir yılanın öldüreceği söylenir; imparator da kızını korumak için onu bu kuleye kapatır. Ama bir meyve sepetine gizlenen yılan yine de kıza ulaşır.',
+          'Kule, iki yıllık bir restorasyonla ahşap balkonu ve kurşun kubbesiyle 19. yüzyıl başındaki görünümüne kavuştu ve Mayıs 2023’te yeniden açıldı.'
+        ]
+      } },
+    galata: { name: 'Galata Kulesi', nameAcc: 'Galata Kulesi’ni',
+      blurb: 'İstanbul’un Cenevizlilerden kalma yuvarlak kulesi: sade bir taş gövde, kemerli pencerelerden bir halka, çepeçevre bir balkon ve altın uçlu, dik, koyu bir külah.',
+      info: {
+        title: 'Galata Kulesi', subtitle: 'Beyoğlu · İstanbul',
+        photoCredit: 'Fotoğraf: A.Savin, WikiPhoto.Space',
+        facts: [['Nerede', 'Beyoğlu’nda, Haliç’e bakan bir tepede'], ['Yükseklik', 'Çatının ucuna kadar yaklaşık 63\u00a0m'], ['Yapım', '1348, Cenevizliler tarafından']],
+        text: [
+          'Galata Kulesi, Galata tepesinde Haliç’e, tarihî yarımadaya ve Boğaz’a bakan yuvarlak bir taş kuledir.',
+          'Cenevizli tüccarlar onu 1348’de, ticaret kolonilerini çevreleyen surların en yüksek noktası olarak yaptı. Ona İsa Kulesi adını verdiler; kule, şehrin en yüksek yapısıydı. Duvarlarının kalınlığı neredeyse dört metredir.',
+          'Osmanlı döneminde bekçiler buradan, aşağıdaki ahşap şehirde çıkan yangınları gözlerdi. Kule yangınlardan ve fırtınalardan birçok kez zarar gördü: 1875’te bir fırtına külah biçimli çatıyı yıktı ve kule, çatısı 1960’larda yeniden yapılana kadar doksan yıl çatısız kaldı.',
+          'Ünlü bir hikâyeye göre 17. yüzyılda Hezârfen Ahmed Çelebi, kendi yaptığı kanatlarla kulenin tepesinden atladı ve Boğaz’ın üzerinden süzülerek Üsküdar’a ulaştı.',
+          'Kule, 2020’deki restorasyonun ardından müze olarak yeniden açıldı. Çatının altındaki dar balkondan bütün İstanbul’u görebilirsin.'
+        ]
+      } }
+  };
+  BUILDINGS.forEach(function (b) {
+    var t = BUILDING_TR[b.id]; if (!t) return;
+    setTr(b, { name: t.name, nameAcc: t.nameAcc, blurb: t.blurb });
+    if (b.info && t.info) setTr(b.info, t.info);
+    b.chapters.forEach(function (ch) {
+      if (CHAPTER_TR[ch.name]) setTr(ch, { name: CHAPTER_TR[ch.name] });
+      ch.steps.forEach(function (st) { var tt = stepTitleTr(st.title); if (tt) setTr(st, { title: tt }); });
+    });
+  });
+  var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
+    'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)' };
+  CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
+
   function plotAt(x, z) {
     for (var i = 0; i < CITY.plots.length; i++) { var p = CITY.plots[i]; if (x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d) return p; }
     return null;
@@ -2027,7 +2179,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 4: the generator behind the Kiz Kulesi data (tests try layouts with it)
     _makeKizKulesi: makeKizKulesi,
     // version 5: curved pieces (render draws them from these specs)
-    curveSpec: curveSpec, CURVE: CURVE, _makeGalata: makeGalata
+    curveSpec: curveSpec, CURVE: CURVE, _makeGalata: makeGalata,
+    // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
+    GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

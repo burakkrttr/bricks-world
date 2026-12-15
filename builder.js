@@ -34,6 +34,15 @@ window.BF = window.BF || {};
 
   // ================================================================ small helpers
   function $(id) { return document.getElementById(id); }
+  // ---- version 6: every text through BF.i18n (i18n.js); L() keeps a note's text as a function, so it follows a language switch
+  var I = BF.i18n || null;
+  function T(k, v) { return I ? I.t(k, v) : k; }
+  function TN(k, n, v) { return I ? I.tn(k, n, v) : k; }
+  function D(o, f) { return I ? I.d(o, f) : (o ? o[f] : ''); }
+  function L(k, v) { return function () { return T(k, v); }; }
+  function isTr() { return !!I && I.lang() === 'tr'; }
+  function low(x) { return I ? I.lower(x) : String(x).toLowerCase(); }
+  function txt(x) { return typeof x === 'function' ? x() : x; }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function has(o, f) { return !!o && typeof o[f] === 'function'; }
@@ -48,7 +57,7 @@ window.BF = window.BF || {};
   }
   function colors() { return (C && Array.isArray(C.COLORS) && C.COLORS.length) ? C.COLORS : [{ name: 'Light stone', hex: '#c9c3b6' }]; }
   function colHex(i) { var c = colors()[i] || colors()[0]; return c.hex; }
-  function colName(i) { var c = colors()[i] || colors()[0]; return String(c.name || '').toLowerCase(); }
+  function colName(i) { var c = colors()[i] || colors()[0]; return low(D(c, 'name') || ''); }
   function isNarrow() { try { return window.matchMedia('(max-width:760px)').matches; } catch (e) { return false; } }
   function reduceMotion() { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } }
   function tapWord() { return pointer.type === 'touch' ? 'Tap' : 'Click'; }
@@ -82,16 +91,16 @@ window.BF = window.BF || {};
   }
   function footTxt(s) { var a = Math.min(s[0], s[2]), b = Math.max(s[0], s[2]); return a + 'x' + b; }
   function hTxt(sy) {
-    if (sy % BS === 0) { var n = sy / BS; return n + (n === 1 ? ' brick' : ' bricks') + ' tall'; }
-    return sy + (sy === 1 ? ' plate' : ' plates') + ' tall';
+    if (sy % BS === 0) { var n = sy / BS; return TN('piece.tallB', n); }
+    return TN('piece.tallP', sy);
   }
   function needsH(K, s) { var f = footTxt(s); return sizesOf(K).some(function (t) { return footTxt(t) === f && t[1] !== s[1]; }); }
-  function kname(K) { return String((K && (K.name || K.id)) || 'piece').toLowerCase(); }
+  function kname(K) { return low(String((K && (D(K, 'name') || K.id)) || 'piece')); }
   function sizeTxt(K, s) { return footTxt(s) + (needsH(K, s) ? ', ' + hTxt(s[1]) : ''); }
   // "2x4 brick", "1x1 column (2 bricks tall)"
-  function pieceName(k, s) { var K = kind(k); return footTxt(s) + ' ' + kname(K) + (needsH(K, s) ? ' (' + hTxt(s[1]) + ')' : ''); }
+  function pieceName(k, s) { var K = kind(k); return T('piece.name', { size: footTxt(s), kind: kname(K) }) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : ''); }
   // "2x4 light stone brick"
-  function pieceNameC(k, s, c) { var K = kind(k); return footTxt(s) + ' ' + (K && K.colorable === false ? '' : colName(c) + ' ') + kname(K) + (needsH(K, s) ? ' (' + hTxt(s[1]) + ')' : ''); }
+  function pieceNameC(k, s, c) { var K = kind(k); if (K && K.colorable === false) return pieceName(k, s); return T('piece.nameC', { size: footTxt(s), colour: colName(c), kind: kname(K) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : '') }); }
   function art(s, k) { if (k && /s$/.test(kname(kind(k)))) return 'the '; return /^(8|11|18|80)/.test(String(s)) ? 'an ' : 'a '; }   // "the 2x3 stairs"
   function defaultSizeIdx(K) {
     var ss = sizesOf(K), best = 0, bd = 1e9;
@@ -230,7 +239,7 @@ window.BF = window.BF || {};
   function soundUnlock() { try { if (BF.sound && BF.sound.unlock) BF.sound.unlock(); } catch (e) {} soundApply(); }
   function soundApply() {
     try { if (BF.sound && BF.sound.setEnabled) BF.sound.setEnabled(!!state.sound); } catch (e) {}
-    [el.soundBtn, el.homeSound].forEach(function (b) { if (b) { b.setAttribute('aria-pressed', String(!!state.sound)); b.title = state.sound ? 'Sound is on (click to turn it off)' : 'Sound is off (click to turn it on)'; } });
+    [el.soundBtn, el.homeSound].forEach(function (b) { if (b) { b.setAttribute('aria-pressed', String(!!state.sound)); b.title = T(state.sound ? 'sound.on' : 'sound.off'); } });
   }
 
   // ================================================================ storage
@@ -270,6 +279,8 @@ window.BF = window.BF || {};
     if (!s && has(C, 'defaultState')) { try { s = C.defaultState(); } catch (e) { s = null; } }
     if (!s || typeof s !== 'object') s = { v: 2, current: 'gatehouse', sets: {}, seenStart: false, sound: true, gfx: 'auto', day: true, city: null };
     state = toV2(s);
+    // version 6: the player's language, else the browser's (an old save has no lang)
+    if (I) I.setLang(state.lang === 'tr' || state.lang === 'en' ? state.lang : I.browserLang(), true);
     var u = raw && raw.ui && typeof raw.ui === 'object' ? raw.ui : {};
     ui.help = !!u.help; ui.compare = !!u.compare;
     savedUI = { sets: u.sets && typeof u.sets === 'object' ? u.sets : {} };
@@ -920,7 +931,7 @@ window.BF = window.BF || {};
     var p = sub.pieces[i], d = slideDir(sx, sz), q = clone(p), ok = false;
     q.x += d[0]; q.z += d[1];
     if (inVolume(q)) { try { ok = !!C.canPlace(sub.pieces.slice(0, i), q, building); } catch (e) { ok = false; } }
-    if (!ok) { snd('error'); setNote('No room there.', 'info'); return; }
+    if (!ok) { snd('error'); setNote(L('note.noRoom'), 'info'); return; }
     edit(function () { sub.pieces[i] = q; });
     lastPlaced = JSON.stringify(q); setNote(null); snd('place');
     updateSlidePad();
@@ -1142,7 +1153,7 @@ window.BF = window.BF || {};
         var col = pointer.alt ? 0x2a66b8 : 0xd94a2c;
         gl.rmBox.children.forEach(function (c) { c.material.color.setHex(col); });
         el.view.classList.add('onpiece');
-        setLabel({ p: p, text: (pointer.alt ? 'Take another: ' : 'Remove: ') + pieceName(p.k, baseOf(p)), sub: pointer.alt ? leftOf(partKeyOf(p)) + 'x left in the box' : colName(p.c), cls: pointer.alt ? '' : 'rm' });
+        setLabel({ p: p, text: T(pointer.alt ? 'lbl.take' : 'lbl.remove', { name: pieceName(p.k, baseOf(p)) }), sub: pointer.alt ? T('lbl.left', { n: leftOf(partKeyOf(p)) }) : colName(p.c), cls: pointer.alt ? '' : 'rm' });
       } else { hover = null; gl.rmBox.visible = false; el.view.classList.remove('onpiece'); setLabel(null); }
       dirty.render = true;
       return;
@@ -1150,22 +1161,22 @@ window.BF = window.BF || {};
     gl.rmBox.visible = false; el.view.classList.remove('onpiece');
     var H = targetAt(pointer.x, pointer.y);
     hover = H;
-    var hn = H && H.turnIt ? { text: 'Turn it (R)', cls: 'warn', step: sub.step, part: null } : null;
-    if ((hn ? hn.text : '') !== (hoverNote ? hoverNote.text : '')) { hoverNote = hn; renderStatus(); }
+    var hn = H && H.turnIt ? { text: L('lbl.turnIt'), key: 'turnIt', cls: 'warn', step: sub.step, part: null } : null;
+    if ((hn ? hn.key : '') !== (hoverNote ? hoverNote.key : '')) { hoverNote = hn; renderStatus(); }
     if (!H) { showGhost(null); setLabel(null); return; }
     showGhost(H.g, H.bad);
     dbg.lastGhost = H.g ? clone(H.g) : null;
     if (H.mode === 'outline') {
-      var E = H.o.E, need = 'Needs: ' + pieceName(E.k, baseOf(E)), subT = colName(E.c), cls = '';
-      if (H.bad) { subT = H.exact ? 'Another brick is in the way' : 'Your ' + pieceName(sel.k, curBase()) + ' does not fit here'; cls = 'warn'; }
-      else if (!H.exact) { subT = 'You have ' + art(footTxt(curBase()), sel.k) + pieceName(sel.k, curBase()) + ' (it can still go here)'; cls = 'warn'; }
-      else if (curColor() !== E.c) { subT = 'In ' + colName(E.c) + ' (you have ' + colName(curColor()) + ')'; cls = 'warn'; }
+      var E = H.o.E, need = T('lbl.needs', { name: pieceName(E.k, baseOf(E)) }), subT = colName(E.c), cls = '';
+      if (H.bad) { subT = H.exact ? T('lbl.inWay') : T('lbl.noFit', { name: pieceName(sel.k, curBase()) }); cls = 'warn'; }
+      else if (!H.exact) { subT = T('lbl.youHave', { art: art(footTxt(curBase()), sel.k), name: pieceName(sel.k, curBase()) }); cls = 'warn'; }
+      else if (curColor() !== E.c) { subT = T('lbl.inColour', { colour: colName(E.c), mine: colName(curColor()) }); cls = 'warn'; }
       setLabel({ p: E, text: need, sub: subT, cls: cls });
     } else if (H.over) {
       var E2 = H.over.E;
-      setLabel({ p: E2, text: 'Needs: ' + pieceName(E2.k, baseOf(E2)), sub: H.turnIt ? 'Turn it (R)' : colName(E2.c), cls: 'warn' });
+      setLabel({ p: E2, text: T('lbl.needs', { name: pieceName(E2.k, baseOf(E2)) }), sub: H.turnIt ? T('lbl.turnIt') : colName(E2.c), cls: 'warn' });
     } else if (H.bad) {
-      setLabel({ p: H.g, text: 'No room here', sub: '', cls: 'warn' });
+      setLabel({ p: H.g, text: T('lbl.noRoom'), sub: '', cls: 'warn' });
     } else setLabel(null);
   }
   // one HTML label pinned above a piece, kept inside the view
@@ -1214,23 +1225,23 @@ window.BF = window.BF || {};
   // the amber note: short, with a picture of the brick the spot needs
   function diffText(E, g) {
     var eb = baseOf(E), gb = baseOf(g);
-    if (!sameKindSize(g.k, gb, E)) return 'This spot needs this brick (' + pieceNameC(E.k, eb, E.c) + ').';
+    if (!sameKindSize(g.k, gb, E)) return T('diff.needs', { name: pieceNameC(E.k, eb, E.c) });
     if (!sameBox(boxOf(g), boxOf(E)) || (g.r | 0) !== (E.r | 0) || (g.u | 0) !== (E.u | 0)) {
-      if (!sameBox(boxOf(g), boxOf(E)) || kind(E.k).rot === 4 || (g.u | 0) !== (E.u | 0)) return 'Right brick, turned the other way. Turn it (R).';
+      if (!sameBox(boxOf(g), boxOf(E)) || kind(E.k).rot === 4 || (g.u | 0) !== (E.u | 0)) return T('diff.turned');
     }
-    if (g.x !== E.x || g.y !== E.y || g.z !== E.z) return 'Right brick, but it sits off its outline.';
-    if (g.c !== E.c) return 'Other colour: the booklet shows ' + colName(E.c) + '.';
+    if (g.x !== E.x || g.y !== E.y || g.z !== E.z) return T('diff.off');
+    if (g.c !== E.c) return T('diff.colour', { colour: colName(E.c) });
     return '';
   }
   function placeFromHover(H) {
-    if (sel.none) { snd('error'); setNote('Take a brick from the box first.', 'info'); return false; }
+    if (sel.none) { snd('error'); setNote(L('note.takeFirst'), 'info'); return false; }
     if (!H || !H.g) return false;
     if (leftOf(selKey()) <= 0) { snd('error'); noneLeft(selKey()); return false; }
     var g = clone(H.g);
     if (H.bad || !fits(g)) {
       snd('error');
-      if (H.mode === 'outline') setNote('Another brick is in the way on this outline. Remove it first.', 'warn', H.o.E);
-      else setNote('No room there.', 'warn');
+      if (H.mode === 'outline') setNote(L('note.outlineBlocked'), 'warn', H.o.E);
+      else setNote(L('note.noRoom'), 'warn');
       return false;
     }
     var stepWasOk = stepSt(sub.step).ok;
@@ -1245,11 +1256,11 @@ window.BF = window.BF || {};
     } else if (!SHOW_PLACES) {
       snd('place'); setNote(null);          // no hints about where a brick belongs
     } else if (m) {
-      snd('place'); setNote(diffText(m.E, g), 'warn', m.E);
+      snd('place'); setNote(function () { return diffText(m.E, g); }, 'warn', m.E);
     } else {
       var E = overlappedExpected(g, H.mode === 'outline' ? H.o.E : (H.over ? H.over.E : null));
       snd('place');
-      if (E) setNote(diffText(E, g), 'warn', E);
+      if (E) setNote(function () { return diffText(E, g); }, 'warn', E);
       else setNote(null);
     }
     if (leftOf(selKey()) <= 0) pulse(el.handCount);
@@ -1266,7 +1277,7 @@ window.BF = window.BF || {};
   function pickFrom(p) {
     if (!p || !kind(p.k)) return;
     var key = partKeyOf(p);
-    if (!invByKey[key]) { snd('error'); setNote('That brick is not in this box.', 'info'); return; }
+    if (!invByKey[key]) { snd('error'); setNote(L('note.notInBox'), 'info'); return; }
     if (leftOf(key) <= 0) { snd('error'); noneLeft(key); return; }
     selectTile(key);
   }
@@ -1304,7 +1315,7 @@ window.BF = window.BF || {};
   function entryName(e) { return pieceNameC(e.k, [e.sx, e.sy, e.sz], e.c); }
   function noneLeft(key) {
     var e = invByKey[key]; if (!e) return;
-    setNote((e.count === 1 ? 'The only one is placed.' : 'All ' + e.count + ' are placed.') + ' If one is in the wrong spot, press Compare.', 'info', { k: e.k, sx: e.sx, sy: e.sy, sz: e.sz, r: 0, u: 0, c: e.c });
+    setNote(function () { return TN('note.noneLeft', e.count); }, 'info', { k: e.k, sx: e.sx, sy: e.sy, sz: e.sz, r: 0, u: 0, c: e.c });
     pulse(el.compareBtn);
   }
   function makeTile(e) {
@@ -1331,7 +1342,7 @@ window.BF = window.BF || {};
         if (groups.indexOf(g) >= 2) g = groups.slice(2).join(', ');   // the few roof, gate and detail parts share one block
         if (g !== cur) {
           cur = g;
-          var wrap = mk('div', 'bgroup'); wrap.title = g; wrap.dataset.g = groups.indexOf(g);
+          var wrap = mk('div', 'bgroup'); wrap.title = groups.indexOf(g) >= 0 ? groupName(g) : groups.slice(2).map(groupName).join(', '); wrap.dataset.g = groups.indexOf(g);
           grid = mk('div', 'bgrid'); wrap.appendChild(grid); box.appendChild(wrap);
         }
         grid.appendChild(makeTile(e));
@@ -1341,6 +1352,8 @@ window.BF = window.BF || {};
     updateBox();
   }
   function plural(n) { n = String(n || ''); return /s$/.test(n) ? n : n + 's'; }
+  function kplural(k) { var K = kind(k); if (!K) return k; return isTr() && K.tr && K.tr.plural ? K.tr.plural : plural(K.name); }
+  function groupName(g) { if (g === 'Other') return T('box.other'); return isTr() && C && C.GROUPS_TR && C.GROUPS_TR[g] ? C.GROUPS_TR[g] : g; }
   function renderBigBox() {
     var box = el.box, groups = Array.isArray(C.GROUPS) ? C.GROUPS : [], secs = [], bySec = {};
     inv.forEach(function (e) {
@@ -1359,7 +1372,7 @@ window.BF = window.BF || {};
         cols.sort(function (a, b) { return a - b; });
         for (var c0 = 0; c0 < cols.length; c0 += 4) {
           var part = cols.slice(c0, c0 + 4), here = sizes.filter(function (sk) { return KD.list.some(function (e) { return part.indexOf(e.c) >= 0 && e.sx + 'x' + e.sy + 'x' + e.sz === sk; }); });
-          var blk = mk('div', 'bgroup cap'), cap = mk('span', 'bcap', plural(kind(KD.k) ? kind(KD.k).name : KD.k)); blk.appendChild(cap);
+          var blk = mk('div', 'bgroup cap'), cap = mk('span', 'bcap', kplural(KD.k)); blk.appendChild(cap);
           var grid = mk('div', 'bmat'); grid.style.gridTemplateColumns = 'repeat(' + here.length + ', auto)';
           part.forEach(function (c) {
             here.forEach(function (sk) {
@@ -1372,13 +1385,13 @@ window.BF = window.BF || {};
       });
       if (misc.length) {
         var mk2 = []; misc.forEach(function (e) { if (mk2.indexOf(e.k) < 0) mk2.push(e.k); });
-        var blk = mk('div', 'bgroup cap'); blk.appendChild(mk('span', 'bcap', mk2.length === 1 ? plural(kind(mk2[0]) ? kind(mk2[0]).name : mk2[0]) : mk2.length === 2 ? mk2.map(function (k) { return plural(kind(k) ? kind(k).name : k); }).join(', ') : S.g));
+        var blk = mk('div', 'bgroup cap'); blk.appendChild(mk('span', 'bcap', mk2.length === 1 ? kplural(mk2[0]) : mk2.length === 2 ? mk2.map(kplural).join(', ') : groupName(S.g)));
         var grid = mk('div', 'bgrid'); misc.forEach(function (e) { grid.appendChild(makeTile(e)); });
         blk.appendChild(grid); sec.appendChild(blk);
       }
       if (el.boxNav) {
-        var nb = mk('button', 'bnav', S.g); nb.type = 'button'; nb.dataset.sec = si;
-        nb.title = 'Show the ' + S.g.toLowerCase() + ' in the box';
+        var nb = mk('button', 'bnav', groupName(S.g)); nb.type = 'button'; nb.dataset.sec = si;
+        nb.title = T('box.navTitle', { group: low(groupName(S.g)) });
         nb.addEventListener('click', function () { var t = box.querySelector('.bsec[data-sec="' + si + '"]'); if (t) scrollBoxTo(t.offsetLeft - 4); snd('click'); });
         el.boxNav.appendChild(nb);
       }
@@ -1407,7 +1420,7 @@ window.BF = window.BF || {};
       var c = b.querySelector('.cnt'); if (c.textContent !== n + 'x') c.textContent = n + 'x';
       b.classList.toggle('empty', n <= 0);
       b.setAttribute('aria-disabled', String(n <= 0));
-      b.setAttribute('aria-label', entryName(invByKey[k]) + ', ' + n + ' left');
+      b.setAttribute('aria-label', T('box.tileAria', { name: entryName(invByKey[k]), n: n }));
       b.setAttribute('aria-pressed', String(k === key));
       b.classList.toggle('need', !!need[k] && n > 0);
     });
@@ -1430,13 +1443,13 @@ window.BF = window.BF || {};
     setNote(null);
   }
   function turn() {
-    if (sel.none) { setNote('Take a brick from the box first.', 'info'); return; }
-    var n = rotN(curKind()); if (n < 2) { setNote('This piece looks the same every way round.', 'info'); return; }
+    if (sel.none) { setNote(L('note.takeFirst'), 'info'); return; }
+    var n = rotN(curKind()); if (n < 2) { setNote(L('note.sameAllWays'), 'info'); return; }
     sel.r = (curRot() + 1) % n; lastOri[selKey()] = [sel.r, sel.u]; selChanged(false); snd('click');
   }
   function flip() {
-    if (sel.none) { setNote('Take a brick from the box first.', 'info'); return; }
-    var K = curKind(); if (!K || !K.flip) { setNote('This piece cannot be turned upside down.', 'info'); return; }
+    if (sel.none) { setNote(L('note.takeFirst'), 'info'); return; }
+    var K = curKind(); if (!K || !K.flip) { setNote(L('note.noFlip'), 'info'); return; }
     sel.u = sel.u ? 0 : 1; lastOri[selKey()] = [sel.r, sel.u]; selChanged(false); snd('click');
   }
   function selChanged(kindChanged) {
@@ -1473,10 +1486,10 @@ window.BF = window.BF || {};
       sizeCanvas(el.handIcon, 112, 60);
       var cx = el.handIcon.getContext('2d'); if (cx) cx.clearRect(0, 0, el.handIcon.width, el.handIcon.height);
       el.hand.classList.add('none');
-      el.handCount.textContent = 'Take a brick from the box';
-      el.handName.textContent = 'Nothing in hand';
+      el.handCount.textContent = T('hand.take');
+      el.handName.textContent = T('hand.nothing');
       el.turnBtn.disabled = true; el.flipBtn.disabled = true;
-      el.hand.setAttribute('aria-label', 'Nothing in hand');
+      el.hand.setAttribute('aria-label', T('hand.nothing')); el.hand.removeAttribute('title');
       return;
     }
     el.hand.classList.remove('none');
@@ -1485,13 +1498,13 @@ window.BF = window.BF || {};
     icon(el.handIcon, sel.k, colHex(curColor()), s, curRot(), curFlip());
     el.handCount.textContent = n + 'x';
     el.handCount.classList.toggle('zero', n <= 0);
-    el.handName.textContent = 'In hand: ' + pieceNameC(sel.k, curBase(), curColor());
+    el.handName.textContent = T('hand.in', { name: pieceNameC(sel.k, curBase(), curColor()) });
     var K = curKind();
     el.turnBtn.disabled = rotN(K) < 2;
     el.flipBtn.disabled = !(K && K.flip);
     el.flipBtn.setAttribute('aria-pressed', String(!!curFlip()));
-    el.hand.title = pieceNameC(sel.k, curBase(), curColor()) + ' (' + n + ' left in the box)';
-    el.hand.setAttribute('aria-label', 'In hand: ' + pieceNameC(sel.k, curBase(), curColor()) + ', ' + n + ' left');
+    el.hand.title = T('hand.title', { name: pieceNameC(sel.k, curBase(), curColor()), n: n });
+    el.hand.setAttribute('aria-label', T('hand.aria', { name: pieceNameC(sel.k, curBase(), curColor()), n: n }));
   }
   // "Show me this brick": scroll the box to the tile and pulse it once, without taking it
   function showMe(E) {
@@ -1636,15 +1649,15 @@ window.BF = window.BF || {};
     if (!state) return;
     var p = steps.length ? prog() : null;
     var onPlate = SHOW_DONE && p ? p.placed : sub.pieces.length;   // without completed signs: simply how many bricks are out of the box
-    el.progBricks.textContent = p ? onPlate + ' of ' + p.total : String(sub.pieces.length);
+    el.progBricks.textContent = p ? T('top.prog', { n: onPlate, total: p.total }) : String(sub.pieces.length);
     el.progBar.style.width = p && p.total ? Math.min(100, Math.round(100 * onPlate / p.total)) + '%' : '0%';
     updateBox(); renderHand();
     if (!building || !steps.length) { el.rows.innerHTML = ''; el.pageNo.textContent = ''; renderStatus(); return; }
     var pg = curPage(), np = pageCount();
-    el.pageNo.textContent = 'Page ' + (pg + 1) + ' of ' + np;
+    el.pageNo.textContent = T('book.page', { p: pg + 1, n: np });
     el.pagePrev.disabled = pg <= 0; el.pageNext.disabled = pg >= np - 1;
     if (isNarrow() && !ui.finish) {   // phones show one step at a time and the arrows move by step
-      el.pageNo.textContent = 'Step ' + (sub.step + 1) + ' of ' + steps.length;
+      el.pageNo.textContent = T('book.step', { s: sub.step + 1, n: steps.length });
       el.pagePrev.disabled = sub.step <= 0; el.pageNext.disabled = false;
     }
     el.finish.hidden = !ui.finish; el.rows.hidden = !!ui.finish;
@@ -1660,18 +1673,18 @@ window.BF = window.BF || {};
     var ch = building.chapters[P.ci];
     el.chStrip.hidden = !P.first;
     el.chStrip.innerHTML = '';
-    el.chStrip.appendChild(mk('b', 'num', String(P.ci + 1))); el.chStrip.appendChild(mk('span', null, ch.name || ''));
+    el.chStrip.appendChild(mk('b', 'num', String(P.ci + 1))); el.chStrip.appendChild(mk('span', null, D(ch, 'name') || ''));
     el.rows.innerHTML = '';
     el.rows.className = 'rows n' + P.steps.length;
     P.steps.forEach(function (n) {
       var S = steps[n], row = mk('div', 'srow'); row.dataset.s = n;
       row.tabIndex = 0; row.setAttribute('role', 'button');
-      row.title = 'Step ' + (n + 1) + ': ' + (S.s.title || '');
+      row.title = T('book.rowTitle', { n: n + 1, title: D(S.s, 'title') || '' });
       var no = mk('span', 'sno num', String(n + 1)); row.appendChild(no);
       var box = mk('div', 'pbox');
       partGroups(S, stepSt(n)).forEach(function (g, gi) {
         var E = g.E, it = mk('button', 'pt'); it.type = 'button'; it.dataset.g = gi;
-        it.title = pieceNameC(E.k, g.base, E.c) + ' (click: show it in the box)';
+        it.title = T('book.partTitle', { name: pieceNameC(E.k, g.base, E.c) });
         var cv = mk('canvas'); sizeCanvas(cv, 72, 42); it.appendChild(cv);
         it.appendChild(mk('span', 'dim num', footTxt(g.base).replace('x', '\u00d7')));
         it.appendChild(mk('b', 'num', g.idx.length + 'x'));
@@ -1682,12 +1695,12 @@ window.BF = window.BF || {};
       });
       row.appendChild(box);
       var pic = mk('button', 'mpic' + (pics[n] && pics[n].url !== 'none' ? '' : ' loading')); pic.type = 'button';
-      pic.title = 'See it large and zoom in';
-      var img = mk('img'); img.dataset.s = n; img.alt = 'The castle after step ' + (n + 1);
+      pic.title = T('book.picTitle');
+      var img = mk('img'); img.dataset.s = n; img.alt = T('book.picAlt', { n: n + 1 });
       if (pics[n] && pics[n].url !== 'none') img.src = pics[n].url;
       pic.appendChild(img);
       var mg = mk('span', 'magsym'); mg.innerHTML = MAG_SVG; mg.setAttribute('aria-hidden', 'true'); pic.appendChild(mg);
-      if (viewOf(n).turned) { var t = mk('span', 'turnsym'); t.innerHTML = TURN_SVG; t.title = 'The castle is turned'; pic.appendChild(t); }
+      if (viewOf(n).turned) { var t = mk('span', 'turnsym'); t.innerHTML = TURN_SVG; t.title = T('book.turned'); pic.appendChild(t); }
       pic.addEventListener('click', function (ev) { ev.stopPropagation(); if (n !== sub.step) goStep(n); openLightbox(n); });
       row.appendChild(pic);
       row.addEventListener('click', function () { if (n !== sub.step) goStep(n); });
@@ -1739,21 +1752,21 @@ window.BF = window.BF || {};
   }
   function renderFinish(p) {
     var m = p.match || 0, pct = m >= 0.9999 ? 100 : Math.min(99, Math.floor(100 * m));   // 100% only when every brick matches
-    el.finPct.textContent = pct + '%';
+    el.finPct.textContent = T('pct', { n: pct });
     el.finBar.style.width = pct + '%';
     var right = 0, col = 0, miss = 0;
     steps.forEach(function (S, i) { var st = stepSt(i); right += st.done.length; col += st.colour.length; miss += st.missing.length; });
-    var nm = shortName(building);
-    el.finTitle.textContent = pct >= 100 ? 'Perfect! Your ' + nm + ' is finished.' : 'Your ' + nm + ' is finished!';
+    var nm = isTr() ? D(building, 'name') : shortName(building);
+    el.finTitle.textContent = T(pct >= 100 ? 'fin.perfect' : 'fin.done', { name: nm });
     el.finList.innerHTML = '';
-    var lines = ['✓ ' + right + ' of ' + p.total + ' bricks exactly as in the booklet'];
-    if (col) lines.push(col + (col === 1 ? ' brick' : ' bricks') + ' in another colour');
+    var lines = [T(right ? 'fin.right' : 'fin.right0', { n: right, total: p.total })];
+    if (col) lines.push(TN('fin.colour', col));
     var df = { missing: [], extra: [] };
     if (has(C, 'differences')) { try { df = C.differences(building, sub.pieces); } catch (e) {} }
     var moved = Math.min(miss, df.extra.length), absent = miss - moved, spare = df.extra.length - moved;
-    if (moved) lines.push(moved + (moved === 1 ? ' brick is' : ' bricks are') + ' in a different place or turned differently');
-    if (absent) lines.push(absent + (absent === 1 ? ' brick' : ' bricks') + ' from the booklet not placed');
-    if (spare > 0) lines.push(spare + (spare === 1 ? ' brick' : ' bricks') + ' not in the booklet');
+    if (moved) lines.push(TN('fin.moved', moved));
+    if (absent) lines.push(TN('fin.absent', absent));
+    if (spare > 0) lines.push(TN('fin.spare', spare));
     lines.forEach(function (l) { el.finList.appendChild(mk('li', null, l)); });
     // which ones: the part and its booklet step; a click opens that page
     if (df.missing.length) {
@@ -1763,13 +1776,13 @@ window.BF = window.BF || {};
         var E = building.pieces[bi], si = stepOfPiece[bi]; if (!E || si == null) return;
         var li = mk('li', 'findiff'), bt = mk('button', 'finstep'); bt.type = 'button';
         var cv = mk('canvas'); sizeCanvas(cv, 58, 27); bt.appendChild(cv);
-        bt.appendChild(mk('span', 'num', 'Step ' + (si + 1)));
-        bt.title = 'Open step ' + (si + 1) + ' in the booklet';
+        bt.appendChild(mk('span', 'num', T('fin.step', { n: si + 1 })));
+        bt.title = T('fin.stepTitle', { n: si + 1 });
         bt.addEventListener('click', function (ev) { ev.stopPropagation(); goStep(si); });
         li.appendChild(bt); el.finList.appendChild(li);
         try { var bs = baseOf(E); icon(cv, E.k, colHex(E.c), orient(bs, 0), 0, E.u | 0); } catch (e2) {}
       });
-      if (df.missing.length > 8) el.finList.appendChild(mk('li', null, 'and ' + (df.missing.length - 8) + ' more'));
+      if (df.missing.length > 8) el.finList.appendChild(mk('li', null, T('fin.more', { n: df.missing.length - 8 })));
     }
     var last = pics[steps.length - 1];
     if (last && last.url !== 'none') { el.finPic.src = last.url; el.finPic.hidden = false; }
@@ -1794,9 +1807,10 @@ window.BF = window.BF || {};
       var un = {}; d.wrong.concat(d.colour).forEach(function (j) { un[j] = 1; });
       var nx = 0; if (has(C, 'differences')) { try { var ex = C.differences(building, sub.pieces).extra; nx = ex.length; ex.forEach(function (j) { un[j] = 1; }); } catch (e) {} }
       var nd = Object.keys(un).length; miss = Math.max(0, miss - nx);
-      n = { text: (nd ? nd + (nd === 1 ? ' brick differs' : ' bricks differ') + ' (amber)' : 'No bricks differ') + (miss ? ' · ' + miss + ' still missing' : ''), cls: nd ? 'warn' : 'info' };
+      n = { text: (nd ? TN('cmp.differ', nd) : T('cmp.none')) + (miss ? ' · ' + T('cmp.missing', { n: miss }) : ''), cls: nd ? 'warn' : 'info' };
     }
-    var key = n ? n.cls + '|' + n.text + '|' + (n.part ? partKeyOf(n.part) : '') : '';
+    var ntext = n ? txt(n.text) : '';
+    var key = n ? n.cls + '|' + ntext + '|' + (n.part ? partKeyOf(n.part) : '') : '';
     if (key !== noteKey) {
       noteKey = key;
       el.vnote.hidden = !n; el.vhelp.hidden = !!n;
@@ -1804,7 +1818,7 @@ window.BF = window.BF || {};
       if (n) {
         el.vnote.className = 'vnote ' + n.cls;
         if (n.part) { var cv = mk('canvas'); sizeCanvas(cv, 38, 22); el.vnote.appendChild(cv); icon(cv, n.part.k, colHex(n.part.c), baseOf(n.part), 0, n.part.u | 0); }
-        el.vnote.appendChild(mk('span', null, n.text));
+        el.vnote.appendChild(mk('span', null, ntext));
       }
     }
     var hid = hiddenOutlines > 0 && !ui.finish && building && steps.length;
@@ -1847,7 +1861,7 @@ window.BF = window.BF || {};
     var out = [];
     pages.forEach(function (P, i) {
       var r = out[out.length - 1], last = P.steps[P.steps.length - 1];
-      if (!r || r.ci !== P.ci) out.push({ ci: P.ci, name: (building.chapters[P.ci] && building.chapters[P.ci].name) || ('Chapter ' + (P.ci + 1)), p0: i, p1: i, s0: P.steps[0], s1: last });
+      if (!r || r.ci !== P.ci) out.push({ ci: P.ci, name: (building.chapters[P.ci] && D(building.chapters[P.ci], 'name')) || T('book.chapter', { n: P.ci + 1 }), p0: i, p1: i, s0: P.steps[0], s1: last });
       else { r.p1 = i; r.s1 = last; }
     });
     return out;
@@ -1855,20 +1869,25 @@ window.BF = window.BF || {};
   function chaptersOpen() { return el.chPop && !el.chPop.hidden; }
   function openChapters() {
     if (!el.chPop || !building || !pages.length) return;
-    var list = el.chList; list.innerHTML = '';
+    var focusB = fillChapters();
+    el.chPop.hidden = false; el.chBtn.setAttribute('aria-expanded', 'true');
+    if (focusB) { try { focusB.scrollIntoView({ block: 'center' }); focusB.focus({ preventScroll: true }); } catch (e) {} }
+    snd('click');
+  }
+  function fillChapters() {
+    var list = el.chList, top = list.scrollTop; list.innerHTML = '';
     var here = ui.finish ? -1 : (pages[curPage()] ? pages[curPage()].ci : -1), narrow = isNarrow(), focusB = null;
     chapterRanges().forEach(function (r) {
       var b = mk('button', 'chitem'); b.type = 'button'; b.setAttribute('role', 'menuitem');
       b.appendChild(mk('b', 'num', String(r.ci + 1)));
       b.appendChild(mk('span', 'chname', r.name));
-      b.appendChild(mk('small', 'num', narrow ? (r.s0 === r.s1 ? 'step ' + (r.s0 + 1) : 'steps ' + (r.s0 + 1) + '\u2013' + (r.s1 + 1)) : (r.p0 === r.p1 ? 'page ' + (r.p0 + 1) : 'pages ' + (r.p0 + 1) + '\u2013' + (r.p1 + 1))));
+      b.appendChild(mk('small', 'num', narrow ? (r.s0 === r.s1 ? T('book.stepOne', { n: r.s0 + 1 }) : T('book.steps', { a: r.s0 + 1, b: r.s1 + 1 })) : (r.p0 === r.p1 ? T('book.pageOne', { n: r.p0 + 1 }) : T('book.pages', { a: r.p0 + 1, b: r.p1 + 1 }))));
       if (r.ci === here) { b.classList.add('here'); b.setAttribute('aria-current', 'true'); focusB = b; }
       b.addEventListener('click', function (ev) { ev.stopPropagation(); closeChapters(); goStep(r.s0); });
       list.appendChild(b);
     });
-    el.chPop.hidden = false; el.chBtn.setAttribute('aria-expanded', 'true');
-    if (focusB) { try { focusB.scrollIntoView({ block: 'center' }); focusB.focus({ preventScroll: true }); } catch (e) {} }
-    snd('click');
+    list.scrollTop = top;
+    return focusB;
   }
   function closeChapters() { if (!el.chPop) return; el.chPop.hidden = true; el.chBtn.setAttribute('aria-expanded', 'false'); }
 
@@ -1941,10 +1960,10 @@ window.BF = window.BF || {};
     dirty.hover = true; schedule();
   }
   function act(H, alt) {
-    if (alt) { if (H && H.idx != null && H.idx >= 0) pickFrom(sub.pieces[H.idx]); else setNote('Hold Alt and click a placed brick to take another of it from the box.', 'info'); return; }
+    if (alt) { if (H && H.idx != null && H.idx >= 0) pickFrom(sub.pieces[H.idx]); else setNote(L('note.alt'), 'info'); return; }
     if (ui.tool === 'erase') { if (H && H.mode === 'erase') eraseIdx(H.idx); return; }
     if (H) placeFromHover(H);
-    else if (sel.none) { setNote('Take a brick from the box first.', 'info'); pulse(el.box, true); }
+    else if (sel.none) { setNote(L('note.takeFirst'), 'info'); pulse(el.box, true); }
   }
   function onCancel(e) {
     if (e.pointerType === 'touch') { onTouchUp(e, true); return; }
@@ -2018,7 +2037,7 @@ window.BF = window.BF || {};
     try { h = R.modelPicture(m.pieces, m.isNew); } catch (e) { h = null; }
     if (!h) return;
     lb = { n: n, h: h, yaw: v.yaw, pitch: v.pitch, drag: null, raf: 0, plate: onPlate(m) ? plateNow() : null, zoom: 1, px: 0, py: 0, busy: false };
-    lbPts = {}; if (el.lbZoom) el.lbZoom.textContent = '100%';
+    lbPts = {}; if (el.lbZoom) el.lbZoom.textContent = T('pct', { n: 100 });
     el.lightbox.hidden = false; el.lbNo.textContent = String(n + 1);
     drawLightbox();
     snd('click');
@@ -2044,7 +2063,7 @@ window.BF = window.BF || {};
     lb.busy = true; clearTimeout(lbSharp);
     if (!lb.raf) lb.raf = requestAnimationFrame(function () { if (lb) { lb.raf = 0; drawLightbox(); } });
     lbSharp = setTimeout(function () { if (lb) { lb.busy = false; drawLightbox(); } }, 220);
-    if (el.lbZoom) el.lbZoom.textContent = Math.round(lb.zoom * 100) + '%';
+    if (el.lbZoom) el.lbZoom.textContent = T('pct', { n: Math.round(lb.zoom * 100) });
   }
   function lbClampPan() { var m = 1 - 1 / lb.zoom; lb.px = clamp(lb.px, -m, m); lb.py = clamp(lb.py, -m, m); }
   /* zoom by a factor, keeping the point under (clientX, clientY) in place */
@@ -2132,15 +2151,15 @@ window.BF = window.BF || {};
     var sn = null; try { sn = toV2(C.sanitize(JSON.parse(JSON.stringify(d)))); } catch (e2) { sn = null; }
     if (!sn || !sn.sets) return null;
     var lines = [], total = 0;
-    buildings().forEach(function (b) { var q = sn.sets[b.id], n = q && Array.isArray(q.pieces) ? q.pieces.length : 0; total += n; lines.push([b.name, n, b.pieces.length]); });
+    buildings().forEach(function (b) { var q = sn.sets[b.id], n = q && Array.isArray(q.pieces) ? q.pieces.length : 0; total += n; lines.push([b, n, b.pieces.length]); });
     return { data: d, lines: lines, total: total, saved: typeof o.saved === 'string' ? o.saved : '' };
   }
   function bkCountsNode(lines) {
     var ul = mk('ul', 'bk-list');
-    lines.forEach(function (l) { var li = mk('li'); li.appendChild(mk('span', null, l[0])); li.appendChild(mk('b', 'num', l[1] + ' of ' + l[2] + ' bricks')); ul.appendChild(li); });
+    lines.forEach(function (l) { var li = mk('li'); li.appendChild(mk('span', null, typeof l[0] === 'string' ? l[0] : D(l[0], 'name'))); li.appendChild(mk('b', 'num', T(l[1] ? 'bk.counts' : 'bk.counts0', { n: l[1], total: l[2] }))); ul.appendChild(li); });
     return ul;
   }
-  function bkNow() { var lines = []; buildings().forEach(function (b) { var q = subOf(state, b.id); lines.push([b.name, q.pieces.length, b.pieces.length]); }); return lines; }
+  function bkNow() { var lines = []; buildings().forEach(function (b) { var q = subOf(state, b.id); lines.push([b, q.pieces.length, b.pieces.length]); }); return lines; }
   var bkOv = null;
   function bkClose() { if (bkOv && bkOv.parentNode) bkOv.parentNode.removeChild(bkOv); bkOv = null; }
   /* a small card over the page: title, nodes, buttons [[label, class, fn]] */
@@ -2159,18 +2178,18 @@ window.BF = window.BF || {};
   function bkApply(data) {
     var cur = bkRaw();
     try { if (cur) localStorage.setItem(KEY + '.undo', cur); localStorage.setItem(KEY, JSON.stringify(data)); }
-    catch (e) { bkDialog('Could not load', ['This browser did not let the game store the progress.'], [['Close', 'go', bkClose]]); return; }
+    catch (e) { bkDialog(T('bk.loadFail'), [T('bk.loadFailText')], [[T('close'), 'go', bkClose]]); return; }
     noSave = true; try { location.reload(); } catch (e2) {}
   }
   function bkOffer(text, what) {
     var r = bkParse(text);
-    if (!r) { bkDialog('This is not a Bricks World save', ['The ' + what + ' could not be read as saved progress. Nothing was changed.'], [['Close', 'go', bkClose]]); return; }
+    if (!r) { bkDialog(T('bk.notSave'), [T(what === 'file' ? 'bk.notSaveFile' : 'bk.notSaveText')], [[T('close'), 'go', bkClose]]); return; }
     var nodes = [];
-    if (r.saved) { var dt = new Date(r.saved); if (!isNaN(dt.getTime())) nodes.push('Saved on ' + dt.toLocaleDateString() + ' at ' + dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + '.'); }
-    nodes.push(mk('h3', null, 'In this save')); nodes.push(bkCountsNode(r.lines));
-    nodes.push(mk('h3', null, 'You have now')); nodes.push(bkCountsNode(bkNow()));
-    nodes.push('Loading replaces what you have now. You can go back once with “Undo the last load” in the menu.');
-    bkDialog('Load this progress?', nodes, [['Cancel', '', bkClose], ['Load it', 'go', function () { bkApply(r.data); }]]);
+    if (r.saved) { var dt = new Date(r.saved); if (!isNaN(dt.getTime())) nodes.push(T('bk.savedOn', { date: isTr() ? dt.toLocaleDateString('tr-TR') : dt.toLocaleDateString(), time: dt.toLocaleTimeString(isTr() ? ['tr-TR'] : [], { hour: '2-digit', minute: '2-digit' }) })); }
+    nodes.push(mk('h3', null, T('bk.inSave'))); nodes.push(bkCountsNode(r.lines));
+    nodes.push(mk('h3', null, T('bk.haveNow'))); nodes.push(bkCountsNode(bkNow()));
+    nodes.push(T('bk.replaces'));
+    bkDialog(T('bk.loadQ'), nodes, [[T('cancel'), '', bkClose], [T('bk.loadIt'), 'go', function () { bkApply(r.data); }]]);
   }
   function bkSaveFile() {
     closeMenu(); var t = bkText(); if (!t) return;
@@ -2182,10 +2201,9 @@ window.BF = window.BF || {};
       a.href = url; a.download = name; a.style.display = 'none'; document.body.appendChild(a); a.click();
       setTimeout(function () { try { document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) {} }, 1500); ok = true;
     } catch (e) { ok = false; }
-    var nodes = [ok ? 'Your browser is saving the file “' + name + '”. Keep it somewhere safe; “Load from file” brings it back, on this or another computer.'
-      : 'This browser did not allow the download. Use “Copy save code” instead.', bkCountsNode(bkNow())];
-    if (ok) nodes.push('If no file appears, downloads are blocked here: use “Copy save code” instead.');
-    bkDialog(ok ? 'Progress saved to a file' : 'Could not save a file', nodes, [['Close', 'go', bkClose]]);
+    var nodes = [ok ? T('bk.saving', { name: name }) : T('bk.noDownload'), bkCountsNode(bkNow())];
+    if (ok) nodes.push(T('bk.blocked'));
+    bkDialog(T(ok ? 'bk.savedTitle' : 'bk.saveFail'), nodes, [[T('close'), 'go', bkClose]]);
   }
   function bkLoadFile() {
     closeMenu();
@@ -2198,11 +2216,11 @@ window.BF = window.BF || {};
   }
   function bkCopy() {
     closeMenu(); var t = bkText(); if (!t) return;
-    var ta = mk('textarea', 'bk-ta'); ta.value = t; ta.readOnly = true; ta.setAttribute('aria-label', 'Save code');
-    var note = mk('p', null, 'Copying…');
-    bkDialog('Your save code', [note, ta, 'Paste it into a note or a message to keep it. “Paste save code” brings it back.'], [['Copy again', '', function () { doCopy(); }], ['Close', 'go', bkClose]]);
+    var ta = mk('textarea', 'bk-ta'); ta.value = t; ta.readOnly = true; ta.setAttribute('aria-label', T('bk.codeAria'));
+    var note = mk('p', null, T('bk.copying'));
+    bkDialog(T('bk.yourCode'), [note, ta, T('bk.keepIt')], [[T('bk.copyAgain'), '', function () { doCopy(); }], [T('close'), 'go', bkClose]]);
     function doCopy() {
-      var done = function (ok) { note.textContent = ok ? 'Copied. The code is ' + Math.round(t.length / 1024) + ' KB of text.' : 'Could not copy by itself: select the text below and copy it (Ctrl+C).'; };
+      var done = function (ok) { note.textContent = ok ? T('bk.copied', { n: Math.round(t.length / 1024) }) : T('bk.copyFail'); };
       try { ta.focus(); ta.select(); } catch (e) {}
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(function () { done(true); }, function () { var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} done(ok); });
       else { var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} done(ok); }
@@ -2211,32 +2229,33 @@ window.BF = window.BF || {};
   }
   function bkPaste() {
     closeMenu();
-    var ta = mk('textarea', 'bk-ta'); ta.placeholder = 'Paste your save code here'; ta.setAttribute('aria-label', 'Save code');
-    bkDialog('Paste your save code', [ta], [['Cancel', '', bkClose], ['Read it', 'go', function () { bkOffer(ta.value, 'text'); }]]);
+    var ta = mk('textarea', 'bk-ta'); ta.placeholder = T('bk.pastePh'); ta.setAttribute('aria-label', T('bk.codeAria'));
+    bkDialog(T('bk.pasteTitle'), [ta], [[T('cancel'), '', bkClose], [T('bk.readIt'), 'go', function () { bkOffer(ta.value, 'text'); }]]);
     try { ta.focus(); } catch (e) {}
   }
   function bkHasUndo() { try { return !!localStorage.getItem(KEY + '.undo'); } catch (e) { return false; } }
   function bkUndo() {
     closeMenu(); var u = null; try { u = localStorage.getItem(KEY + '.undo'); } catch (e) {}
     var r = u ? bkParse(u) : null; if (!r) return;
-    bkDialog('Go back to before the last load?', [mk('h3', null, 'You would get back'), bkCountsNode(r.lines), mk('h3', null, 'You have now'), bkCountsNode(bkNow())],
-      [['Cancel', '', bkClose], ['Go back', 'go', function () { bkApply(r.data); }]]);
+    bkDialog(T('bk.undoQ'), [mk('h3', null, T('bk.wouldGet')), bkCountsNode(r.lines), mk('h3', null, T('bk.haveNow')), bkCountsNode(bkNow())],
+      [[T('cancel'), '', bkClose], [T('bk.goBack'), 'go', function () { bkApply(r.data); }]]);
   }
 
   // ================================================================ menu, start screen, walk
   function openMenu() { if (el.mUndoLoad) el.mUndoLoad.hidden = !bkHasUndo(); el.menu.hidden = false; el.menuBtn.setAttribute('aria-expanded', 'true'); }
   function closeMenu() { el.menu.hidden = true; el.menuBtn.setAttribute('aria-expanded', 'false'); disarm(); }
-  function disarm() { clearTimeout(armTimer); el.mReset.classList.remove('armed'); el.mResetT.textContent = 'Start over'; el.mResetS.textContent = 'Take all bricks off and begin at step 1'; }
+  function disarm() { clearTimeout(armTimer); el.mReset.classList.remove('armed'); resetTexts(); }
+  function resetTexts() { var a = el.mReset.classList.contains('armed'); el.mResetT.textContent = T(a ? 'menu.resetArmed' : 'menu.reset'); el.mResetS.textContent = T(a ? 'menu.resetArmedSub' : 'menu.resetSub'); }
   function resetClick() {
     if (!el.mReset.classList.contains('armed')) {
-      el.mReset.classList.add('armed'); el.mResetT.textContent = 'Click again to start over'; el.mResetS.textContent = 'All bricks of this set come off (Ctrl+Z brings them back)';
+      el.mReset.classList.add('armed'); resetTexts();
       armTimer = setTimeout(disarm, 4500); return;
     }
     disarm(); closeMenu();
     edit(function () { sub.pieces = []; });
     ui.finish = false;
     goStep(0, true);
-    setNote('Started over. Step 1 is waiting for you.', 'info');
+    setNote(L('note.restarted'), 'info');
     snd('erase');
   }
   // the start card: on a first visit it explains the three steps over the city and leads straight into the gatehouse; later it is "How to play"
@@ -2245,11 +2264,14 @@ window.BF = window.BF || {};
     startMode = help ? (screen === 'build' ? 'helpBuild' : 'helpHome') : 'first';
     el.start.hidden = false;
     el.howKeys.hidden = !help;
-    var first = buildings()[0];
-    el.startBtn.textContent = startMode === 'helpBuild' ? 'Back to building' : startMode === 'helpHome' ? 'Close' : 'Build the ' + shortName(first);
+    startTexts();
     el.lookBtn.hidden = startMode !== 'first';
     drawStartPics();
     try { el.startBtn.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function startTexts() {
+    var first = buildings()[0];
+    el.startBtn.textContent = startMode === 'helpBuild' ? T('start.back') : startMode === 'helpHome' ? T('close') : T('start.build', { name: isTr() ? D(first, 'nameAcc') || D(first, 'name') : shortName(first) });
   }
   function closeStart() {
     el.start.hidden = true;
@@ -2328,7 +2350,7 @@ window.BF = window.BF || {};
 
   // ================================================================ screens: home (the city), building, walking
   function shortName(b) { var n = String((b && b.name) || 'set'); return b && b.properName ? n : n.replace(/^castle\s+/i, '').toLowerCase(); }   // version 4: a proper name keeps its capitals
-  function setTitle(b) { return String((b && b.name) || 'Set'); }
+  function setTitle(b) { return String((b && D(b, 'name')) || 'Set'); }
   // bricks out of the box (never more than the box holds), the box size, and how closely the set matches its booklet
   function setNumbers(b, pieces) {
     var total = b.pieces.length, left = null, match = 0;
@@ -2387,12 +2409,12 @@ window.BF = window.BF || {};
     if (gl) { gl.outCache = {}; setGround(); }
     dirty.world = dirty.outlines = dirty.compare = dirty.render = dirty.hover = true;
     el.undoBtn.disabled = !undoStack.length; el.redoBtn.disabled = !redoStack.length;
-    el.setName.textContent = setTitle(building);
-    el.setName.title = building && building.blurb ? building.blurb : '';
+    setNameTexts();
     renderBox(); renderHand(); renderGuide();
     if (r && r.scroll) el.box.scrollLeft = r.scroll;
     camPending = true;
   }
+  function setNameTexts() { el.setName.textContent = setTitle(building); el.setName.title = building && building.blurb ? D(building, 'blurb') : ''; }
   // the camera of a set is restored (or the step framed) once the building screen has its size
   var camPending = false;
   function applySetCamera() {
@@ -2443,30 +2465,30 @@ window.BF = window.BF || {};
       if (b && seen[b.id]) b = null;
       if (b) seen[b.id] = 1;
       if (!b) {
-        var e = mk('div', 'pcard empty'); e.appendChild(mk('span', 'pname', pl.name || 'Empty plot'));
+        var e = mk('div', 'pcard empty'); e.appendChild(mk('span', 'pname', D(pl, 'name') || T('home.emptyPlot')));
         list.appendChild(e); return;
       }
       var q = subOf(state, b.id), n = setNumbers(b, q.pieces), fin = n.total > 0 && n.out >= n.total && n.match >= 0.9999;
       var card = mk('article', 'pcard set'); card.dataset.id = b.id;
-      var pic = mk('button', 'ppic' + (homePics[b.id] ? '' : ' loading')); pic.type = 'button'; pic.title = 'Open the ' + shortName(b);
+      var pic = mk('button', 'ppic' + (homePics[b.id] ? '' : ' loading')); pic.type = 'button'; pic.title = T('home.open', { name: isTr() ? D(b, 'name') : shortName(b) });
       var img = mk('img'); img.alt = ''; if (homePics[b.id]) img.src = homePics[b.id]; pic.appendChild(img);
       pic.addEventListener('click', function () { soundUnlock(); snd('click'); openSet(b.id); });
       card.appendChild(pic);
       var info = mk('div', 'pinfo');
       info.appendChild(mk('h3', null, setTitle(b)));
-      if (b.blurb) info.appendChild(mk('p', 'pblurb', b.blurb));
+      if (b.blurb) info.appendChild(mk('p', 'pblurb', D(b, 'blurb')));
       var cnt = mk('p', 'pcount');
-      cnt.appendChild(mk('b', 'num', String(n.total))); cnt.appendChild(document.createTextNode(' bricks'));
+      var bt2 = T('home.bricks').split('{n}'); if (bt2[0]) cnt.appendChild(document.createTextNode(bt2[0])); cnt.appendChild(mk('b', 'num', String(n.total))); cnt.appendChild(document.createTextNode(bt2[1] || ''));
       info.appendChild(cnt);
       if (n.out > 0) {
         var pr = mk('div', 'pprog');
-        pr.appendChild(mk('span', 'num', n.out + ' of ' + n.total + ' bricks out of the box'));
+        pr.appendChild(mk('span', 'num', T('home.out', { n: n.out, total: n.total })));
         var bar = mk('span', 'pbar2'), fill = mk('i'); fill.style.width = Math.round(100 * n.out / Math.max(1, n.total)) + '%'; bar.appendChild(fill); pr.appendChild(bar);
         info.appendChild(pr);
       }
-      if (fin) info.appendChild(mk('p', 'pfin', 'Finished'));
+      if (fin) info.appendChild(mk('p', 'pfin', T('home.finished')));
       card.appendChild(info);
-      var go = mk('button', 'btn go pgo', n.out > 0 ? 'Keep building' : 'Build'); go.type = 'button';
+      var go = mk('button', 'btn go pgo', T(n.out > 0 ? 'home.keep' : 'home.build')); go.type = 'button';
       go.addEventListener('click', function () { soundUnlock(); snd('click'); openSet(b.id); });
       card.appendChild(go);
       list.appendChild(card);
@@ -2524,7 +2546,7 @@ window.BF = window.BF || {};
   // ---- walking in the city (from the home screen, or from a set's plot)
   function startWalk(fromScreen, auto) {
     if (!auto) soundUnlock();
-    if (!BF.walk || typeof BF.walk.start !== 'function') { if (screen === 'build') setNote('Walking is not ready yet. Try again in a moment.', 'info'); return; }
+    if (!BF.walk || typeof BF.walk.start !== 'function') { if (screen === 'build') setNote(L('note.walkNotReady'), 'info'); return; }
     var from = fromScreen || screen;
     if (from === 'build') stashSet();
     walkFrom = from === 'build' ? 'build' : 'home';
@@ -2543,7 +2565,7 @@ window.BF = window.BF || {};
     catch (e) {
       if (window.console) console.warn('Bricks World: walk failed to start', e);
       exitWalk();
-      if (screen === 'build') setNote('Walking could not start this time.', 'warn');
+      if (screen === 'build') setNote(L('note.walkFailed'), 'warn');
     }
   }
   function exitWalk() {
@@ -2562,6 +2584,34 @@ window.BF = window.BF || {};
       try { el.cityWalkBtn.focus({ preventScroll: true }); } catch (e) {}
     }
     saveNow();
+  }
+
+  // ================================================================ language (version 6): the switch updates every text at once; nothing else changes
+  function langBtns() {
+    var l = I ? I.lang() : 'en';
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-lang]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === l)); });
+  }
+  function setLanguage(l) {
+    if (!I || !state) return;
+    l = l === 'tr' ? 'tr' : 'en';
+    state.lang = l; saveSoon();
+    if (!I.setLang(l)) langBtns();
+  }
+  function relang() {
+    if (!state) return;
+    try { I.applyStatic(document); } catch (e) {}
+    langBtns(); soundApply(); resetTexts();
+    if (!el.start.hidden) startTexts();
+    if (curId && building) {
+      var sc = el.box.scrollLeft;
+      setNameTexts(); renderBox(); el.box.scrollLeft = sc; navMark();
+      bookKey = ''; noteKey = '#'; renderGuide();
+      if (chaptersOpen()) fillChapters();
+      if (lb && el.lbZoom) el.lbZoom.textContent = T('pct', { n: Math.round(lb.zoom * 100) });
+      dirty.hover = true; dirty.render = true; schedule();
+    }
+    if (screen === 'home') renderHome();
+    saveSoon();
   }
 
   // ================================================================ init
@@ -2591,6 +2641,9 @@ window.BF = window.BF || {};
       if (chaptersOpen() && !el.chPop.contains(e.target) && e.target !== el.chBtn && !el.chBtn.contains(e.target)) closeChapters();
     });
     el.mHow.addEventListener('click', function () { closeMenu(); showStart(true); });
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-lang]'), function (b) {
+      b.addEventListener('click', function (e) { e.stopPropagation(); setLanguage(b.getAttribute('data-lang')); snd('click'); });
+    });
     el.mReset.addEventListener('click', function (e) { e.stopPropagation(); resetClick(); });
     if (el.mSave) el.mSave.addEventListener('click', bkSaveFile);
     if (el.mLoad) el.mLoad.addEventListener('click', bkLoadFile);
@@ -2659,13 +2712,15 @@ window.BF = window.BF || {};
     grab();
     C = BF.core || null; R = BF.render || null;
     if (!C || !C.KINDS) {
-      el.plots.textContent = 'The game files did not load. Please reload the page.';
+      el.plots.textContent = T('home.noFiles');
       showScreen('home');
       return;
     }
     GX = C.GX || GX; GY = C.GY || GY; GZ = C.GZ || GZ; LY = C.LY || LY;
     detectOcc();
     load();
+    if (I) { I.applyStatic(document); I.onChange(relang); }
+    langBtns(); resetTexts();
     wire();
     el.helpFind.checked = ui.help;
     el.compareBtn.setAttribute('aria-pressed', String(ui.compare));

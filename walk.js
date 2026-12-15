@@ -22,6 +22,9 @@ window.BF = window.BF || {};
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
   function snd(name, o) { try { if (BF.sound && BF.sound.play) BF.sound.play(name, o); } catch (e) {} }
   function now() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  // version 6: every text through BF.i18n (i18n.js)
+  function T(k, v) { return BF.i18n ? BF.i18n.t(k, v) : k; }
+  function D(o, f) { return BF.i18n ? BF.i18n.d(o, f) : (o ? o[f] : ''); }
   function el(tag, cls, parent, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; if (parent) parent.appendChild(e); return e; }
   function isTouch() { try { return window.matchMedia('(hover:none),(pointer:coarse)').matches; } catch (e) { return false; } }
   function hasWebGL() {
@@ -110,32 +113,61 @@ window.BF = window.BF || {};
     var stage = el('div', 'bw-stage', root);
     stage.setAttribute('tabindex', '-1');
     var top = el('div', 'bw-top', root);
-    var back = el('button', 'bw-btn bw-back', top, 'Back to building'); back.type = 'button';
+    var back = el('button', 'bw-btn bw-back', top, T('walk.backBuild')); back.type = 'button';
     back.insertBefore(el('span', 'bw-arrow', null, '←'), back.firstChild);
     var right = el('div', 'bw-right', top);
-    var dayBtn = el('button', 'bw-btn bw-day', right, 'Night'); dayBtn.type = 'button';
-    var viewBtn = el('button', 'bw-btn bw-viewbtn', right, 'First person'); viewBtn.type = 'button';
-    var capBtn = el('button', 'bw-btn bw-capture', right, 'Capture mouse'); capBtn.type = 'button';
-    capBtn.title = 'Turn by moving the mouse without holding a button. Esc gives the mouse back.';
+    var langSw = el('div', 'bw-langsw', right); langSw.setAttribute('role', 'group');
+    ['tr', 'en'].forEach(function (l) { var b = el('button', 'bw-btn bw-lang', langSw, l.toUpperCase()); b.type = 'button'; b.setAttribute('data-lang', l); b.setAttribute('lang', l); });
+    var dayBtn = el('button', 'bw-btn bw-day', right, T('walk.night')); dayBtn.type = 'button';
+    var viewBtn = el('button', 'bw-btn bw-viewbtn', right, T('walk.first')); viewBtn.type = 'button';
+    var capBtn = el('button', 'bw-btn bw-capture', right, T('walk.capture')); capBtn.type = 'button';
     var hint = el('div', 'bw-hint', root);
-    var lockNote = el('div', 'bw-locknote', root, 'Mouse captured: move it to look around. Click or press Esc to get it back.'); lockNote.hidden = true;
+    var lockNote = el('div', 'bw-locknote', root, ''); lockNote.hidden = true;
     var place = el('div', 'bw-place', root); place.hidden = true;
-    var readBtn = el('button', 'bw-btn bw-read', root, 'Read the board'); readBtn.type = 'button'; readBtn.hidden = true;
+    var readBtn = el('button', 'bw-btn bw-read', root, ''); readBtn.type = 'button'; readBtn.hidden = true;
     readBtn.insertBefore(el('b', null, null, 'E'), readBtn.firstChild);
     var infoBox = el('div', 'bw-info', root); infoBox.hidden = true;
     var touch = el('div', 'bw-touch', root);
-    var stick = el('div', 'bw-stick', touch); stick.setAttribute('aria-label', 'Move');
+    var stick = el('div', 'bw-stick', touch);
     var knob = el('div', 'bw-knob', stick);
     var tbtns = el('div', 'bw-tbtns', touch);
-    var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, 'Jump'); jumpBtn.type = 'button';
-    var tview = el('button', 'bw-btn bw-tview', tbtns, 'View'); tview.type = 'button';
-    return { root: root, stage: stage, back: back, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, ''); jumpBtn.type = 'button';
+    var tview = el('button', 'bw-btn bw-tview', tbtns, ''); tview.type = 'button';
+    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    staticTexts(d);
+    return d;
+  }
+  // the texts that do not depend on the walk's state (again on a language switch)
+  function staticTexts(d) {
+    d.capBtn.title = T('walk.captureTitle');
+    d.lockNote.textContent = T('walk.locked');
+    if (!d.readBtn.lastChild || d.readBtn.lastChild.nodeType !== 3) d.readBtn.appendChild(document.createTextNode(''));
+    d.readBtn.lastChild.textContent = T('walk.read');
+    d.stick.setAttribute('aria-label', T('walk.move'));
+    d.jumpBtn.textContent = T('walk.jump');
+    d.tview.textContent = T('walk.view');
+    d.langSw.setAttribute('aria-label', T('lang'));
+    var l = BF.i18n ? BF.i18n.lang() : 'en';
+    Array.prototype.forEach.call(d.langSw.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === l)); });
+  }
+  function backText(s) { return s.cityMode ? (s.o.backLabel || T('walk.back')) : T('walk.backBuild'); }
+  // a language switch while walking: every text, the board faces and signs in the city, an open information card
+  function relang() {
+    var s = S; if (!s || !s.dom) return;
+    staticTexts(s.dom);
+    s.dom.back.lastChild.textContent = backText(s);
+    if (s.sky) updateButtons(s);
+    s.dom.capBtn.textContent = T(s.locked ? 'walk.release' : 'walk.capture');
+    var faded = s.hintGone; setHint(s); if (faded) s.dom.hint.classList.add('bw-fade');
+    s.placeText = null; s.placeAt = 0;
+    if (s.world && typeof s.world.relabel === 'function') { try { s.world.relabel(); } catch (e) {} }
+    if (s.infoOpen && s.infoB) openInfo(s, s.infoB, true);
   }
   function setHint(s) {
     var t = s.touchMode;
     s.dom.hint.innerHTML = '';
-    var items = t ? [['Left stick', 'walk'], ['Drag', 'look'], ['Jump', 'jump'], ['View', 'first / third person']]
-      : [['W A S D', 'walk'], ['Drag', 'look'], ['Space', 'jump'], ['Shift', 'run'], ['V', 'view'], ['N', 'night'], ['Esc', 'back']];
+    var items = t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+      : [['W A S D', T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.space'), T('walk.h.jump')], ['Shift', T('walk.h.run')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['Esc', T('walk.h.back')]];
     items.forEach(function (it) { var sp = el('span', 'bw-hk', s.dom.hint); el('b', null, sp, it[0]); sp.appendChild(document.createTextNode(' ' + it[1])); });
     s.dom.hint.classList.remove('bw-fade');
     s.hintAt = now();
@@ -153,16 +185,26 @@ window.BF = window.BF || {};
     s.dom.root.classList.toggle('bw-is-touch', s.touchMode);
     on(s.dom.back, 'click', function () { snd('click'); exit(); });
     on(s.dom.readBtn, 'click', function (e) { e.stopPropagation(); if (s.nearB) openInfo(s, s.nearB); });
+    Array.prototype.forEach.call(s.dom.langSw.children, function (b) {
+      on(b, 'click', function (e) {
+        e.stopPropagation(); var l = b.getAttribute('data-lang'), st = s.o.state;
+        if (st && typeof st === 'object') st.lang = l;
+        if (BF.i18n) BF.i18n.setLang(l);
+        if (typeof s.o.save === 'function') { try { s.o.save(st); } catch (er) {} }
+        snd('click'); try { s.dom.stage.focus({ preventScroll: true }); } catch (er) {}
+      });
+    });
+    if (BF.i18n) { BF.i18n.onChange(relang); s.offLang = function () { BF.i18n.offChange(relang); }; }
     if (typeof THREE === 'undefined' || !hasWebGL()) {
       var msg = el('div', 'bw-nogl', s.dom.root);
-      el('p', null, msg, 'Walking needs 3D graphics (WebGL), and this browser or device has it switched off.');
+      el('p', null, msg, T('walk.noGl'));
       s.dom.hint.hidden = true; s.dom.touch.hidden = true; s.dom.dayBtn.hidden = s.dom.viewBtn.hidden = s.dom.capBtn.hidden = true;
       on(window, 'keydown', function (e) { if (e.key === 'Escape') exit(); });
       return true;
     }
     try { setup(s); } catch (err) {
       try { console.warn('walk: setup failed', err); } catch (e2) {}
-      var m2 = el('div', 'bw-nogl', s.dom.root); el('p', null, m2, 'Walking could not start on this device.');
+      var m2 = el('div', 'bw-nogl', s.dom.root); el('p', null, m2, T('walk.failed'));
       return true;
     }
     return true;
@@ -193,7 +235,7 @@ window.BF = window.BF || {};
   }
   function plotName(p) {
     var c = C(), b = p && p.set && c && c.BUILDINGS ? c.BUILDINGS.filter(function (x) { return x.id === p.set; })[0] : null;
-    return (p && p.name) || (b && b.name) || '';
+    return (p && D(p, 'name')) || (b && D(b, 'name')) || '';
   }
   // where a city walk starts: the gate of plot `at`, else state.city, else CITY.spawn
   function citySpawn(o) {
@@ -238,7 +280,7 @@ window.BF = window.BF || {};
       s.bounds = { x0: Math.min(0, bnd.x0 + 12) - CITY_PAD, z0: Math.min(0, bnd.z0 + 12) - CITY_PAD, x1: Math.max(W, bnd.x1 - 12) + CITY_PAD, z1: Math.max(D, bnd.z1 - 12) + CITY_PAD };
       s.sky = BF.render.makeSky(scene, { center: [W / 2, D / 2] });
       scene.add(s.world.group);
-      s.dom.back.lastChild.textContent = o.backLabel || 'Back';
+      s.dom.back.lastChild.textContent = backText(s);
       sp = citySpawn(o);
     } else {
       s.pieces = Array.isArray(o.pieces) ? o.pieces : (o.state && Array.isArray(o.state.pieces) ? o.state.pieces : []);
@@ -283,7 +325,7 @@ window.BF = window.BF || {};
       snd('click');
       try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); else if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {}
     });
-    on(document, 'pointerlockchange', function () { var lk = document.pointerLockElement === s.dom.stage; s.locked = lk; if (lk) s.lockedAt = now(); s.dom.lockNote.hidden = !lk; s.dom.capBtn.textContent = lk ? 'Release mouse' : 'Capture mouse'; });
+    on(document, 'pointerlockchange', function () { var lk = document.pointerLockElement === s.dom.stage; s.locked = lk; if (lk) s.lockedAt = now(); s.dom.lockNote.hidden = !lk; s.dom.capBtn.textContent = T(lk ? 'walk.release' : 'walk.capture'); });
     on(document, 'mousemove', function (e) {
       if (!s.locked) return;
       var mx = e.movementX || 0, my = e.movementY || 0;
@@ -328,6 +370,7 @@ window.BF = window.BF || {};
   function stop() {
     var s = S; if (!s) return;
     s.alive = false; S = null;
+    try { if (s.offLang) s.offLang(); } catch (e) {}
     try { cancelAnimationFrame(s.raf); } catch (e) {}
     s.listeners.forEach(function (l) { try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {} });
     try { if (document.pointerLockElement && s.dom && document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
@@ -417,10 +460,10 @@ window.BF = window.BF || {};
     updateButtons(s);
   }
   function updateButtons(s) {
-    s.dom.dayBtn.textContent = s.day ? 'Night' : 'Day';
-    s.dom.dayBtn.setAttribute('aria-label', s.day ? 'Make it night' : 'Make it day');
-    s.dom.viewBtn.textContent = s.view === 3 ? 'First person' : 'Third person';
-    s.dom.tview.textContent = s.view === 3 ? '1st person' : '3rd person';
+    s.dom.dayBtn.textContent = T(s.day ? 'walk.night' : 'walk.day');
+    s.dom.dayBtn.setAttribute('aria-label', T(s.day ? 'walk.makeNight' : 'walk.makeDay'));
+    s.dom.viewBtn.textContent = T(s.view === 3 ? 'walk.first' : 'walk.third');
+    s.dom.tview.textContent = T(s.view === 3 ? 'walk.first1' : 'walk.third3');
     s.dom.root.classList.toggle('bw-night', !s.day);
   }
 
@@ -625,31 +668,31 @@ window.BF = window.BF || {};
     for (var i = 0; i < B.length; i++) { var dx = B[i].x - s.p.x, dz = B[i].z - s.p.z, d2 = dx * dx + dz * dz; if (d2 < bd) { bd = d2; best = B[i]; } }
     return best;
   }
-  function openInfo(s, bd) {
+  function openInfo(s, bd, quiet) {
     if (!bd || !bd.building || !bd.building.info) return;
-    var I = bd.building.info, box = s.dom.infoBox; box.innerHTML = '';
+    var I = bd.building.info, box = s.dom.infoBox; box.innerHTML = ''; s.infoB = bd;
     try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
     for (var k in s.keys) s.keys[k] = false;
     var card = el('div', 'bw-card', box);
-    var x = el('button', 'bw-btn bw-x', card, '\u00d7'); x.type = 'button'; x.title = 'Close (Esc)'; x.setAttribute('aria-label', 'Close');
+    var x = el('button', 'bw-btn bw-x', card, '\u00d7'); x.type = 'button'; x.title = T('closeEsc'); x.setAttribute('aria-label', T('close'));
     x.addEventListener('click', function (e) { e.stopPropagation(); closeInfo(s); });
     var fig = el('div', 'bw-fig', card), cv = document.createElement('canvas'); cv.width = 720; cv.height = 480; fig.appendChild(cv);
     var draw = function (img) { try { BF.render.infoPicture(bd.building, cv, img); } catch (e) {} };
     draw(null);
-    if (I.photo) { var im = new Image(); im.onload = function () { var k = Math.min(1, 900 / Math.max(im.width, im.height)); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); draw(im); }; im.src = I.photo; if (I.photoCredit) el('span', 'bw-credit', fig, I.photoCredit); }
-    else el('span', 'bw-credit', fig, 'The brick model');
+    if (I.photo) { var im = new Image(); im.onload = function () { var k = Math.min(1, 900 / Math.max(im.width, im.height)); cv.width = Math.round(im.width * k); cv.height = Math.round(im.height * k); draw(im); }; im.src = I.photo; if (I.photoCredit) el('span', 'bw-credit', fig, D(I, 'photoCredit')); }
+    else el('span', 'bw-credit', fig, T('walk.model'));
     var tx = el('div', 'bw-tx', card);
-    el('h2', null, tx, I.title || bd.building.name);
-    if (I.subtitle) el('p', 'bw-sub', tx, I.subtitle);
+    el('h2', null, tx, D(I, 'title') || D(bd.building, 'name'));
+    if (I.subtitle) el('p', 'bw-sub', tx, D(I, 'subtitle'));
     var dl = el('dl', null, tx);
-    (I.facts || []).forEach(function (f) { el('dt', null, dl, f[0]); el('dd', null, dl, f[1]); });
-    (I.text || []).forEach(function (t) { el('p', null, tx, t); });
-    if (I.sources && I.sources.length) el('p', 'bw-src', tx, 'Sources: ' + I.sources.join(' · '));
+    (D(I, 'facts') || []).forEach(function (f) { el('dt', null, dl, f[0]); el('dd', null, dl, f[1]); });
+    (D(I, 'text') || []).forEach(function (t) { el('p', null, tx, t); });
+    if (I.sources && I.sources.length) el('p', 'bw-src', tx, T('walk.sources') + I.sources.join(' · '));
     box.hidden = false; s.infoOpen = true; s.dom.readBtn.hidden = true;
     box.onclick = function (e) { if (e.target === box) closeInfo(s); };
-    snd('click');
+    if (!quiet) snd('click');
   }
-  function closeInfo(s) { s.dom.infoBox.hidden = true; s.dom.infoBox.innerHTML = ''; s.infoOpen = false; s.placeAt = 0; try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {} }
+  function closeInfo(s) { s.dom.infoBox.hidden = true; s.dom.infoBox.innerHTML = ''; s.infoOpen = false; s.infoB = null; s.placeAt = 0; try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {} }
 
   // a few times a second: how open the surroundings are (camera pull-back, pace), the plot label, the saved position
   function cityTick(s, tn) {
@@ -669,7 +712,7 @@ window.BF = window.BF || {};
       s.placeAt = tn;
       var g = BF.render.cityGround(p.x, p.z), txt = '';
       if (g.plot) txt = plotName(g.plot);
-      else if (g.kind === 'road') txt = 'On the road';
+      else if (g.kind === 'road') txt = T('walk.road');
       if (txt !== s.placeText) { s.placeText = txt; s.dom.place.textContent = txt; s.dom.place.hidden = !txt; }
       var nb = s.infoOpen ? null : nearBoard(s); s.nearB = nb || (s.infoOpen ? s.nearB : null); s.dom.readBtn.hidden = !nb;
       var st = s.o.state;

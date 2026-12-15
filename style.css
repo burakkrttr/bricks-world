@@ -405,3 +405,16 @@ kbd{font:800 10.5px/1 var(--body);background:#fff;border:1px solid var(--line);b
 .bk-list li{display:flex;justify-content:space-between;gap:12px;padding:5px 10px;border-radius:8px;background:#f4f1ea;margin-bottom:3px;font-size:14.5px;font-weight:700}
 .bk-ta{display:block;width:100%;height:110px;margin:0 0 10px;padding:8px;border:2px solid var(--line);border-radius:8px;font:12px/1.3 ui-monospace,Consolas,monospace;resize:vertical}
 .bk-row{display:flex;justify-content:flex-end;gap:10px;margin-top:14px;flex-wrap:wrap}
+/* version 6: Turkish. Fredoka has no ğ, ş or İ, so Turkish headings and buttons use Nunito (bolder, to keep the weight of Fredoka) */
+html[lang="tr"]{--display:'Nunito','Segoe UI',sans-serif}
+.top .langsw{flex:none;padding:2px;box-shadow:inset 0 -2px 0 rgba(0,0,0,.1)}
+.top .langsw .seg{font-size:12px;padding:3px 7px}
+html[lang="tr"] h1,html[lang="tr"] h2,html[lang="tr"] h3,html[lang="tr"] .btn.go,html[lang="tr"] .chstrip,html[lang="tr"] .how3 b,html[lang="tr"] .top .htag,html[lang="tr"] .hlead,
+html[lang="tr"] .pfin,html[lang="tr"] .pcard.empty .pname,html[lang="tr"] .citybtn,html[lang="tr"] .chitem .chname,html[lang="tr"] .bk-card h2{font-weight:800}
+/* numbers and the game's name keep Fredoka (they need no Turkish letters) */
+html[lang="tr"] .sno,html[lang="tr"] .lbno,html[lang="tr"] .match b,html[lang="tr"] #handCount,html[lang="tr"] .chitem b,html[lang="tr"] .chstrip b,
+html[lang="tr"] #home .top h1,html[lang="tr"] #startTitle{font-family:'Fredoka','Trebuchet MS',sans-serif}
+html[lang="tr"] #home .top h1,html[lang="tr"] #startTitle{font-weight:700}
+.top .langsw .seg{color:var(--ink)}
+.top .langsw .seg[aria-pressed="true"]{color:#fff}
+html[lang="tr"] .handbtns{flex-wrap:wrap;justify-content:center}

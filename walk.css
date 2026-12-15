@@ -71,3 +71,10 @@
 .bw-tx .bw-src { font-size: 12px; color: #7a6f5d; font-weight: 700; margin-top: 10px; }
 .bw-x { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; }
 @media (max-width: 760px) { .bw-card { grid-template-columns: 1fr; padding: 14px; } .bw-tx h2 { font-size: 30px; } .bw-read { bottom: 150px; } }
+/* version 6: the TR / EN switch */
+.bw-langsw { display: flex; gap: 0; pointer-events: auto; }
+.bw-lang { padding: 10px 10px; font-size: 13px; }
+.bw-lang:first-child { border-radius: 12px 0 0 12px; border-right-width: 1px; }
+.bw-lang:last-child { border-radius: 0 12px 12px 0; border-left-width: 1px; }
+.bw-lang[aria-pressed="true"] { background: var(--ink, #1d2430); color: #fff; }
+html[lang="tr"] .bw-btn, html[lang="tr"] .bw-hint b, html[lang="tr"] .bw-place, html[lang="tr"] .bw-tx h2 { font-weight: 800; }

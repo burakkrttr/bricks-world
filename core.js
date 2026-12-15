@@ -2047,10 +2047,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plate: { w: 40, d: 32 }, icon: 'turret', difficulty: 2, properName: true,
       tower: { x: BX, z: BZ + TZ0, floors: F.slice(), terrace: yq, deck: YD + 1, runs: RUN },
       bastion: { x: BX, z: BZ, A: A },
-      board: { city: true, x: 222.5, z: 172.6, yaw: -0.55 },   // city studs: on the grass where the path to the footbridge leaves the cross street (east of its lamp post)
+      board: { city: true, x: 233, z: 172.2, yaw: -0.55 },   // city studs: on the grass where the path to the footbridge leaves the cross street (east of its lamp post)
       info: {
         title: 'Belém Tower', subtitle: 'Torre de Belém · Lisbon, Portugal',
-        photo: null, photoCredit: '',
+        photo: 'img/belemkulesi.jpg', photoCredit: '',
         facts: [['Where', 'On the bank of the Tagus in Belém, Lisbon'], ['Height', 'About 30 m, four storeys above the bastion'], ['Built', 'About 1514–1519, for King Manuel I']],
         text: [
           'Belém Tower stands at the edge of the river Tagus in Lisbon, where ships leave for the Atlantic.',

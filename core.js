@@ -2384,7 +2384,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       board: { city: true, x: 41, z: 200.4, yaw: 0.35 },   // city studs: on the grass between plot4 and the south street, east of its path
       info: {
         title: 'Kinderdijk Windmill', subtitle: 'Kinderdijk · South Holland, Netherlands',
-        photo: null, photoCredit: '',
+        photo: 'img/kinderdijk.jpg', photoCredit: '',
         facts: [['Where', 'In the Alblasserwaard polder, where the rivers Lek and Noord meet'], ['Built', '1738 and 1740; 19 mills still stand'], ['Job', 'Pumping water out of low land']],
         text: [
           'The windmills of Kinderdijk stand in rows along the canals of a low, flat piece of land in the Netherlands. There are nineteen of them, the largest group of old windmills in the country.',

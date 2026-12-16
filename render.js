@@ -36,7 +36,7 @@ window.BF = window.BF || {};
   function _autoDown(on) { if (qMode === 'auto') autoDown = !!on; return quality(); }
 
   /* ---------- colours ---------- */
-  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92', '#ece6d8'];
+  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92', '#ece6d8', '#54463a', '#efe5c8'];
   function colorHex(c) {
     var cols = core() && core().COLORS, e = cols && cols[c | 0];
     return (e && e.hex) || FALLBACK[(c | 0) % FALLBACK.length] || '#c9c3b6';
@@ -564,6 +564,142 @@ window.BF = window.BF || {};
     return { parts: parts, studs: [[cx, H - 0.004, cz]] };
   };
 
+  /* --- version 8 kinds (Kinderdijk windmill): sloped thatch walls, the boat-shaped cap, the sails and their hub --- */
+  // a convex solid as faces (points + outward normal + tag), cut by planes n . p <= d (each cut adds a cap face with that plane's tag)
+  function cvxBox(x0, y0, z0, x1, y1, z1) {
+    var P = function (a, b, c) { return [a ? x1 : x0, b ? y1 : y0, c ? z1 : z0]; };
+    return [
+      { p: [P(0, 0, 0), P(0, 0, 1), P(0, 1, 1), P(0, 1, 0)], n: [-1, 0, 0], tag: 'cut' }, { p: [P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)], n: [1, 0, 0], tag: 'cut' },
+      { p: [P(0, 0, 0), P(1, 0, 0), P(1, 0, 1), P(0, 0, 1)], n: [0, -1, 0], tag: 'bot' }, { p: [P(0, 1, 0), P(0, 1, 1), P(1, 1, 1), P(1, 1, 0)], n: [0, 1, 0], tag: 'top' },
+      { p: [P(0, 0, 0), P(0, 1, 0), P(1, 1, 0), P(1, 0, 0)], n: [0, 0, -1], tag: 'cut' }, { p: [P(0, 0, 1), P(1, 0, 1), P(1, 1, 1), P(0, 1, 1)], n: [0, 0, 1], tag: 'cut' }];
+  }
+  function cvxCut(faces, n, d, tag) {
+    var out = [], cap = [], eps = 1e-7;
+    function f(q) { return n[0] * q[0] + n[1] * q[1] + n[2] * q[2] - d; }
+    faces.forEach(function (F) {
+      var res = [], pts = F.p;
+      for (var i = 0; i < pts.length; i++) {
+        var a = pts[i], b = pts[(i + 1) % pts.length], fa = f(a), fb = f(b);
+        if (fa <= eps) res.push(a);
+        if ((fa < -eps && fb > eps) || (fa > eps && fb < -eps)) {
+          var t = fa / (fa - fb), q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+          res.push(q); cap.push(q);
+        } else if (Math.abs(fa) <= eps) cap.push(a);
+      }
+      if (res.length >= 3) out.push({ p: res, n: F.n, tag: F.tag });
+    });
+    if (cap.length >= 3) {   // the new face: the cut points in order round their centre
+      var c = [0, 0, 0]; cap.forEach(function (q) { c[0] += q[0] / cap.length; c[1] += q[1] / cap.length; c[2] += q[2] / cap.length; });
+      var ax = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0], u = [n[1] * ax[2] - n[2] * ax[1], n[2] * ax[0] - n[0] * ax[2], n[0] * ax[1] - n[1] * ax[0]];
+      var ul = Math.hypot(u[0], u[1], u[2]); u = [u[0] / ul, u[1] / ul, u[2] / ul];
+      var v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+      var uniq = [];
+      cap.forEach(function (q) { if (!uniq.some(function (r) { return Math.abs(r[0] - q[0]) + Math.abs(r[1] - q[1]) + Math.abs(r[2] - q[2]) < 1e-6; })) uniq.push(q); });
+      uniq.sort(function (a, b) {
+        var da = [a[0] - c[0], a[1] - c[1], a[2] - c[2]], db = [b[0] - c[0], b[1] - c[1], b[2] - c[2]];
+        return Math.atan2(da[0] * v[0] + da[1] * v[1] + da[2] * v[2], da[0] * u[0] + da[1] * u[1] + da[2] * u[2]) - Math.atan2(db[0] * v[0] + db[1] * v[1] + db[2] * v[2], db[0] * u[0] + db[1] * u[1] + db[2] * u[2]);
+      });
+      if (uniq.length >= 3) out.push({ p: uniq, n: n.slice(), tag: tag });
+    }
+    return out;
+  }
+  // a sloped thatch wall: the part of its level's eight-sided ring (core THATCH) inside its box, cut from the eight wall segments;
+  // outer faces in bands of thatch, the top lighter, the inner faces dark, the joints between pieces slightly darker
+  K.thatch = function (L, H, W, hex, u, ctx) {
+    var C = core(), sp = C && C.thatchSpec ? C.thatchSpec(L, ctx && ctx.sy || Math.round(H / LYv()), W) : null;
+    if (!sp) return K.brick(L, H, W, hex);
+    var half = sp.W / 2, ox = sp.ox, oz = sp.oz, T = sp.T;
+    var groups = { out: new TriSoup(), out2: new TriSoup(), top: new TriSoup(), in: new TriSoup(), cut: new TriSoup(), bot: new TriSoup() };
+    for (var k = 0; k < 8; k++) {
+      var th = k * PI / 4, nx = Math.cos(th), nz = Math.sin(th), lo = th - PI / 8, hi = th + PI / 8;
+      // canonical (x, z) = level (u - ox, v - oz); du = x + ox - half
+      var c0 = nx * (ox - half) + nz * (oz - half);
+      var F = cvxBox(G * 0.5, 0.004, G * 0.5, L - G * 0.5, H - 0.004, W - G * 0.5);
+      F = cvxCut(F, [nx, 1 / H, nz], half - c0, 'out');                         // outside the outer face (apothem half - t)
+      F = cvxCut(F, [-nx, -1 / H, -nz], -(half - T) + c0, 'in');                // inside the inner face
+      F = cvxCut(F, [-Math.sin(hi), 0, Math.cos(hi)], -(-Math.sin(hi) * (ox - half) + Math.cos(hi) * (oz - half)), 'seam');
+      F = cvxCut(F, [Math.sin(lo), 0, -Math.cos(lo)], -(Math.sin(lo) * (ox - half) - Math.cos(lo) * (oz - half)), 'seam');
+      F.forEach(function (fc) {
+        if (fc.tag === 'seam' || fc.p.length < 3) return;
+        var g = fc.tag === 'out' ? groups.out : groups[fc.tag] || groups.cut, n = fc.n;
+        if (fc.tag === 'out') {   // bands of thatch: split the outer face at every brick height, alternate the shade
+          var nl = Math.hypot(n[0], n[1], n[2]), nn = [n[0] / nl, n[1] / nl, n[2] / nl];
+          for (var yb = 0; yb < H - 1e-6; yb += 0.5) {
+            var poly = [{ p: fc.p, n: nn, tag: 'x' }];
+            poly = cvxCut(poly, [0, -1, 0], -yb, 'y'); poly = cvxCut(poly, [0, 1, 0], yb + 0.5, 'y');
+            poly.forEach(function (pp) { if (pp.tag !== 'x' || pp.p.length < 3) return; var gg = (Math.round(yb * 2) % 2) ? groups.out2 : groups.out; for (var i = 1; i < pp.p.length - 1; i++) gg.tri(pp.p[0], pp.p[i], pp.p[i + 1], nn, nn, nn); });
+          }
+          return;
+        }
+        var l = Math.hypot(n[0], n[1], n[2]), m = [n[0] / l, n[1] / l, n[2] / l];
+        for (var i = 1; i < fc.p.length - 1; i++) g.tri(fc.p[0], fc.p[i], fc.p[i + 1], m, m, m);
+      });
+    }
+    var parts = [];
+    [['out', hex], ['out2', darken(hex, 0.1)], ['top', lighten(hex, 0.12)], ['in', darken(hex, 0.35)], ['cut', darken(hex, 0.18)], ['bot', darken(hex, 0.3)]].forEach(function (e) {
+      if (groups[e[0]].p.length) parts.push(part(groups[e[0]].geo(), new THREE.Matrix4(), e[1]));
+    });
+    // studs on the top cells (the next level or the cap sits on them)
+    var studs = [], nly = Math.round(H / LYv()), C2 = core();
+    for (var i2 = 0; i2 < L; i2++) for (var j2 = 0; j2 < W; j2++) if (C2.thatchIn(sp, ox + i2 + 0.5, oz + j2 + 0.5, (nly - 0.5) / nly)) studs.push([i2 + 0.5, H - 0.004, j2 + 0.5]);
+    return { parts: parts, studs: studs };
+  };
+  // the cap: a rounded, boat-shaped thatched roof (core capIn: a superellipse plan narrowing to a ridge), a white beard board at its front
+  // (+Z, where the windshaft comes out) and at its back, and a dark rim along its foot. It looks the same turned twice.
+  K.cap = function (L, H, W, hex) {
+    var key = 'capg' + L + ',' + H.toFixed(3) + ',' + W;
+    var g = cached(key, function () {
+      var N = 48, M = 10, pos = [], idx = [], cx = L / 2, cz = W / 2, i, j;
+      for (j = 0; j <= M; j++) {
+        var t = j / M, tt = 1 - Math.pow(1 - t, 1.6), y = tt * (H - 0.004) + 0.004 * (1 - tt), A = Math.sqrt(Math.max(0, 1 - tt * tt)) * (L / 2 - 0.03), B = (1 - 0.3 * tt * tt) * (W / 2 - 0.03);
+        if (j === M) A = 0.02;
+        for (i = 0; i < N; i++) {
+          var a = i / N * PI * 2, c = Math.cos(a), s = Math.sin(a);
+          pos.push(cx + A * Math.sign(c) * Math.sqrt(Math.abs(c)), y, cz + B * Math.sign(s) * Math.sqrt(Math.abs(s)));
+        }
+      }
+      for (j = 0; j < M; j++) for (i = 0; i < N; i++) { var a0 = j * N + i, a1 = j * N + (i + 1) % N, b0 = a0 + N, b1 = a1 + N; idx.push(a0, b0, a1, a1, b0, b1); }
+      var base = pos.length / 3; pos.push(cx, 0.004, cz);
+      for (i = 0; i < N; i++) idx.push(base, i, (i + 1) % N);
+      var bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); bg.setIndex(idx); bg.computeVertexNormals();
+      return nonIdx(bg);
+    });
+    var parts = [part(g, new THREE.Matrix4(), hex)], white = '#f2eee4';
+    // beard boards: a white board across the front and the back, low on the bow, with a green edge along its top
+    [[W - 0.14, 1], [-0.16, -1]].forEach(function (e) {
+      var z0 = e[0];
+      parts.push(box(L / 2 - 2.6, 0.05, z0, L / 2 + 2.6, Math.min(1.15, H * 0.55), z0 + 0.3, 0.04, white));
+      parts.push(box(L / 2 - 2.7, Math.min(1.1, H * 0.52), z0 - 0.02, L / 2 + 2.7, Math.min(1.24, H * 0.6), z0 + 0.32, 0.02, '#2a6b45'));
+    });
+    // a dark rim (the cap's foot ring) and a ridge piece along the top
+    parts.push(box(-0.08, 0.004, 0.5, L + 0.08, 0.2, W - 0.5, 0.04, darken(hex, 0.4)));
+    parts.push(box(L / 2 - 0.12, H - 0.25, W * 0.18, L / 2 + 0.12, H - 0.004, W * 0.82, 0.05, darken(hex, 0.25)));
+    return { parts: parts, studs: [] };
+  };
+  // the sails (drawn lying along +x; the plane turn stands them up): a wooden stock along the middle and a cream lattice frame on both
+  // sides of it, the same from end to end, so a sail turned end over end looks the same. The hub: a dark round boss with the stub of
+  // each stock in a cross, the same whichever way it is turned.
+  K.sail = function (L, H, W, hex) {
+    var parts = [], wood = '#6e4a2c', cz = W / 2;
+    if (L <= 2.5) {   // the hub
+      var r = Math.min(L, H) / 2;
+      parts.push(part(cylY(20), M(L / 2, H / 2, cz, r * 0.82, W * 0.9, r * 0.82, PI / 2, 0, 0), hex));
+      parts.push(part(cylY(20), M(L / 2, H / 2, cz + W * 0.42, r * 0.95, 0.16, r * 0.95, PI / 2, 0, 0), lighten(hex, 0.15)));
+      parts.push(box(0.02, H / 2 - 0.17, cz + 0.12, L - 0.02, H / 2 + 0.17, cz + 0.46, 0.03, wood));
+      parts.push(box(L / 2 - 0.17, 0.02, cz + 0.12, L / 2 + 0.17, H - 0.02, cz + 0.46, 0.03, wood));
+      parts.push(part(sphere(10, 8), M(L / 2, H / 2, cz + 0.55, 0.2, 0.2, 0.12), lighten(hex, 0.25)));
+      return { parts: parts, studs: [] };
+    }
+    var y0 = 0.06, y1 = H - 0.06, x0 = 0.22, x1 = L - 0.22, rail = 0.11, dz0 = cz - 0.07, dz1 = cz + 0.07;   // the same at both ends; clear of the ground as it turns
+    parts.push(box(0, H / 2 - 0.15, cz - 0.17, L - 0.02, H / 2 + 0.15, cz + 0.17, 0.04, wood));            // the stock (whip)
+    parts.push(box(x0, y0, dz0, x1, y0 + rail, dz1, 0.02, hex));                                         // the two long rails
+    parts.push(box(x0, y1 - rail, dz0, x1, y1, dz1, 0.02, hex));
+    [0.32, 0.68].forEach(function (f) { parts.push(box(x0, H * f - 0.035, dz0 + 0.02, x1, H * f + 0.035, dz1 - 0.02, 0.01, hex)); });   // laths
+    var n = Math.round((x1 - x0) / 0.72);
+    for (var i = 0; i <= n; i++) { var x = x0 + (x1 - x0) * i / n; parts.push(box(x - 0.05, y0, dz0 - 0.01, x + 0.05, y1, dz1 + 0.01, 0.01, i === 0 || i === n ? darken(hex, 0.12) : hex)); }
+    return { parts: parts, studs: [] };
+  };
+
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */
   // grid of filled cells in the canonical frame: span along x (length A), thickness along z (T), layers j (n = H in layers)
   function canonGrid(ctx, L, W) {
@@ -706,7 +842,13 @@ window.BF = window.BF || {};
 
   /* ---------- orientation ---------- */
   function orient(p) {
-    var ly = LYv(), r = rmod(p.r), sx = p.sx || 1, sy = (p.sy || 1) * ly, sz = p.sz || 1;
+    var ly = LYv(), r = rmod(p.r), sx = p.sx || 1, sy = (p.sy || 1) * ly, sz = p.sz || 1, C = core(), kd = C && C.KINDS && C.KINDS[p.k];
+    if (kd && kd.plane && (r & 1)) {   // version 8: a sail turned stands up in its own plane (the lying sail's length becomes the height)
+      var mp = new THREE.Matrix4().makeTranslation((p.x || 0) + sx / 2, (p.y || 0) * ly + sy / 2, (p.z || 0) + sz / 2);
+      mp.multiply(new THREE.Matrix4().makeRotationZ(PI / 2));
+      mp.multiply(new THREE.Matrix4().makeTranslation(-sy / 2, -sx / 2, -sz / 2));
+      return { m: mp, L: sy, H: sx, W: sz };
+    }
     var L = r % 2 ? sz : sx, H = sy, W = r % 2 ? sx : sz;
     var m = new THREE.Matrix4().makeTranslation((p.x || 0) + sx / 2, (p.y || 0) * ly + sy / 2, (p.z || 0) + sz / 2);
     m.multiply(new THREE.Matrix4().makeRotationY(-r * PI / 2));
@@ -800,14 +942,17 @@ window.BF = window.BF || {};
     }
     var tint = opts.tint || null;
     var _p = new THREE.Vector3();
+    // version 8: pieces that turn in walk mode (opts.spin = { idx: [piece indices], pivot: [x, y, z] model units }) go into batches of their own
+    var spinSet = null, spinB = {};
+    if (opts.spin && opts.spin.idx && opts.spin.idx.length) { spinSet = {}; opts.spin.idx.forEach(function (q) { spinSet[q] = 1; }); }
     for (i = 0; i < pieces.length; i++) {
       var p = pieces[i];
       if (!p || !p.k) continue;
       var pp = p;
       if (tint && tint[i]) { pp = {}; for (var kk in p) pp[kk] = p[kk]; pp.hex = typeof tint[i] === 'string' ? tint[i] : '#f0a020'; }
-      var d = kindParts(pp, cellList[i]), pm = d.o.m;
+      var d = kindParts(pp, cellList[i]), pm = d.o.m, into = spinSet && spinSet[i] ? spinB : batches;
       for (j = 0; j < d.parts.length; j++) {
-        var pt = d.parts[j], bt = batches[pt.mat] || (batches[pt.mat] = new Batch());
+        var pt = d.parts[j], bt = into[pt.mat] || (into[pt.mat] = new Batch());
         _mm.multiplyMatrices(pm, pt.m);
         bt.add(pt.g, _mm, pt.c);
       }
@@ -847,6 +992,17 @@ window.BF = window.BF || {};
       if (mk === 'plastic') { mesh.castShadow = !!opts.shadows; mesh.receiveShadow = !!opts.shadows; }
       group.add(mesh); meshes.push(mesh);
     });
+    // the turning pieces: one mesh round a pivot at the turning axis (the geometry moved so the axis is its origin)
+    var spin = null;
+    if (spinSet && spinB.plastic && spinB.plastic.n) {
+      var pv = opts.spin.pivot, sg = spinB.plastic.geometry();
+      sg.translate(-pv[0], -pv[1], -pv[2]); sg.computeBoundingSphere();
+      var pivot = new THREE.Object3D(); pivot.position.set(pv[0], pv[1], pv[2]); pivot.name = 'spin';
+      var smesh = new THREE.Mesh(sg, opts.matFor ? opts.matFor('plastic') : m.plastic);
+      smesh.castShadow = !!opts.shadows; smesh.receiveShadow = !!opts.shadows; smesh.name = 'spinMesh';
+      pivot.add(smesh); group.add(pivot);
+      spin = { pivot: pivot, mesh: smesh, radius: sg.boundingSphere ? sg.boundingSphere.radius : 0 };
+    }
     var studMesh = null, ns = studs.length / 4, chunks = null;
     if (ns && opts.chunk) {
       chunks = studChunks(studs, opts.chunk, opts.matFor ? opts.matFor('stud') : m.stud, !!opts.shadows);
@@ -864,7 +1020,7 @@ window.BF = window.BF || {};
       studMesh.frustumCulled = false;   // r128 culls an InstancedMesh by its one-stud geometry at the origin: never right for a field of studs
       group.add(studMesh);
     }
-    return { group: group, meshes: meshes, studMesh: studMesh, chunks: chunks, dyns: dyns, studCount: ns };
+    return { group: group, meshes: meshes, studMesh: studMesh, chunks: chunks, dyns: dyns, studCount: ns, spin: spin };
   }
   // studs split into square chunks, each with a full and a cheap (6-sided) version; buildWorld's update picks one per chunk by distance
   function studChunks(studs, size, mat, shadows) {
@@ -905,7 +1061,7 @@ window.BF = window.BF || {};
   // opts: { shadows (default: quality), tint: {pieceIndex: '#hex' | true} (e.g. amber for "differs from the guide"),
   //         lod: true -> studs in 24-stud chunks, full near the camera, 6-sided further, none far away (pass env.camera to update),
   //         lights: false -> no torch point lights (the city keeps one small pool of lights for every plot) }
-  var LOD_FULL = 36, LOD_LOW = 170;
+  var LOD_FULL = 36, LOD_LOW = 170, SPIN_S = 14;
   var _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _wb = new THREE.Box3(), _cp = new THREE.Vector3();
   function buildWorld(pieces, opts) {
     opts = opts || {};
@@ -914,7 +1070,7 @@ window.BF = window.BF || {};
     var sh = opts.shadows !== undefined ? !!opts.shadows : quality().shadows;
     var tint = null;
     if (opts.tint) { tint = {}; if (Array.isArray(opts.tint)) opts.tint.forEach(function (i) { tint[i] = true; }); else for (var k in opts.tint) if (opts.tint[k]) tint[k] = opts.tint[k]; }
-    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0 });
+    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0, spin: opts.spin || null });
     B.group.name = 'brickWorld';
     // torch light: halos (one point cloud) + up to 4 point lights placed at the first torches
     var torches = B.dyns.filter(function (d) { return d.type === 'flame'; }), halo = null, lights = [];
@@ -935,6 +1091,7 @@ window.BF = window.BF || {};
     var box = new THREE.Box3();
     B.meshes.forEach(function (ms) { if (!ms.geometry.boundingBox) ms.geometry.computeBoundingBox(); box.union(ms.geometry.boundingBox); });
     if (B.chunks) B.chunks.forEach(function (c) { box.union(c.box); });
+    if (B.spin) { var sp0 = B.spin.pivot.position, rr = B.spin.radius; box.union(new THREE.Box3(new THREE.Vector3(sp0.x - rr, sp0.y - rr, sp0.z - 1), new THREE.Vector3(sp0.x + rr, sp0.y + rr, sp0.z + 1))); }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     var far = false, lodCounts = { full: 0, low: 0, off: 0 };
     function lod(cam) {
@@ -954,9 +1111,13 @@ window.BF = window.BF || {};
         if (c.full.visible) lodCounts.full++; else if (c.low.visible) lodCounts.low++; else lodCounts.off++;
       }
     }
+    // version 8: the sails turn with the walk's own clock (env.spin, seconds; it stops when walk mode stops): one turn in SPIN_S seconds,
+    // anticlockwise seen from the front as Dutch mills turn. Without env.spin they stand still.
+    var spinAngle = 0;
     function update(t, env) {
       t = +t || 0;
       var night = envNight(env);
+      if (B.spin && env && typeof env.spin === 'number' && isFinite(env.spin)) { spinAngle = (env.spin % SPIN_S) / SPIN_S * PI * 2; B.spin.pivot.rotation.z = spinAngle; }
       if (env && env.camera) lod(env.camera);
       if (!far) for (var i = 0; i < B.dyns.length; i++) {
         var d = B.dyns[i];
@@ -976,6 +1137,7 @@ window.BF = window.BF || {};
     }
     function dispose() {
       B.meshes.forEach(function (ms) { ms.geometry.dispose(); });
+      if (B.spin) B.spin.mesh.geometry.dispose();
       if (B.studMesh && B.studMesh.dispose) B.studMesh.dispose();
       if (B.chunks) B.chunks.forEach(function (c) { c.full.dispose(); c.low.dispose(); });
       if (halo) halo.geometry.dispose();
@@ -983,7 +1145,7 @@ window.BF = window.BF || {};
     }
     update(0, undefined);
     return { group: B.group, update: update, dispose: dispose, torches: torches.map(function (d) { return d.pos.clone(); }), studCount: B.studCount, buildMs: buildMs,
-      box: box, lodCounts: function () { return lodCounts; } };
+      box: box, lodCounts: function () { return lodCounts; }, spinning: function () { return B.spin ? { angle: spinAngle, pieces: (opts.spin.idx || []).length } : null; } };
   }
   var skyNight = 0;
   function envNight(env) {
@@ -1365,6 +1527,9 @@ window.BF = window.BF || {};
     if (!rig.ok) { sketchIcon(ctx, W, H, colorHex || '#c9c3b6', sx, sy, szz); return; }
     var p = { k: kindId, x: 0, y: 0, z: 0, sx: sx, sy: syL, sz: szz, r: r, u: u ? 1 : 0, c: 0, hex: colorHex || '#c9c3b6' };
     var B = build([p], { cover: false }), obj = B.group;
+    if (kd && kd.plane && Math.max(sx, sy) >= 6) {   // version 8: a long sail is shown slanting across the tile, so its lattice reads
+      var piv = new THREE.Group(); piv.position.set(sx / 2, sy / 2, szz / 2); obj.position.set(-sx / 2, -sy / 2, -szz / 2); piv.add(obj); piv.rotation.z = (r & 1) ? -0.7 : 0.7; obj = piv;
+    }
     rig.scene.add(obj);
     var cam = rig.cam, dir = new THREE.Vector3(1.0, 1.05, 1.35).normalize(), ctr = new THREE.Vector3(sx / 2, sy / 2, szz / 2);
     cam.position.copy(ctr).addScaledVector(dir, 80); cam.up.set(0, 1, 0); cam.lookAt(ctr); cam.updateMatrixWorld();
@@ -1901,7 +2066,9 @@ window.BF = window.BF || {};
           cur.cover = null;
           if (pcs.length) {
             var raise = plotRaise(p);
-            cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh });
+            var bS = buildingFor(p.set), spn = null, C3 = core();
+            if (bS && bS.spin && C3 && C3.spinPieces) { try { spn = C3.spinPieces(bS, pcs); } catch (e3) { spn = null; } }
+            cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null });
             cur.world.group.position.set(numOr(e.ox, p.x), (numOr(e.oy, raise)) * ly, numOr(e.oz, p.z));
             cur.world.group.name = 'plot:' + p.id;
             root.add(cur.world.group);
@@ -2007,7 +2174,7 @@ window.BF = window.BF || {};
       var night = envNight(env), cam = env.camera || null;
       var fx, fz;
       if (env.focus) { fx = env.focus.x; fz = env.focus.z; } else if (cam) { cam.updateMatrixWorld(); _c.setFromMatrixPosition(cam.matrixWorld); fx = _c.x; fz = _c.z; }
-      for (var id in plots) if (plots[id].world) plots[id].world.update(t, { night: night, camera: cam });
+      for (var id in plots) if (plots[id].world) plots[id].world.update(t, { night: night, camera: cam, spin: env.spin });
       if (fx !== undefined && (!lastFocus || Math.hypot(fx - lastFocus[0], fz - lastFocus[1]) > 3)) { refillStuds(fx, fz); lastFocus = [fx, fz]; }
       if (water) { tex.water.offset.set((t * 0.012) % 1, (Math.sin(t * 0.3) * 0.02) % 1); }
       if (lampGlass && Math.abs(night - lastNight) > 0.002) {
@@ -2037,8 +2204,8 @@ window.BF = window.BF || {};
       if (root.parent) root.parent.remove(root);
     }
     function stats() {
-      var n = 0, b = 0; for (var id in plots) if (plots[id].world) { n++; b += plots[id].world.studCount; }
-      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees };
+      var n = 0, b = 0, sp = null; for (var id in plots) if (plots[id].world) { n++; b += plots[id].world.studCount; var s2 = plots[id].world.spinning && plots[id].world.spinning(); if (s2) sp = { plot: id, angle: s2.angle, pieces: s2.pieces }; }
+      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees, spin: sp };
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
@@ -2212,7 +2379,8 @@ window.BF = window.BF || {};
     pieces = Array.isArray(pieces) ? pieces.slice() : [];
     isNew = (isNew || []).slice();
     var mkey = picHash(pieces, isNew), lineCv = null;
-    var bb0 = new THREE.Box3();
+    var bb0 = new THREE.Box3(), C8 = core(), spinNew = false;
+    pieces.forEach(function (p, i) { if (p && isNew && isNew[i] && C8 && C8.KINDS && C8.KINDS[p.k] && C8.KINDS[p.k].spin) spinNew = true; });
     pieces.forEach(function (p) { if (p && p.k) { bb0.expandByPoint(new THREE.Vector3(p.x, p.y * LYv(), p.z)); bb0.expandByPoint(new THREE.Vector3(p.x + p.sx, (p.y + p.sy) * LYv() + STUD_H, p.z + p.sz)); } });
     if (bb0.isEmpty()) bb0.set(new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 1, 1));
     function draw(canvas, yaw, pitch, dopts) {
@@ -2247,7 +2415,9 @@ window.BF = window.BF || {};
       var mx = (ra[0] + ra[1]) / 2, my = (ra[2] + ra[3]) / 2, hw = hwA, frame = 'whole';
       if (!whole && !A.nb.isEmpty() && hwA * 2 > 44) {
         var rn = rect(A.nb), hwN = Math.max((rn[1] - rn[0]) / 2, (rn[3] - rn[2]) / 2 * asp);
-        if (hwN / hwA < 0.33) {
+        // version 8: a step that adds windmill sails (a kind that turns) shows the whole model: the sail cross must be seen whole
+        var longN = spinNew;
+        if (hwN / hwA < 0.33 && !longN) {
           hw = Math.max(hwN * 2.4, hwA * 0.5); frame = 'zoom';
           var hh0 = hw / asp, nx = (rn[0] + rn[1]) / 2, ny = (rn[2] + rn[3]) / 2;
           mx = (ra[1] - ra[0]) > 2 * hw ? clampN(nx, ra[0] + hw, ra[1] - hw) : (ra[0] + ra[1]) / 2;

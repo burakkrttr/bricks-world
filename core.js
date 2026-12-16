@@ -21,7 +21,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'Forest green', hex: '#2f6b3c' }, { name: 'Sky blue', hex: '#6ea8dc' }, { name: 'Yellow', hex: '#f2c230' },
     { name: 'Lead grey', hex: '#68727e' },  // version 4: the dome of Kiz Kulesi
     { name: 'Old stone', hex: '#b8ab92' },  // version 5: the grey-beige rubble stone of Galata Kulesi
-    { name: 'Limestone', hex: '#ece6d8' }   // version 7: the pale lioz limestone of Belém Tower
+    { name: 'Limestone', hex: '#ece6d8' },  // version 7: the pale lioz limestone of Belém Tower
+    { name: 'Thatch brown', hex: '#54463a' },  // version 8: the reed thatch and the cap of the Kinderdijk windmill
+    { name: 'Cream', hex: '#efe5c8' }          // version 8: the windmill's sails
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -100,8 +102,24 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'round body r 0.95 on the 2x2 up to 3 layers below the top (all four cells), then the dome: a layer is filled where turretDomeR(t) covers the cell centres (0.71 from the axis)'),
     shield: K('shield', 'Shield battlement', 'Bricks', [[1,3,1]], 1, false, true,
       'A battlement tooth shaped like a shield, with a cross on each face.',
-      'full 1x1 box one brick tall; drawn as a shield on all four sides (flat top, pointed foot) with a stud on top')
+      'full 1x1 box one brick tall; drawn as a shield on all four sides (flat top, pointed foot) with a stud on top'),
+    // version 8 (Kinderdijk windmill): three new kinds; the shapes of every thatch size are in THATCH below
+    thatch: K('thatch', 'Sloped wall', 'Bricks', [[5,15,5],[6,15,3],[5,12,5],[4,12,3],[4,9,4],[4,9,3]], 4, false, true,
+      'Thatched wall pieces that lean inward: corners and sides of an eight-sided windmill body.',
+      'a part of an eight-sided ring that narrows by one stud on every side over its height, two studs thick (THATCH); a cell is filled when its centre is inside'),
+    cap: K('cap', 'Windmill cap', 'Slopes and roofs', [[12,6,14]], 2, false, true,
+      'The rounded, boat-shaped cap on top of a windmill. It carries the sails.',
+      'a rounded boat: at height fraction t the plan is a superellipse (power 4) with half-width sqrt(1-t^2) and half-length 1-0.3t^2; looks the same turned twice'),
+    sail: K('sail', 'Windmill sail', 'Details', [[17,6,1],[2,6,1]], 2, false, true,
+      'A long lattice sail, and the hub the four sails hang on. Turn a sail to stand it up.',
+      'full box. Turning works in the sail\'s own upright plane (plane): turned, a 17x6x1 lying sail becomes 2x51x1 standing; the 2x6x1 hub looks the same both ways')
   };
+  // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
+  // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
+  KINDS.sail.plane = true;
+  KINDS.sail.spin = true;          // turns slowly round the building's axis in walk mode (building.spin)
+  KINDS.sail.walkThrough = true;   // never stops the walker (it turns): left out of the walk collision
+  KINDS.sail.sizeNames = { '2x6x1': ['sail hub', 'kanat göbeği'] };
   KINDS.cone.sizes.push([4,6,4]);      // version 5: the top of the Galata roof (same slope as the cone sections)
   KINDS.spire.sizes.push([2,6,2]);     // version 5: the gold finial of Galata Kulesi
   KINDS.corner.sizes.push([2,1,2]);    // version 7: an angled plate, for the deck of Belém Tower's bastion along its slanted walls
@@ -141,9 +159,24 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     for (var i = 0; i < c.open.length; i++) { var o = c.open[i]; if (dy >= o.y0 && dy < o.y1 && Math.abs(t - o.c) <= o.w + 1e-9) return true; }
     return false;
   }
+  /* Sloped thatch walls (version 8). Each size is a part of one level of the windmill's eight-sided body: the level's outer square is W studs
+     at its foot and narrows by one stud on every side over the piece's height (so W - 2 at its top); the eight sides lie on a regular
+     octagon (apothem a = W/2 - t at height fraction t), the wall is T = 2 studs thick (inner octagon apothem a - 2). At r=0 the piece's
+     box sits at (ox, oz) in the level's square: a corner piece at the north-west corner, a side piece on the north side. */
+  var THATCH = {
+    '5x15x5': { W: 16, T: 2, ox: 0, oz: 0, name: 'corner' }, '6x15x3': { W: 16, T: 2, ox: 5, oz: 0, name: 'side' },
+    '5x12x5': { W: 14, T: 2, ox: 0, oz: 0, name: 'corner' }, '4x12x3': { W: 14, T: 2, ox: 5, oz: 0, name: 'side' },
+    '4x9x4': { W: 12, T: 2, ox: 0, oz: 0, name: 'corner' }, '4x9x3': { W: 12, T: 2, ox: 4, oz: 0, name: 'side' }
+  };
+  function thatchSpec(L, H, W) { return THATCH[L + 'x' + H + 'x' + W] || null; }
+  function octIn(du, dv, a) { du = Math.abs(du); dv = Math.abs(dv); return a > 0 && du <= a + 1e-9 && dv <= a + 1e-9 && du + dv <= a * Math.SQRT2 + 1e-9; }
+  // is the point (u, v) of the level's square (studs) inside the wall at height fraction t?
+  function thatchIn(sp, u, v, t) { var a = sp.W / 2 - t, du = u - sp.W / 2, dv = v - sp.W / 2; return octIn(du, dv, a) && !octIn(du, dv, a - sp.T); }
+  // the windmill cap: inside the rounded boat at (X, Z) in -1..1 across and along it, height fraction t
+  function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -156,7 +189,15 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function isInt(v) { return typeof v === 'number' && v === (v | 0); }
   function cidx(x, y, z) { return x + GX * (y + GY * z); }
   // the box size at r=0 of an oriented piece
-  function baseSize(k, r, sx, sy, sz) { return (r & 1) ? [sz, sy, sx] : [sx, sy, sz]; }
+  function baseSize(k, r, sx, sy, sz) {
+    if (r & 1) { var d = KINDS[k]; return d && d.plane ? [sy / 3, sx * 3, sz] : [sz, sy, sx]; }
+    return [sx, sy, sz];
+  }
+  // the box of a piece of kind k with base size s turned r (the inverse of baseSize)
+  function orientSize(k, s, r) {
+    if (r & 1) { var d = KINDS[k]; return d && d.plane ? [s[1] / 3, s[0] * 3, s[2]] : [s[2], s[1], s[0]]; }
+    return [s[0], s[1], s[2]];
+  }
   function normR(d, r) { r = r | 0; return d.rot === 4 ? (r & 3) : d.rot === 2 ? (r & 1) : 0; }
   function shapeOk(p) {
     if (!p || typeof p !== 'object') return false;
@@ -242,6 +283,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           var rs = L / 2 - (dy + 0.5) / H, ri = rs - 2;
           for (i = 0; i < L; i++) for (j = 0; j < W; j++) { var ea = i + 0.5 - L / 2, eb = j + 0.5 - W / 2, e2 = ea * ea + eb * eb; if (e2 <= rs * rs + 1e-9 && (ri <= 0 || e2 >= ri * ri - 1e-9)) o.push([i, dy, j]); }
         }
+        return o;
+      case 'thatch': {
+        var ts = thatchSpec(L, H, W); if (!ts) return null;
+        for (dy = 0; dy < H; dy++) for (i = 0; i < L; i++) for (j = 0; j < W; j++) if (thatchIn(ts, ts.ox + i + 0.5, ts.oz + j + 0.5, (dy + 0.5) / H)) o.push([i, dy, j]);
+        return o;
+      }
+      case 'cap':
+        for (dy = 0; dy < H; dy++) for (i = 0; i < L; i++) for (j = 0; j < W; j++) if (capIn((i + 0.5 - L / 2) / (L / 2), (j + 0.5 - W / 2) / (W / 2), (dy + 0.5) / H)) o.push([i, dy, j]);
         return o;
       case 'turret':
         for (dy = 0; dy < H; dy++) {
@@ -329,6 +378,13 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       for (t = 0; t < cb.length; t++) occ[cb[t]] = i;
     }
     return occ;
+  }
+  // version 8: the occupancy the walker meets: pieces of kinds marked walkThrough (the turning sails) are left out
+  function walkOccupancy(pieces) {
+    if (!Array.isArray(pieces)) return occupancy(pieces);
+    var any = false;
+    for (var i = 0; i < pieces.length; i++) { var p = pieces[i]; if (p && KINDS.hasOwnProperty(p.k) && KINDS[p.k].walkThrough) { any = true; break; } }
+    return occupancy(any ? pieces.filter(function (q) { return !(q && KINDS.hasOwnProperty(q.k) && KINDS[q.k].walkThrough); }) : pieces);
   }
   function pieceAt(occ, x, y, z) {
     x = Math.floor(x); y = Math.floor(y); z = Math.floor(z);
@@ -2064,7 +2120,285 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem()];
+  /* ================= Kinderdijk windmill (version 8) =================
+     An Overwaard "grondzeiler" on a 48 x 48 plate (plot4 by the south street; the path from the street comes in at x 21..26, +Z).
+     Plate-wide: green grass plates, a canal of blue plates across the plate (z 32..39, shallow water you can wade through), a wooden
+     footbridge over it (deck at layer 4) and reeds along the banks. The mill (centre x 24, z 20):
+       the brick base: an eight-sided ring 16 studs across (x 16..31, z 12..27), five courses (layers 1..15), walls two studs thick with
+         three angled corners at each of the four diagonals; the door on the south (+Z) side, small white windows west, north and east;
+       floor plates at 16 (the first floor, reached by stairs inside the base) and at 32 (the second floor, with a small balcony on the north);
+       the body: three levels of sloped thatch walls, each narrowing by one stud on every side: 17..31 (16 -> 14), 33..44 (14 -> 12),
+         45..53 (12 -> 10); the north side pieces of the upper two levels are left out: the doorway to the balcony;
+       the cap (54..62, x 18..29, z 15..28), a dark rounded boat; the hub (x 23..24, layers 52..57, z 29) sits at its front on the
+         standing lower sail, which stands on the grass in front of the door; the upper sail sits on the hub, the side sails hang on its sides.
+     In walk mode the hub and the sails turn round the axis through the hub's centre (building.spin; render.js, walk.js). */
+  function makeWindmill(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_GRASS = 9, C_WATER = 10, C_BRICK = 5, C_WHITE = 0, C_THATCH = 15, C_CREAM = 16, C_STONE = 2, C_WOODm = 7, C_SANDm = 4, C_BLK = 8;
+    var X0 = 16, Z0 = 16, WB = 16, CXm = 24, CZm = 24;      // the base's outer square (min corner) and the mill's centre line
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('windmill: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = orientSize(k, base, r);
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      if (!list.length) return;
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    function steps(title, list, max) {
+      max = max || 8;
+      if (!list.length) return;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+    function byType(list) { return list.slice().sort(function (a, b) { return partKey(a) < partKey(b) ? -1 : partKey(a) > partKey(b) ? 1 : 0; }); }
+    var out = { P: P, chapters: chapters };
+
+    /* ================= 1: the polder ================= */
+    chapter('The polder');
+    function G(x, z, w, d, c) { return box('plate', x, 0, z, w, 1, d, c); }
+    step('Two big grass plates', [G(0, 0, 16, 16, C_GRASS), G(16, 0, 16, 16, C_GRASS)]);
+    step('Two more grass plates', [G(32, 0, 16, 16, C_GRASS), G(0, 16, 16, 16, C_GRASS)]);
+    step('The last two big plates', [G(16, 16, 16, 16, C_GRASS), G(32, 16, 16, 16, C_GRASS)]);
+    step('A strip of grass in front', [G(0, 32, 16, 8, C_GRASS), G(16, 32, 16, 8, C_GRASS), G(32, 32, 16, 8, C_GRASS)]);
+    step('The canal', [G(0, 40, 8, 8, C_WATER), G(8, 40, 8, 8, C_WATER), G(16, 40, 8, 8, C_WATER)]);
+    step('The rest of the canal', [G(24, 40, 8, 8, C_WATER), G(32, 40, 8, 8, C_WATER), G(40, 40, 8, 8, C_WATER)]);
+
+    /* ================= 2: the brick base ================= */
+    // base-local studs (i, j) = (x - X0, z - Z0), 0..15. Each diagonal: two outer angled corners (cut line i + j = 3.7) and one inner one.
+    var lastJ = {};
+    function run(alongX, a, b, o, y, gaps, c, tag, pat) {   // a straight row of bricks a..b (base-local) at o, leaving gaps; pat: lengths to try first
+      var outp = [];
+      var iv = [[a, b]];
+      (gaps || []).forEach(function (g) { var nx = []; iv.forEach(function (r) { if (g[1] < r[0] || g[0] > r[1]) { nx.push(r); return; } if (g[0] > r[0]) nx.push([r[0], g[0] - 1]); if (g[1] < r[1]) nx.push([g[1] + 1, r[1]]); }); iv = nx; });
+      var line = tag + (alongX ? 'x' : 'z') + o, prev = lastJ[line] || {}, joints = {};
+      iv.forEach(function (r) {
+        var n = r[1] - r[0] + 1, best = null;
+        (function rec(left, acc) {
+          if (acc.length > 3) return;
+          if (left === 0) {
+            var at = r[0], hit = 0; for (var i = 0; i < acc.length - 1; i++) { at += acc[i]; if (prev[at]) hit++; }
+            var sc = acc.length * 2 + hit * 5 + (pat && JSON.stringify(acc) === JSON.stringify(pat) ? -3 : 0);
+            if (!best || sc < best.sc) best = { sc: sc, ls: acc.slice() };
+            return;
+          }
+          [8, 6, 4, 3, 2, 1].forEach(function (l) { if (l <= left) { acc.push(l); rec(left - l, acc); acc.pop(); } });
+        })(n, []);
+        var at = r[0];
+        best.ls.forEach(function (l, k) {
+          outp.push(alongX ? box('brick', X0 + at, y, Z0 + o, l, 3, 1, c) : box('brick', X0 + o, y, Z0 + at, 1, 3, l, c));
+          at += l; if (k < best.ls.length - 1) joints[at] = 1;
+        });
+      });
+      lastJ[line] = joints;
+      return outp;
+    }
+    // the four diagonals: outer angled corners at (0,2) and (2,0), an inner one at (2,2), in the north-west frame; turned for the others
+    function cornersAt(y) {
+      var o = [];
+      [[0, 0, 0], [1, 1, 0], [2, 1, 1], [3, 0, 1]].forEach(function (q) {   // [corner index, flip x, flip z]: NW, NE, SE, SW
+        var fx = q[0] === 1 || q[0] === 2, fz = q[0] === 2 || q[0] === 3;
+        function at(i, j) { return [X0 + (fx ? WB - 2 - i : i), Z0 + (fz ? WB - 2 - j : j)]; }
+        var rOut = q[0], rIn = (q[0] + 2) % 4, a = at(0, 2), b = at(2, 0), c = at(2, 2);
+        o.push(pc('corner', a[0], y, a[1], [2, 3, 2], rOut, C_BRICK), pc('corner', b[0], y, b[1], [2, 3, 2], rOut, C_BRICK), pc('corner', c[0], y, c[1], [2, 3, 2], rIn, C_BRICK));
+      });
+      return o;
+    }
+    // openings: the door (south, outer row j 15, i 6..9; inner row gap i 7..8), windows (west, north, east: i or j 7..8) in courses 2 and 3
+    function course(c) {
+      var y = 1 + 3 * c, win = c === 1 || c === 2;
+      var o = { N: [], S: [], W: [], E: [] };
+      var pO = c % 2 ? [2, 6] : [6, 2], pI = c % 2 ? [4, 4] : [3, 2, 3];
+      o.N = run(true, 4, 11, 0, y, win ? [[7, 8]] : [], C_BRICK, 'o', pO).concat(run(true, 4, 11, 1, y, win ? [[7, 8]] : [], C_BRICK, 'i', pI));
+      o.S = run(true, 4, 11, 15, y, [[6, 9]], C_BRICK, 'o').concat(run(true, 4, 11, 14, y, [[7, 8]], C_BRICK, 'i'));
+      o.W = run(false, 4, 11, 0, y, win ? [[7, 8]] : [], C_BRICK, 'o', pO).concat(run(false, 4, 11, 1, y, win ? [[7, 8]] : [], C_BRICK, 'i', pI));
+      o.E = run(false, 4, 11, 15, y, win ? [[7, 8]] : [], C_BRICK, 'o', pO).concat(run(false, 4, 11, 14, y, win ? [[7, 8]] : [], C_BRICK, 'i', pI));
+      o.corners = cornersAt(y);
+      return o;
+    }
+    chapter('The brick base');
+    for (var c = 0; c < 5; c++) {
+      var co = course(c), n = c + 1;
+      if (c === 0) step('The door', [pc('door', X0 + 6, 1, Z0 + 15, [4, 15, 1], 0, C_WHITE)].concat(co.corners.slice(6, 9)));
+      if (c === 1) step('Three small windows', [pc('window', X0 + 7, 4, Z0, [2, 6, 1], 0, C_WHITE), pc('window', X0, 4, Z0 + 7, [2, 6, 1], 1, C_WHITE), pc('window', X0 + 15, 4, Z0 + 7, [2, 6, 1], 1, C_WHITE)]);
+      steps('Course ' + n + ': the corners', c === 0 ? co.corners.slice(0, 6).concat(co.corners.slice(9)) : co.corners, 6);
+      steps('Course ' + n + ': the north and south walls', byType(co.N.concat(co.S)));
+      steps('Course ' + n + ': the west and east walls', byType(co.W.concat(co.E)));
+      if (c === 0) {   // the stairs to the first floor: two flights climbing east in rows 4, 5 (z 16..17)
+        step('Stairs inside: the first flight', [pc('stair', 21, 1, 20, [3, 9, 2], 0, C_WOODm), box('brick', 24, 1, 20, 3, 3, 2, C_WOODm)]);
+        step('Stairs inside: the second flight', [box('brick', 24, 4, 20, 3, 3, 2, C_WOODm), pc('stair', 24, 7, 20, [3, 9, 2], 0, C_WOODm)]);
+      }
+    }
+    if (opt.stage === 'base') return out;
+
+    /* ---- floors: plates found by test_i/floor.js, each settling exactly where it belongs when pointed at a stud it rests on ---- */
+    // an angled plate at (i, j) of a W-stud square at (x0, z0), in the frame of corner k (0 NW, 1 NE, 2 SE, 3 SW), cut facing out
+    function cornerPlate(x0, z0, W, i, j, k, y, c) {
+      var fx = k === 1 || k === 2, fz = k === 2 || k === 3;
+      return pc('corner', x0 + (fx ? W - 2 - i : i), y, z0 + (fz ? W - 2 - j : j), [2, 1, 2], k, c);
+    }
+    function inRect(x, z, r) { return x >= r[0] && x < r[0] + r[2] && z >= r[1] && z < r[1] + r[3]; }
+    var HOLE2 = [19, 20, 8, 2], HOLE3 = [21, 23, 8, 2], BALC = [21, 13, 6, 4];
+    out.floorCells = function (Y) {
+      var o2 = [], x, z;
+      for (z = 0; z < 48; z++) for (x = 0; x < 48; x++) {
+        if (Y === 16) {   // the base's outline (cut along i + j = 3.7 at the diagonals), less the stairwell
+          var i = x - X0, j = z - Z0; if (i < 0 || j < 0 || i >= WB || j >= WB) continue;
+          if (Math.min(i, WB - 1 - i) + Math.min(j, WB - 1 - j) < 3 || inRect(x, z, HOLE2)) continue;
+        } else {          // the top of the first thatch level (a regular octagon 14 across), the balcony, less the stairwell
+          if (!(octIn(x + 0.5 - CXm, z + 0.5 - CZm, 7) || inRect(x, z, BALC)) || inRect(x, z, HOLE3)) continue;
+        }
+        o2.push([x, z]);
+      }
+      return o2;
+    };
+    out.floorFixed = function (Y) {
+      var o2 = [];
+      for (var k = 0; k < 4; k++) {
+        if (Y === 16) o2.push(cornerPlate(X0, Z0, WB, 0, 2, k, Y, C_WOODm), cornerPlate(X0, Z0, WB, 2, 0, k, Y, C_WOODm));
+        else {   // on the north the balcony's plates reach over the corner instead
+          o2.push(cornerPlate(X0 + 1, Z0 + 1, WB - 2, 0, 3, k, Y, C_WOODm));
+          if (k > 1) o2.push(cornerPlate(X0 + 1, Z0 + 1, WB - 2, 3, 0, k, Y, C_WOODm));
+        }
+      }
+      return o2;
+    };
+    function floorPlates(Y, list) { return list.map(function (q) { return box('plate', q[0], Y, q[1], q[2], 1, q[3], C_WOODm); }); }
+    if (opt.stage === 'floor2') return out;
+    chapter('The first floor');
+    var FL2 = opt.floor2 || [[18,28,1,2],[19,28,6,2],[31,20,1,8],[27,20,4,2],[16,20,3,2],[16,22,1,6],[17,22,8,4],[17,26,8,2],[29,22,2,6],[25,22,4,8],[29,28,1,2],[18,18,8,2],[26,18,4,2],[20,16,8,2],[20,30,8,2]];
+    steps('Angled plates on the corners', out.floorFixed(16), 4);
+    steps('The first floor', floorPlates(16, FL2));
+    // the stairs to the second floor: two flights climbing west along the middle (rows z 19, 20)
+    step('Stairs up: the first flight', [pc('stair', 24, 17, 23, [3, 9, 2], 2, C_WOODm), box('brick', 21, 17, 23, 3, 3, 2, C_WOODm)]);
+    step('Stairs up: the second flight', [box('brick', 21, 20, 23, 3, 3, 2, C_WOODm), pc('stair', 21, 23, 23, [3, 9, 2], 2, C_WOODm)]);
+
+    /* ---- the thatched body: level k's square at (X0 + k, Z0 + k), W = 16 - 2k; corners C, sides a; left out: north sides of levels 1, 2 ---- */
+    var LV = [{ y: 17, H: 15, C: 5 }, { y: 33, H: 12, C: 5 }, { y: 45, H: 9, C: 4 }];
+    function level(k) {
+      var L = LV[k], x0 = X0 + k, z0 = Z0 + k, W = WB - 2 * k, Cn = L.C, a = W - 2 * Cn, cs = [], sd = [];
+      cs.push(pc('thatch', x0, L.y, z0, [Cn, L.H, Cn], 0, C_THATCH), pc('thatch', x0 + W - Cn, L.y, z0, [Cn, L.H, Cn], 1, C_THATCH),
+        pc('thatch', x0 + W - Cn, L.y, z0 + W - Cn, [Cn, L.H, Cn], 2, C_THATCH), pc('thatch', x0, L.y, z0 + W - Cn, [Cn, L.H, Cn], 3, C_THATCH));
+      if (k === 0) sd.push(pc('thatch', x0 + Cn, L.y, z0, [a, L.H, 3], 0, C_THATCH));
+      sd.push(pc('thatch', x0 + W - 3, L.y, z0 + Cn, [a, L.H, 3], 1, C_THATCH), pc('thatch', x0 + Cn, L.y, z0 + W - 3, [a, L.H, 3], 2, C_THATCH),
+        pc('thatch', x0, L.y, z0 + Cn, [a, L.H, 3], 3, C_THATCH));
+      return { corners: cs, sides: sd };
+    }
+    chapter('The thatched body');
+    var l0 = level(0);
+    step('Thatched corners at the back', l0.corners.slice(0, 2));
+    step('Thatched corners at the front', l0.corners.slice(2));
+    step('Thatched sides: north and east', l0.sides.slice(0, 2));
+    step('Thatched sides: south and west', l0.sides.slice(2));
+    if (opt.stage === 'floor3') return out;
+    var FL3 = opt.floor3 || [[20,18,1,4],[27,18,1,1],[21,19,8,4],[21,13,2,6],[23,13,2,6],[25,13,2,6],[19,19,1,3],[17,22,4,4],[21,25,8,4],[19,26,2,3],[29,22,2,4],[22,29,4,2]];
+    steps('Angled plates for the second floor', out.floorFixed(32), 4);
+    steps('The second floor and the balcony', floorPlates(32, FL3));
+    step('The door to the balcony', [pc('door', 22, 33, 18, [4, 15, 1], 0, C_WHITE), pc('fence', 21, 33, 14, [2, 6, 1], 1, C_WOODm), pc('fence', 26, 33, 14, [2, 6, 1], 1, C_WOODm)]);
+    step('A railing round the balcony', [pc('fence', 21, 33, 13, [4, 6, 1], 0, C_WOODm), pc('fence', 25, 33, 13, [2, 6, 1], 0, C_WOODm)]);
+
+    chapter('The top of the body');
+    var l1 = level(1), l2 = level(2);
+    step('Narrower corners at the back', l1.corners.slice(0, 2));
+    step('Narrower corners at the front', l1.corners.slice(2));
+    step('Three narrower sides', l1.sides);
+    step('The top corners at the back', l2.corners.slice(0, 2));
+    step('The top corners at the front', l2.corners.slice(2));
+    step('The top sides', l2.sides);
+
+    /* ---- the cap and the sails ---- */
+    chapter('The cap and the sails');
+    var cap = pc('cap', 18, 54, 19, [12, 6, 14], 0, C_THATCH);
+    var sDown = pc('sail', 23, 1, 33, [17, 6, 1], 1, C_CREAM), hub = pc('sail', 23, 52, 33, [2, 6, 1], 0, C_BLK);
+    var sUp = pc('sail', 23, 58, 33, [17, 6, 1], 1, C_CREAM), sE = pc('sail', 25, 52, 33, [17, 6, 1], 0, C_CREAM), sW = pc('sail', 6, 52, 33, [17, 6, 1], 0, C_CREAM);
+    step('The cap, and the lower sail in front of the door', [cap, sDown]);
+    step('The hub and the upper sail', [hub, sUp]);
+    step('Two sails on the sides of the hub', [sE, sW]);
+
+    /* ---- the footbridge, the path and the reeds ---- */
+    chapter('Bridge and reeds');
+    step('A step up to the footbridge', [box('brick', 21, 1, 38, 6, 3, 1, C_STONE), box('brick', 21, 1, 39, 6, 3, 1, C_STONE)]);
+    step('A pier in the canal', [box('brick', 21, 1, 46, 6, 3, 1, C_STONE), box('brick', 21, 1, 47, 6, 3, 1, C_STONE)]);
+    step('The footbridge', [box('plate', 21, 4, 38, 2, 1, 10, C_WOODm), box('plate', 23, 4, 38, 2, 1, 10, C_WOODm), box('plate', 25, 4, 38, 2, 1, 10, C_WOODm)]);
+    step('Railings on the footbridge', [pc('fence', 21, 5, 38, [4, 6, 1], 1, C_WOODm), pc('fence', 21, 5, 42, [4, 6, 1], 1, C_WOODm), pc('fence', 21, 5, 46, [2, 6, 1], 1, C_WOODm),
+      pc('fence', 26, 5, 38, [4, 6, 1], 1, C_WOODm), pc('fence', 26, 5, 42, [4, 6, 1], 1, C_WOODm), pc('fence', 26, 5, 46, [2, 6, 1], 1, C_WOODm)]);
+    step('A path from the door to the bridge', [box('tile', 21, 1, 34, 4, 1, 2, C_SANDm), box('tile', 25, 1, 34, 2, 1, 2, C_SANDm), box('tile', 21, 1, 36, 4, 1, 2, C_SANDm), box('tile', 25, 1, 36, 2, 1, 2, C_SANDm)]);
+    // reeds: tufts (2x2 cones, green and dry) along the banks and in the water at the edges
+    function reed(x, z, c) { return box('cone', x, 1, z, 2, 6, 2, c); }
+    step('Reeds by the west bank', [reed(0, 37, C_GRASS), reed(2, 38, C_GRASS), reed(4, 37, C_SANDm), reed(7, 38, C_GRASS), reed(10, 37, C_GRASS)]);
+    step('Reeds in the water', [reed(1, 40, C_GRASS), reed(5, 40, C_SANDm), reed(9, 40, C_GRASS), reed(13, 46, C_GRASS), reed(16, 46, C_SANDm)]);
+    step('Reeds by the east bank', [reed(29, 38, C_GRASS), reed(31, 37, C_SANDm), reed(43, 38, C_GRASS), reed(46, 37, C_GRASS), reed(44, 40, C_SANDm)]);
+    step('Reeds at the front of the canal', [reed(28, 46, C_GRASS), reed(31, 46, C_SANDm), reed(1, 46, C_GRASS), reed(4, 46, C_SANDm), reed(7, 46, C_GRASS)]);
+    step('More reeds along the water', [reed(12, 38, C_GRASS), reed(14, 37, C_SANDm), reed(44, 46, C_GRASS), reed(46, 44, C_SANDm), reed(10, 46, C_SANDm)]);
+    step('Reeds beside the bridge', [reed(17, 38, C_GRASS), reed(19, 37, C_SANDm), reed(17, 40, C_GRASS), reed(19, 46, C_GRASS)]);
+    step('A last few reeds', [reed(28, 40, C_GRASS), reed(33, 38, C_SANDm), reed(34, 46, C_GRASS), reed(29, 43, C_SANDm)]);
+    step('A landing stage for a boat', [box('plate', 37, 1, 38, 4, 1, 4, C_WOODm), box('column', 37, 2, 41, 1, 3, 1, C_WOODm), box('column', 40, 2, 41, 1, 3, 1, C_WOODm), box('column', 40, 2, 38, 1, 3, 1, C_WOODm)]);
+    step('A small boat in the canal', [box('brick', 37, 1, 43, 4, 3, 2, C_WOODm), pc('slope', 41, 1, 43, [2, 3, 2], 0, C_WOODm), pc('slope', 35, 1, 43, [2, 3, 2], 2, C_WOODm)]);
+    step('A bench by the mill', [box('brick', 9, 1, 35, 1, 3, 2, C_WOODm), box('brick', 12, 1, 35, 1, 3, 2, C_WOODm), box('tile', 9, 4, 35, 4, 1, 2, C_WOODm)]);
+    step('Two tree trunks', [5, 42].map(function (x, n) { return box('brick', x, 1, n ? 7 : 5, 2, 3, 2, C_WOODm); }).concat([5, 42].map(function (x, n) { return box('brick', x, 4, n ? 7 : 5, 2, 3, 2, C_WOODm); })));
+    step('Green tops on the trees', [box('cone', 3, 7, 3, 6, 12, 6, C_GRASS), box('cone', 40, 7, 5, 6, 12, 6, C_GRASS)]);
+    if (opt.stage) return out;
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      // the mill and its sails, without the ground, the canal side, the trees and the reeds
+      if (!(p.k === 'sail' || p.k === 'thatch' || p.k === 'cap' || (p.y >= 1 && p.x >= 16 && p.x < 32 && p.z < 34 && p.k !== 'tile'))) return;
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'windmill', name: 'Kinderdijk windmill',
+      blurb: 'A Dutch polder mill by its canal: a low brick base, a dark thatched body that narrows to a boat-shaped cap, and four huge lattice sails.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      // a walk starts on the path from the street, just off the plate, looking north over the footbridge at the door
+      gate: { x0: 23, x1: 24, z0: Z0 + 15, z1: Z0 + 15, side: 'south', spawnZ: 51, spawnY: 0 },
+      stepCount: nSteps,
+      plate: { w: 48, d: 48 }, icon: 'sail', difficulty: 2, properName: true,
+      mill: { x: X0, z: Z0, w: WB, cx: CXm, cz: CZm, floors: [1, 17, 33], levels: LV.map(function (l) { return l.y; }), cap: 54, balcony: { x: BALC[0], z: BALC[1], w: BALC[2], d: BALC[3], y: 33 }, deck: 5 },
+      // the hub's centre: the sails turn round the line through it toward +Z (x, z in studs; y in layers)
+      spin: { x: CXm, y: hub.y + 3, z: hub.z + 0.5, axis: 'z' },
+      board: { city: true, x: 41, z: 200.4, yaw: 0.35 },   // city studs: on the grass between plot4 and the south street, east of its path
+      info: {
+        title: 'Kinderdijk Windmill', subtitle: 'Kinderdijk · South Holland, Netherlands',
+        photo: null, photoCredit: '',
+        facts: [['Where', 'In the Alblasserwaard polder, where the rivers Lek and Noord meet'], ['Built', '1738 and 1740; 19 mills still stand'], ['Job', 'Pumping water out of low land']],
+        text: [
+          'The windmills of Kinderdijk stand in rows along the canals of a low, flat piece of land in the Netherlands. There are nineteen of them, the largest group of old windmills in the country.',
+          'Much of this land lies below the level of the rivers around it, so water has to be lifted out all the time. The mills were built in 1738 and 1740 to do that work: the wind turns the sails, and the sails drive a big scoop wheel that pushes water up into a higher basin, from where it runs off to the river.',
+          'There are two kinds. The eight mills of the Nederwaard are round and built of brick; those of the Overwaard are eight-sided and covered in reed thatch. The cap on top can be turned so that the sails face the wind. The millers lived inside with their families.',
+          'Pumping stations with engines took over the work in the 20th century, but the mills are kept in working order and some still turn.',
+          'Kinderdijk has been a UNESCO World Heritage Site since 1997. The name means “children’s dike”.'
+        ],
+        sources: ['Wikipedia: Kinderdijk windmills', 'Google Arts & Culture', 'kinderdijk.com']
+      }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -2144,6 +2478,26 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     for (var e = 0; e < building.pieces.length; e++) if (!m.res[e]) out.missing.push(e);
     (Array.isArray(pieces) ? pieces : []).forEach(function (p, i) { if (validPiece(p) && !m.used[i]) out.extra.push(i); });
     return out;
+  }
+  /* version 8: which of the player's pieces turn in walk mode, and round what. A building with `spin` names the line through its hub
+     (x, z in studs, y in layers, toward +Z). Only placed pieces of a spin kind that are where the booklet puts them (any colour, the
+     whole build shifted as matchAll finds it) turn, and only when the hub (the booklet's spin piece of the smallest box) is one of them
+     and at least one sail is. -> { x, y, z, axis, idx: [indices into pieces] } or null */
+  function spinPieces(building, pieces) {
+    if (!building || !building.spin || !Array.isArray(pieces) || !pieces.length) return null;
+    var exp = building.pieces.filter(function (e) { return KINDS[e.k] && KINDS[e.k].spin; });
+    if (!exp.length) return null;
+    var hub = exp.reduce(function (a, e) { return e.sx * e.sy * e.sz < a.sx * a.sy * a.sz ? e : a; }, exp[0]);
+    var d = buildShift(building, pieces), want = {}, hubKey = keyOf(shifted(hub, d)), idx = [], gotHub = false, sails = 0;
+    exp.forEach(function (e) { want[keyOf(shifted(e, d))] = 1; });
+    pieces.forEach(function (p, i) {
+      if (!validPiece(p) || !KINDS[p.k].spin) return;
+      var k = keyOf(p); if (!want[k]) return;
+      idx.push(i); if (k === hubKey) gotHub = true; else sails++;
+    });
+    if (!gotHub || !sails) return null;
+    var s = building.spin;
+    return { x: s.x + d[0], y: s.y, z: s.z + d[1], axis: s.axis || 'z', idx: idx };
   }
   function progress(building, pieces) {
     var steps = stepList(building), m = matchAll(building, pieces), done = 0, colour = 0, total = building.pieces.length;
@@ -2319,7 +2673,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plot('gatehouse', 'gatehouse', 'Castle gatehouse', 8, 72, 48, 48, 21),
       plot('castle', 'castle', 'Small castle', 64, 48, 72, 72, 36),
       plot('plot3', 'galata', 'Galata Kulesi', 152, 80, 40, 40, 20),   // version 5: Galata Kulesi on a 40 x 40 plate in the middle of the old 56 x 56 plot
-      plot('plot4', null, 'Coming soon', 8, 148, 48, 48, 24),
+      plot('plot4', 'windmill', 'Kinderdijk windmill', 8, 148, 48, 48, 24),   // version 8: the Kinderdijk windmill on the 48 x 48 plate
       plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
       plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true }),
       // version 7: Belém Tower on a 40 x 32 plate in the sea south of the causeway; its door faces west, toward the shore
@@ -2361,7 +2715,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
   function setTr(obj, tr) { if (obj && typeof obj === 'object') Object.defineProperty(obj, 'tr', { value: tr, enumerable: false, configurable: true, writable: true }); return obj; }
   var COLOR_TR = ['Beyaz sıva', 'Açık taş', 'Taş grisi', 'Koyu taş', 'Kum', 'Tuğla kırmızısı', 'Kiremit kırmızısı', 'Koyu ahşap', 'Siyah', 'Orman yeşili', 'Gök mavisi', 'Sarı',
-    'Kurşun grisi', 'Eski taş', 'Kireçtaşı'];
+    'Kurşun grisi', 'Eski taş', 'Kireçtaşı', 'Saz kahverengisi', 'Krem'];
   COLORS.forEach(function (c, i) { if (COLOR_TR[i]) setTr(c, { name: COLOR_TR[i] }); });
   var KIND_TR = {
     brick: ['Tuğla', 'Tuğlalar'], column: ['Yuvarlak sütun', 'Yuvarlak sütunlar'], crenel: ['Mazgal', 'Mazgallar'], stair: ['Merdiven', 'Merdivenler'],
@@ -2369,7 +2723,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     ridge: ['Mahya', 'Mahyalar'], cone: ['Koni', 'Koniler'], arch: ['Kemer', 'Kemerler'], window: ['Pencere', 'Pencereler'], door: ['Kapı', 'Kapılar'],
     fence: ['Korkuluk', 'Korkuluklar'], torch: ['Duvar meşalesi', 'Duvar meşaleleri'], flag: ['Bayrak', 'Bayraklar'], corner: ['Kesik köşe', 'Kesik köşeler'],
     dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
-    rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar']
+    rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
+    thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları']
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -2453,7 +2808,29 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The top storey: four small windows': 'En üst kat: dört küçük pencere', 'Stairs to the terrace: the first flight': 'Terasa çıkan merdiven: ilk kol',
     'Stairs to the terrace: the second flight': 'Terasa çıkan merdiven: ikinci kol', 'The roof terrace': 'Çatı terası',
     'A parapet round the terrace': 'Terasın çevresine siper duvarı', 'Shield battlements on the terrace: north and east': 'Terasa kalkanlı mazgallar: kuzey ve doğu',
-    'Shield battlements on the terrace: south and west': 'Terasa kalkanlı mazgallar: güney ve batı', 'Four turrets on the terrace': 'Terasa dört gözcü kulesi'
+    'Shield battlements on the terrace: south and west': 'Terasa kalkanlı mazgallar: güney ve batı', 'Four turrets on the terrace': 'Terasa dört gözcü kulesi',
+    // version 8 (Kinderdijk windmill)
+    'Two big grass plates': 'İki büyük çim plakası', 'Two more grass plates': 'İki çim plakası daha', 'The last two big plates': 'Son iki büyük plaka', 'A strip of grass in front': 'Önde bir şerit çimen',
+    'The canal': 'Kanal', 'The rest of the canal': 'Kanalın geri kalanı', 'The door': 'Kapı',
+    'Three small windows': 'Üç küçük pencere', 'Course #: the corners': '#. sıra: köşeler', 'Course #: the north and south walls': '#. sıra: kuzey ve güney duvarları',
+    'Course #: the west and east walls': '#. sıra: batı ve doğu duvarları', 'Stairs inside: the first flight': 'İçerideki merdiven: ilk kol',
+    'Stairs inside: the second flight': 'İçerideki merdiven: ikinci kol', 'A step up to the footbridge': 'Yaya köprüsüne çıkan basamak', 'A pier in the canal': 'Kanalın içinde bir ayak',
+    'A path from the door to the bridge': 'Kapıdan köprüye giden yol', 'Reeds at the front of the canal': 'Kanalın ön kenarına sazlar',
+    'A landing stage for a boat': 'Kayık için küçük bir iskele',
+    'Angled plates on the corners': 'Köşelere kesik köşeli plakalar', 'The first floor': 'Birinci katın zemini',
+    'Stairs up: the first flight': 'Yukarı çıkan merdiven: ilk kol', 'Stairs up: the second flight': 'Yukarı çıkan merdiven: ikinci kol',
+    'Thatched corners at the back': 'Arkaya sazlı köşeler', 'Thatched corners at the front': 'Öne sazlı köşeler',
+    'Thatched sides: north and east': 'Sazlı kenarlar: kuzey ve doğu', 'Thatched sides: south and west': 'Sazlı kenarlar: güney ve batı',
+    'Angled plates for the second floor': 'İkinci kat için kesik köşeli plakalar', 'The second floor and the balcony': 'İkinci katın zemini ve balkon',
+    'The door to the balcony': 'Balkon kapısı', 'A railing round the balcony': 'Balkonun çevresine korkuluk',
+    'Narrower corners at the back': 'Arkaya daha dar köşeler', 'Narrower corners at the front': 'Öne daha dar köşeler', 'Three narrower sides': 'Üç daha dar kenar',
+    'The top corners at the back': 'Arkaya en üstteki köşeler', 'The top corners at the front': 'Öne en üstteki köşeler', 'The top sides': 'En üstteki kenarlar',
+    'The cap, and the lower sail in front of the door': 'Başlık ve kapının önünde duran alt kanat', 'The hub and the upper sail': 'Göbek ve üst kanat',
+    'Two sails on the sides of the hub': 'Göbeğin yanlarına iki kanat', 'The footbridge': 'Yaya köprüsü', 'Railings on the footbridge': 'Yaya köprüsüne korkuluklar',
+    'Reeds by the west bank': 'Batı kıyısına sazlar', 'Reeds in the water': 'Suyun içine sazlar',
+    'Reeds by the east bank': 'Doğu kıyısına sazlar', 'More reeds along the water': 'Su boyunca biraz daha saz',
+    'A last few reeds': 'Son birkaç saz', 'Reeds beside the bridge': 'Köprünün yanına sazlar', 'A small boat in the canal': 'Kanalda küçük bir kayık',
+    'A bench by the mill': 'Değirmenin yanına bir bank', 'Two tree trunks': 'İki ağaç gövdesi', 'Green tops on the trees': 'Ağaçlara yeşil tepeler'
   };
   // the storeys of Galata Kulesi share their step titles
   [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
@@ -2484,7 +2861,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The square': 'Meydan', 'The first floor': 'Birinci kat', 'The second floor': 'İkinci kat', 'The arched windows': 'Kemerli pencereler', 'The top storey': 'En üst kat',
     'The roof': 'Çatı',
     'The rocks': 'Kayalar', 'The bastion': 'Tabya', 'The cloister': 'İç avlu', 'The deck': 'Tabyanın terası', 'The loggia': 'Kapalı balkon',
-    'The third floor': 'Üçüncü kat', 'The battlements': 'Mazgallar', 'The top': 'Tepe'
+    'The third floor': 'Üçüncü kat', 'The battlements': 'Mazgallar', 'The top': 'Tepe',
+    'The polder': 'Polder', 'The brick base': 'Tuğla taban', 'The thatched body': 'Sazlı gövde', 'The top of the body': 'Gövdenin üstü',
+    'The cap and the sails': 'Başlık ve kanatlar', 'Bridge and reeds': 'Köprü ve sazlar'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -2531,6 +2910,19 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           'Denizciler için yola çıkarken gördükleri son, dönerken gördükleri ilk yerdi. Yapıldığında nehirdeki küçük bir adada duruyordu; kıyı zamanla ona doğru ilerledi. Yüzyıllar içinde gümrük noktası, deniz feneri ve hapishane olarak da kullanıldı.',
           '1983’ten beri, yakınındaki Jerónimos Manastırı ile birlikte UNESCO Dünya Mirası Listesi’nde.'
         ]
+      } },
+    windmill: { name: 'Kinderdijk yel değirmeni', nameAcc: 'Kinderdijk yel değirmenini',
+      blurb: 'Kanal kıyısında bir Hollanda polder değirmeni: alçak bir tuğla taban, tekne biçimli bir başlığa doğru daralan koyu sazlı bir gövde ve dört dev kafes kanat.',
+      info: {
+        title: 'Kinderdijk Yel Değirmeni', subtitle: 'Kinderdijk · Güney Hollanda, Hollanda',
+        facts: [['Nerede', 'Alblasserwaard polderinde, Lek ve Noord nehirlerinin birleştiği yerde'], ['Yapım', '1738 ve 1740; 19 değirmen hâlâ ayakta'], ['Görevi', 'Alçak arazideki suyu dışarı pompalamak']],
+        text: [
+          'Kinderdijk yel değirmenleri, Hollanda’da alçak ve dümdüz bir arazide, kanalların kıyısında sıra sıra durur. On dokuz değirmen, ülkedeki en büyük eski yel değirmeni topluluğudur.',
+          'Bu arazinin büyük bölümü çevresindeki nehirlerden daha alçaktadır; bu yüzden suyun sürekli dışarı atılması gerekir. Değirmenler 1738 ve 1740’ta bu iş için yapıldı: rüzgâr kanatları döndürür, kanatlar da suyu daha yüksekteki bir havuza iten büyük bir çarkı çevirir; su oradan nehre akar.',
+          'İki tür değirmen vardır. Nederwaard’daki sekiz değirmen yuvarlaktır ve tuğladan yapılmıştır; Overwaard’dakiler sekiz köşelidir ve sazla kaplıdır. Tepedeki başlık, kanatlar rüzgârı karşılasın diye döndürülebilir. Değirmenciler aileleriyle birlikte değirmenin içinde yaşardı.',
+          '20. yüzyılda bu işi motorlu pompa istasyonları devraldı; ama değirmenler çalışır durumda tutuluyor ve bazıları hâlâ dönüyor.',
+          'Kinderdijk 1997’den beri UNESCO Dünya Mirası Listesi’nde. Adı “çocuk seddi” anlamına gelir.'
+        ]
       } }
   };
   BUILDINGS.forEach(function (b) {
@@ -2543,7 +2935,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     });
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
-    'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi' };
+    'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -2592,7 +2985,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     CITY.plots.forEach(function (p, pi) {
       fill(p, function (i) { plotIx[i] = pi; if ((p.y || 0) > ground[i]) ground[i] = p.y || 0; });
       var ps = p.set ? setPieces(state, p.set) : [];
-      occs[pi] = ps.length ? occupancy(ps) : null;
+      occs[pi] = ps.length ? walkOccupancy(ps) : null;
     });
     for (var z = 0; z < D; z++) for (var x = 0; x < W; x++) {
       var i = x + W * z, t = ground[i] - 1, pi = plotIx[i];
@@ -2635,6 +3028,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     solid: solid, spawn: spawn,
     // extras (not in the contract, safe to ignore)
     BODY: { w: BODY_W, h: BODY_H, step: STEP_UP }, validPiece: validPiece, stepList: stepList,
+    // version 8: the walker's occupancy (turning sails left out) and the pieces that turn in walk mode
+    walkOccupancy: walkOccupancy, spinPieces: spinPieces,
     // version 2: the brick box
     partKey: partKey, inventory: inventory, remaining: remaining,
     // version 3: sets, state v2, the city
@@ -2645,6 +3040,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     curveSpec: curveSpec, CURVE: CURVE, _makeGalata: makeGalata,
     // version 7: the generator behind the Belém Tower data (test_h/deck.js solves its deck plates with it)
     _makeBelem: makeBelem,
+    // version 8: the Kinderdijk windmill generator (test_i/floor.js solves its floor plates with it), sloped walls, plane turns
+    _makeWindmill: makeWindmill, THATCH: THATCH, thatchSpec: thatchSpec, thatchIn: thatchIn, capIn: capIn, orientSize: orientSize,
     // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
     GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr
   };

@@ -70,7 +70,8 @@ window.BF = window.BF || {};
     if (typeof K.turn === 'number') return clamp(K.turn | 0, 1, 4);
     return 4;
   }
-  function orient(s, r) { return (r & 1) ? [s[2], s[1], s[0]] : [s[0], s[1], s[2]]; }
+  // version 8: a kind marked `plane` (the windmill sail) turns in its own upright plane: one stud across = three layers up
+  function orient(s, r, k) { if (r & 1) { var K = k ? kind(k) : null; return K && K.plane ? [s[1] / 3, s[0] * 3, s[2]] : [s[2], s[1], s[0]]; } return [s[0], s[1], s[2]]; }
   function sizesOf(K) { return K && Array.isArray(K.sizes) && K.sizes.length ? K.sizes : [[1, 3, 1]]; }
   function boxOf(p) { return [p.sx, p.sy, p.sz]; }
   function sameBox(a, b) { return a[0] === b[0] && a[1] === b[1] && a[2] === b[2]; }
@@ -78,16 +79,16 @@ window.BF = window.BF || {};
   function sizeIdxOf(p) {
     var K = kind(p.k); if (!K) return -1;
     var ss = sizesOf(K), b = boxOf(p), i;
-    for (i = 0; i < ss.length; i++) if (sameBox(orient(ss[i], p.r | 0), b)) return i;
-    for (i = 0; i < ss.length; i++) if (sameBox(orient(ss[i], (p.r | 0) + 1), b)) return i;
+    for (i = 0; i < ss.length; i++) if (sameBox(orient(ss[i], p.r | 0, p.k), b)) return i;
+    for (i = 0; i < ss.length; i++) if (sameBox(orient(ss[i], (p.r | 0) + 1, p.k), b)) return i;
     return -1;
   }
-  function baseOf(p) { var K = kind(p.k), i = sizeIdxOf(p); return i >= 0 ? sizesOf(K)[i].slice() : orient(boxOf(p), p.r | 0); }
+  function baseOf(p) { var K = kind(p.k), i = sizeIdxOf(p); return i >= 0 ? sizesOf(K)[i].slice() : orient(boxOf(p), p.r | 0, p.k); }
   // the same kind and size, turned in any way
   function sameKindSize(k, base, E) {
     if (k !== E.k) return false;
     var b = boxOf(E);
-    return sameBox(orient(base, 0), b) || sameBox(orient(base, 1), b);
+    return sameBox(orient(base, 0, k), b) || sameBox(orient(base, 1, k), b);
   }
   function footTxt(s) { var a = Math.min(s[0], s[2]), b = Math.max(s[0], s[2]); return a + 'x' + b; }
   function hTxt(sy) {
@@ -95,12 +96,16 @@ window.BF = window.BF || {};
     return TN('piece.tallP', sy);
   }
   function needsH(K, s) { var f = footTxt(s); return sizesOf(K).some(function (t) { return footTxt(t) === f && t[1] !== s[1]; }); }
-  function kname(K) { return low(String((K && (D(K, 'name') || K.id)) || 'piece')); }
+  function kname(K, s) {
+    var sn = K && s && K.sizeNames ? K.sizeNames[s[0] + 'x' + s[1] + 'x' + s[2]] : null;   // version 8: a size with its own name (the sail hub)
+    if (sn) return low(isTr() ? sn[1] : sn[0]);
+    return low(String((K && (D(K, 'name') || K.id)) || 'piece'));
+  }
   function sizeTxt(K, s) { return footTxt(s) + (needsH(K, s) ? ', ' + hTxt(s[1]) : ''); }
   // "2x4 brick", "1x1 column (2 bricks tall)"
-  function pieceName(k, s) { var K = kind(k); return T('piece.name', { size: footTxt(s), kind: kname(K) }) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : ''); }
+  function pieceName(k, s) { var K = kind(k); return T('piece.name', { size: footTxt(s), kind: kname(K, s) }) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : ''); }
   // "2x4 light stone brick"
-  function pieceNameC(k, s, c) { var K = kind(k); if (K && K.colorable === false) return pieceName(k, s); return T('piece.nameC', { size: footTxt(s), colour: colName(c), kind: kname(K) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : '') }); }
+  function pieceNameC(k, s, c) { var K = kind(k); if (K && K.colorable === false) return pieceName(k, s); return T('piece.nameC', { size: footTxt(s), colour: colName(c), kind: kname(K, s) + (needsH(K, s) ? T('piece.h', { h: hTxt(s[1]) }) : '') }); }
   function art(s, k) { if (k && /s$/.test(kname(kind(k)))) return 'the '; return /^(8|11|18|80)/.test(String(s)) ? 'an ' : 'a '; }   // "the 2x3 stairs"
   function defaultSizeIdx(K) {
     var ss = sizesOf(K), best = 0, bd = 1e9;
@@ -112,7 +117,7 @@ window.BF = window.BF || {};
   function curRot() { var n = rotN(curKind()); return ((sel.r % n) + n) % n; }
   function curFlip() { var K = curKind(); return K && K.flip ? (sel.u ? 1 : 0) : 0; }
   function curColor() { var K = curKind(); return K && K.colorable === false ? 0 : sel.c; }
-  function curSize() { return orient(curBase(), curRot()); }
+  function curSize() { return orient(curBase(), curRot(), sel.k); }
   function heldPiece(x, y, z) { var s = curSize(); return { k: sel.k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: curRot(), u: curFlip(), c: curColor() }; }
   function inVolume(p) { return p.x >= 0 && p.y >= 0 && p.z >= 0 && p.x + p.sx <= PW && p.y + p.sy <= GY && p.z + p.sz <= PD; }
 
@@ -2741,6 +2746,8 @@ window.BF = window.BF || {};
     refresh: function () { dirty.world = dirty.outlines = dirty.compare = dirty.render = true; renderGuide(); schedule(); },
     _dbg: dbg,
     _t: {
+      // version 8: how many turning groups the building screen's 3D view holds (it must be 0: the sails stand still here)
+      spinning: function () { var n = 0; if (gl && gl.scene) gl.scene.traverse(function (o) { if (o.name === 'spin') n++; }); return n; },
       state: function () { return state; },
       sub: function () { return sub; },
       screen: function () { return screen; },

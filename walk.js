@@ -596,6 +596,8 @@ window.BF = window.BF || {};
   /* ---------- frame ---------- */
   function frame(s) {
     var tn = now(), dt = Math.min(0.06, Math.max(0.001, (tn - s.lastFrame) / 1000)), t0 = tn;
+    // version 8: the sails' own clock runs with real time while walk mode runs (a long gap, e.g. a hidden tab, counts as a quarter second)
+    s.spinT = (s.spinT || 0) + Math.min(0.25, Math.max(0, (tn - s.lastFrame) / 1000));
     s.frames.push(tn - s.lastFrame); if (s.frames.length > 120) s.frames.shift();
     s.lastFrame = tn;
     var n = Math.ceil(dt / (1 / 150)), h = dt / n;
@@ -642,7 +644,7 @@ window.BF = window.BF || {};
     var t = (tn - s.started) / 1000;
     s.sky.update(t);
     if (s.sky.follow) s.sky.follow(p.x, p.z);
-    s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p });
+    s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p, spin: s.spinT });
     cityTick(s, tn);
     // hint fades after the first moves or after a while
     if (!s.hintGone && ((s.firstInput && tn - s.firstInput > 3500) || tn - s.hintAt > 9000)) { s.hintGone = true; s.dom.hint.classList.add('bw-fade'); }
@@ -725,7 +727,7 @@ window.BF = window.BF || {};
     var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
     return { x: s.p.x, y: s.p.y, z: s.p.z, yaw: s.yaw, pitch: s.pitch, figYaw: s.figYaw, view: s.view, grounded: s.grounded, day: s.day, night: s.sky ? s.sky.night() : 0,
       camDist: s.curDist, cam: s.cam ? s.cam.position.toArray() : null, city: !!s.cityMode, place: s.placeText || '', open: s.openK, frameMs: avg(s.frames), cpuMs: avg(s.cpu), buildMs: s.buildMs, autoDown: !!s.autoDown, touch: s.touchMode,
-      studs: s.world ? s.world.studCount : 0 };
+      studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null };
   }
   // test hook: put the figure somewhere (x, z in cells, y in layers)
   function teleport(x, y, z, yaw) { var s = S; if (!s) return; s.p.x = x; s.p.y = y; s.p.z = z; s.v.x = s.v.y = s.v.z = 0; if (yaw !== undefined) s.yaw = yaw; s.smoothY = 0; }

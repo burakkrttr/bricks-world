@@ -62,7 +62,7 @@
 .bw-fig { position: relative; align-self: start; }
 .bw-fig canvas { display: block; width: 100%; height: auto; border: 2px solid #1d2430; border-radius: 6px; background: #dfe8f2; }
 .bw-credit { display: block; margin-top: 4px; font-size: 12px; font-weight: 700; color: #7a6f5d; }
-.bw-tx h2 { margin: 0; font: 600 38px/1.05 var(--display, 'Fredoka', sans-serif); }
+.bw-tx h2 { margin: 0; font: 600 38px/1.05 var(--display, 'Fredoka', sans-serif); padding-right: 34px; }   /* version 8: a long title wraps before the close button */
 .bw-tx .bw-sub { margin: 4px 0 10px; font-weight: 800; color: #b5372c; }
 .bw-tx dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0 0 10px; font-size: 14px; }
 .bw-tx dt { font-weight: 800; color: #7a6f5d; text-transform: uppercase; font-size: 12px; padding-top: 2px; }

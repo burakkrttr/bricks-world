@@ -2691,7 +2691,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       board: { city: true, x: 179, z: 200.4, yaw: -0.35 },   // city studs: on the grass between the Pisa plot and the south street, west of its path
       info: {
         title: 'Leaning Tower of Pisa', subtitle: 'Pisa · Tuscany, Italy',
-        photo: null, photoCredit: '',
+        photo: 'img/pisakulesi.jpg', photoCredit: '',
         facts: [['Where', 'Beside the cathedral of Pisa, on the Piazza dei Miracoli'], ['Built', '1173 to 1372'], ['Height', 'About 56 m, eight levels']],
         text: [
           'The Leaning Tower of Pisa is the bell tower of the city’s cathedral. It is a round tower of white marble with eight levels: a ground floor, six rings of open galleries, and the bell chamber on top with its seven bells.',

@@ -112,7 +112,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'a rounded boat: at height fraction t the plan is a superellipse (power 4) with half-width sqrt(1-t^2) and half-length 1-0.3t^2; looks the same turned twice'),
     sail: K('sail', 'Windmill sail', 'Details', [[17,6,1],[2,6,1]], 2, false, true,
       'A long lattice sail, and the hub the four sails hang on. Turn a sail to stand it up.',
-      'full box. Turning works in the sail\'s own upright plane (plane): turned, a 17x6x1 lying sail becomes 2x51x1 standing; the 2x6x1 hub looks the same both ways')
+      'full box. Turning works in the sail\'s own upright plane (plane): turned, a 17x6x1 lying sail becomes 2x51x1 standing; the 2x6x1 hub looks the same both ways')    ,
+    // version 9 (Leaning Tower of Pisa): one new kind; its cells are in ARCADE below
+    arcade: K('arcade', 'Arcade', 'Arches and windows', [[8,3,8]], 4, false, true,
+      'A quarter of a ring of small round arches. It rests on five round columns and carries the next ring.',
+      'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0: the top layer all of them, the two layers below only the five leg cells over its columns (ARCADE.legs)')
   };
   // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
   // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
@@ -123,6 +127,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   KINDS.cone.sizes.push([4,6,4]);      // version 5: the top of the Galata roof (same slope as the cone sections)
   KINDS.spire.sizes.push([2,6,2]);     // version 5: the gold finial of Galata Kulesi
   KINDS.corner.sizes.push([2,1,2]);    // version 7: an angled plate, for the deck of Belém Tower's bastion along its slanted walls
+  KINDS.column.sizes.push([1,15,1]);   // version 9: the tall columns of the ground floor arcade of Pisa (the door passes between two of them)
   /* Curved pieces (version 5). Each size is a part of a ring at r=0: ring centre (cx, cz) in the box (in studs from its min corner, a stud corner),
      radii r0..r1, angles a0..a1 in degrees measured from +i toward +j (at r=0: from +x toward +z, so 90 = south). A cell is filled when its centre
      is inside. open: arched openings { c: centre angle, w: half width in degrees for cells, d: half width in studs for drawing, y0, y1: open layers }.
@@ -159,6 +164,21 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     for (var i = 0; i < c.open.length; i++) { var o = c.open[i]; if (dy >= o.y0 && dy < o.y1 && Math.abs(t - o.c) <= o.w + 1e-9) return true; }
     return false;
   }
+  /* The arcade (version 9): a quarter of the ring between radius 7 and 8 round a stud corner (the box's min corner at r=0, angles 0..90
+     from +x toward +z). n = 20 columns stand round a whole ring, at angles 9 + 18k degrees: each quarter rests on five of them (legs:
+     the ring cell nearest to each column's ideal spot at radius 7.5). Filled: the top layer of every ring cell; below it only the legs. */
+  var ARCADE = { r0: 7, r1: 8, a0: 0, a1: 90, n: 20, cx: 0, cz: 0, L: 8, W: 8, H: 3 };
+  (function () {
+    var cells = [], legs = [];
+    for (var a = 0; a < 8; a++) for (var b = 0; b < 8; b++) { var d = Math.hypot(a + 0.5, b + 0.5); if (d >= 7 - 1e-9 && d <= 8 + 1e-9) cells.push([a, b, Math.atan2(b + 0.5, a + 0.5) * 180 / Math.PI]); }
+    for (var k = 0; k < ARCADE.n / 4; k++) {
+      var t = (k + 0.5) * 360 / ARCADE.n * Math.PI / 180, px = 7.5 * Math.cos(t), pz = 7.5 * Math.sin(t), best = null, bd = 1e9;
+      cells.forEach(function (q) { var dd = Math.hypot(q[0] + 0.5 - px, q[1] + 0.5 - pz); if (dd < bd) { bd = dd; best = q; } });
+      legs.push([best[0], best[1], best[2]]);
+    }
+    ARCADE.cells = cells; ARCADE.legs = legs;
+  })();
+  function arcadeLeg(i, j) { for (var k = 0; k < ARCADE.legs.length; k++) if (ARCADE.legs[k][0] === i && ARCADE.legs[k][1] === j) return true; return false; }
   /* Sloped thatch walls (version 8). Each size is a part of one level of the windmill's eight-sided body: the level's outer square is W studs
      at its foot and narrows by one stud on every side over the piece's height (so W - 2 at its top); the eight sides lie on a regular
      octagon (apothem a = W/2 - t at height fraction t), the wall is T = 2 studs thick (inner octagon apothem a - 2). At r=0 the piece's
@@ -176,7 +196,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -289,6 +309,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         for (dy = 0; dy < H; dy++) for (i = 0; i < L; i++) for (j = 0; j < W; j++) if (thatchIn(ts, ts.ox + i + 0.5, ts.oz + j + 0.5, (dy + 0.5) / H)) o.push([i, dy, j]);
         return o;
       }
+      case 'arcade':
+        if (L !== ARCADE.L || W !== ARCADE.W || H !== ARCADE.H) return null;
+        ARCADE.cells.forEach(function (q) { for (dy = 0; dy < H; dy++) if (dy === H - 1 || arcadeLeg(q[0], q[1])) o.push([q[0], dy, q[1]]); });
+        return o;
       case 'cap':
         for (dy = 0; dy < H; dy++) for (i = 0; i < L; i++) for (j = 0; j < W; j++) if (capIn((i + 0.5 - L / 2) / (L / 2), (j + 0.5 - W / 2) / (W / 2), (dy + 0.5) / H)) o.push([i, dy, j]);
         return o;
@@ -2398,7 +2422,290 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill()];
+
+  /* ================= the Leaning Tower of Pisa (version 9) =================
+     A 32 x 32 plate: green lawn (the Field of Miracles) with benches, a 16 x 16 stone base under the tower (plate (8, 8)) and a paved path
+     from the door to the front edge (x 14..17). The tower's axis is the stud corner (16, 16).
+     Rings round the axis (radii in studs, cells whose centre lies between the radii):
+       r 7..8   the colonnade: 20 round columns per ring (ARCADE.legs, rotated per quarter) and four arcade quarters on them
+       r 6..7   the open slot of the galleries (each gallery's walkway between the columns and the core)
+       r 5..6   the round core: Galata's curved pieces (quarter and half rings, small windows, flat rings)
+       r 4..6   arched-window quarters (the top part of each storey, so the floor plates inside rest on their inner half)
+     Layers: lawn 0; ground floor columns 1..16 (1x15x1) and arcade 16..19; galleries 1..5 columns at 19, 31, 43, 55, 67 (9 layers)
+     with arcades 9 layers higher; a balcony ring and the bell chamber's floor at 79 (top 80); gallery 6 columns 80..89, arcade 89..92.
+     The sixth gallery has no roof over its walkway: it is the top terrace round the bell chamber (Galata Kulesi's top storey:
+     two doors and curved walls, radius 4), which rises to 101; flat roof plates at 101 and a flag to 114 (38 bricks).
+     The lower five galleries are 12 layers high, lower than the walk figure (14): they are seen, not walked.
+     Inside: Galata's stair runs (two flights each) up a round shaft; floors on top of 1, 20, 39, 60, then 79 and 80.
+     The model is built straight; building.lean makes the city and walk mode draw it leaning (a shear, see render.js / walk.js). */
+  function makePisa(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_MARBLE = 0, C_CORE = 14, C_LAWN = 9, C_BASE = 1, C_PATH = 4, C_GREYp = 2, C_WOODp = 7, C_FLAG = 6, C_DKp = 3;
+    var CX = 16, CZ = 16, TX = CX - 6, TZ = CZ - 6;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('pisa: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = orientSize(k, base, r);
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function tb(k, x, y, z, dx, dy, dz, c) { return box(k, TX + x, y, TZ + z, dx, dy, dz, c); }
+    // a ring piece (curve, rail or arcade) of size L x H x W, turned r, whose ring centre is the tower axis
+    function ring(k, L, H, W, r, y, c) {
+      var sp = k === 'arcade' ? ARCADE : curveSpec(k, L, H, W), o;
+      if (r === 0) o = [sp.cx, sp.cz]; else if (r === 1) o = [W - sp.cz, sp.cx]; else if (r === 2) o = [L - sp.cx, W - sp.cz]; else o = [sp.cz, L - sp.cx];
+      return pc(k, CX - o[0], y, CZ - o[1], [L, H, W], r, c);
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      if (!list.length) return;
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    function steps(title, list, max) {
+      max = max || 8;
+      if (!list.length) return;
+      var parts = [], curp = [], types = {};
+      var n = Math.ceil(list.length / max), want = Math.ceil(list.length / n);
+      list.forEach(function (p) {
+        var t = partKey(p), nt = Object.keys(types).length + (types[t] ? 0 : 1);
+        if (curp.length >= want || nt > 3) { parts.push(curp); curp = []; types = {}; }
+        curp.push(p); types[t] = 1;
+      });
+      if (curp.length) parts.push(curp);
+      for (var i = parts.length - 1; i > 0; i--) if (parts[i].length === 1) {
+        var q = parts[i - 1];
+        if (q.length > 2) parts[i].unshift(q.pop()); else { parts[i - 1] = q.concat(parts[i]); parts.splice(i, 1); }
+      }
+      parts.forEach(function (pp, k) { step(parts.length > 1 ? title + ' (' + (k + 1) + ' of ' + parts.length + ')' : title, pp); });
+    }
+
+    /* ---- the core: one band of curved pieces (Galata's) ---- */
+    var hTurn = 0;
+    function band(type, y, c, back) {
+      c = c == null ? C_CORE : c;
+      if (type === 'H') { var a = hTurn++ % 2; return [ring('curve', 10, 3, 10, a, y, c), ring('curve', 10, 3, 10, a + 2, y, c)]; }
+      var dims = type === 'A' ? [6, 3, 6] : type === 'W' ? [6, 6, 6] : type === 'ARC' ? [6, 12, 6] : type === 'L' ? [6, 1, 6] : [8, 1, 8];
+      return (back ? [2, 3] : [0, 1, 2, 3]).map(function (r) { return ring('curve', dims[0], dims[1], dims[2], r, y, c); });
+    }
+    /* ---- a lining course at distance 4..5 (Galata's): carries the ground floor's ceiling ---- */
+    function lining(y, door) {
+      var out = [];
+      out.push(tb('brick', 4, y, 1, 4, 3, 1, C_CORE), tb('brick', 1, y, 4, 1, 3, 4, C_CORE), tb('brick', 10, y, 4, 1, 3, 4, C_CORE));
+      if (door) out.push(tb('brick', 4, y, 10, 1, 3, 1, C_CORE), tb('brick', 7, y, 10, 1, 3, 1, C_CORE)); else out.push(tb('brick', 4, y, 10, 4, 3, 1, C_CORE));
+      [[2, 2, 2], [8, 2, 3], [2, 8, 1], [8, 8, 0]].forEach(function (q) { out.push(pc('corner', TX + q[0], y, TZ + q[1], [2, 3, 2], q[2], C_CORE)); });
+      return out;
+    }
+    /* ---- the colonnade: four arcade quarters and the twenty columns under them ---- */
+    function arcades(y, c) { return [0, 1, 2, 3].map(function (r) { return ring('arcade', 8, 3, 8, r, y, c == null ? C_MARBLE : c); }); }
+    function columns(y0, h, r) {   // the five columns under quarter r of an arcade whose foot is at y0 + h
+      var a = ring('arcade', 8, 3, 8, r, y0 + h, C_MARBLE);
+      return pieceCells(a).filter(function (q) { return q.y === y0 + h; }).map(function (q) { return box('column', q.x, y0, q.z, 1, h, 1, C_MARBLE); })
+        .sort(function (p, q) { return Math.atan2(p.z + 0.5 - CZ, p.x + 0.5 - CX) - Math.atan2(q.z + 0.5 - CZ, q.x + 0.5 - CX); });
+    }
+    /* ---- stairs inside (Galata's runs): two flights with three bricks under the second ---- */
+    var RUN = opt.runs || [{ p: 4, dir: -1, a: 6 }, { p: 6, dir: 1, a: 3 }, { p: 4, dir: -1, a: 6 }, { p: 6, dir: 1, a: 3, side: 5, solid: ['2,7'] }];
+    var F = opt.floors || [1, 20, 39, 60];
+    function stairRun(k) {
+      var R = RUN[k], f = F[k], up = R.dir > 0, r = up ? 0 : 2;
+      var a1 = R.a, a2 = up ? R.a + 3 : R.a - 3, out = { flight1: null, supports: [], flight2: null };
+      out.flight1 = pc('stair', TX + a1, f, TZ + R.p, [3, 9, 2], r, C_GREYp);
+      for (var i = 0; i < 3; i++) out.supports.push(tb('brick', a2, f + 3 * i, R.p, 3, 3, 2, C_GREYp));
+      out.flight2 = pc('stair', TX + a2, f + 9, TZ + R.p, [3, 9, 2], r, C_GREYp);
+      return out;
+    }
+    function runSteps(k, title) {
+      var S = stairRun(k);
+      step(title + ': the first flight', [S.flight1].concat(S.supports.slice(0, 1)));
+      step(title + ': the second flight', S.supports.slice(1).concat([S.flight2]));
+    }
+    // floor pieces over the cells inside radius `rad` at layer y, leaving `holes` open (Galata's floor tiler; kind plate or brick)
+    var PL1 = [8, 6, 4, 3, 2, 1], PL2 = [12, 10, 8, 6, 4, 3, 2, 1], BR1 = [8, 6, 4, 3, 2, 1], BR2 = [8, 6, 4, 3, 2, 1];
+    function fillFloor(y, rad, holes, kind, c) {
+      kind = kind || 'plate'; var H = kind === 'brick' ? 3 : 1, L1 = kind === 'brick' ? BR1 : PL1, L2 = kind === 'brick' ? BR2 : PL2;
+      var cell = {}, out = [], x, z;
+      for (z = 0; z < 12; z++) for (x = 0; x < 12; x++) { var u = x + 0.5 - 6, v = z + 0.5 - 6; if (u * u + v * v < rad * rad && !holes[x + ',' + z]) cell[x + ',' + z] = 1; }
+      function runs(zz) { var r = [], st = -1; for (var xx = 0; xx <= 12; xx++) { var on = cell[xx + ',' + zz]; if (on && st < 0) st = xx; if (!on && st >= 0) { r.push([st, xx - 1]); st = -1; } } return r; }
+      var below = {};
+      P.forEach(function (q) { if (q.y <= y - 1 && q.y + q.sy > y - 1) pieceCells(q).forEach(function (cc) { if (cc.y === y - 1) below[(cc.x - TX) + ',' + (cc.z - TZ)] = 1; }); });
+      function lens(n, two) { return (two ? L2 : L1).filter(function (v) { return v <= n; }); }
+      function okLen(l, two) { return (two ? L2 : L1).indexOf(l) >= 0; }
+      function sup(xa, l, zz, two) { for (var k = xa; k < xa + l; k++) if (below[k + ',' + zz] || (two && below[k + ',' + (zz + 1)])) return true; return false; }
+      for (z = 0; z < 12; z++) {
+        runs(z).forEach(function (r) {
+          var two = runs(z + 1).some(function (q) { return q[0] === r[0] && q[1] === r[1]; });
+          var n = r[1] - r[0] + 1, cut = [];
+          if (okLen(n, two) && sup(r[0], n, z, two)) cut = [n];
+          else {
+            lens(n - 1, two).some(function (l1) { if (okLen(n - l1, two) && sup(r[0], l1, z, two) && sup(r[0] + l1, n - l1, z, two)) { cut = [l1, n - l1]; return true; } return false; });
+            if (!cut.length) { var xa0 = r[0]; while (xa0 <= r[1]) { var l0 = lens(r[1] - xa0 + 1, two)[0]; cut.push(l0); xa0 += l0; } }
+          }
+          var xa = r[0];
+          cut.forEach(function (l) {
+            out.push(tb(kind, xa, y, z, l, H, two ? 2 : 1, c == null ? C_GREYp : c));
+            for (var k = xa; k < xa + l; k++) { delete cell[k + ',' + z]; if (two) delete cell[k + ',' + (z + 1)]; }
+            xa += l;
+          });
+        });
+      }
+      return out;
+    }
+    function well(k) {
+      var R = RUN[k], up = R.dir > 0, w0 = up ? R.a - 1 : R.a - 3, w1 = up ? R.a + 5 : R.a + 3, h = {};
+      for (var x = w0; x <= w1; x++) { h[x + ',' + R.p] = 1; h[x + ',' + (R.p + 1)] = 1; }
+      if (R.side) for (x = w0; x <= w1; x++) h[x + ',' + R.side] = 1;
+      (R.solid || []).forEach(function (c) { delete h[c]; });
+      return h;
+    }
+    function half(q) { var dx = q.x + q.sx / 2 - CX, dz = q.z + q.sz / 2 - CZ; return dx + dz < 0 || (dx + dz === 0 && dx < 0); }
+    function floorSteps(title, list) { steps(title + ', back half', list.filter(half)); steps(title + ', front half', list.filter(function (q) { return !half(q); })); }
+    function gallery(n, y0, extra) {   // the columns of gallery n (from layer y0, 9 tall) quarter by quarter, then its arcade
+      var q = [3, 0, 1, 2];   // north-east first, then south-east, south-west, north-west (round the tower)
+      var t = n === 0 ? 'The ground floor arcade' : 'Gallery ' + n;
+      q.forEach(function (r, i) { step(t + ': columns (' + (i + 1) + ' of 4)', columns(y0, n === 0 ? 15 : 9, r)); });
+      if (extra) extra();
+      step(t + ': the arches', arcades(y0 + (n === 0 ? 15 : 9)));
+    }
+
+    /* ================= 1: the Field of Miracles ================= */
+    chapter('The Field of Miracles');
+    function lawn(x, z, w, d) { return box('plate', x, 0, z, w, 1, d, C_LAWN); }
+    step('The stone base and the lawn in front of it', [box('plate', 8, 0, 8, 16, 1, 16, C_BASE), lawn(0, 24, 16, 8), lawn(16, 24, 16, 8)]);
+    step('The lawn on both sides', [lawn(0, 8, 8, 16), lawn(24, 8, 8, 16)]);
+    step('The lawn at the back', [lawn(0, 0, 16, 8), lawn(16, 0, 16, 8)]);
+    var path = []; [24, 26, 28, 30].forEach(function (z) { path.push(box('tile', CX - 2, 1, z, 2, 1, 2, C_PATH), box('tile', CX, 1, z, 2, 1, 2, C_PATH)); });
+    step('The paved path to the door', path);
+    function bench(x, z, along) { return along ? [box('brick', x, 1, z, 2, 3, 1, C_PATH), box('brick', x, 1, z + 3, 2, 3, 1, C_PATH), box('tile', x, 4, z, 2, 1, 4, C_PATH)]
+      : [box('brick', x, 1, z, 1, 3, 2, C_PATH), box('brick', x + 3, 1, z, 1, 3, 2, C_PATH), box('tile', x, 4, z, 4, 1, 2, C_PATH)]; }
+    step('Two benches beside the path', bench(CX - 9, 27).concat(bench(CX + 5, 27)));
+    step('Two benches at the sides', bench(2, 14, true).concat(bench(28, 14, true)));
+    step('A bench at the back, and two stone posts', bench(CX - 2, 3).concat([box('column', 2, 1, 2, 1, 3, 1, C_DKp), box('column', 29, 1, 2, 1, 3, 1, C_DKp)]));
+    step('Stone posts at the edge of the lawn', [CX - 6, CX - 4, CX + 3, CX + 5].map(function (x) { return box('column', x, 1, 30, 1, 3, 1, C_DKp); }));
+
+    /* ================= 2: the ground floor ================= */
+    chapter('The ground floor');
+    function liningSteps(m) {
+      var L1 = lining(1 + 3 * m, m < 5);
+      steps('Ground floor, lining ' + (m + 1) + ': back and left', L1.filter(half)); steps('Ground floor, lining ' + (m + 1) + ': front and right', L1.filter(function (q) { return !half(q); }));
+    }
+    step('The doorway and the back of the first course', [ring('curve', 12, 15, 6, 0, 1, C_CORE)].concat(band('A', 1, C_CORE, true)));
+    liningSteps(0); liningSteps(1);
+    step('Two small windows at the back', band('W', 4, C_CORE, true));
+    liningSteps(2);
+    runSteps(0, 'Stairs inside');
+    step('Ground floor: course 4 at the back', band('A', 10, C_CORE, true));
+    liningSteps(3);
+    step('Ground floor: course 5 at the back', band('A', 13, C_CORE, true));
+    liningSteps(4);
+    step('Two half rings over the doorway', band('H', 16));
+    liningSteps(5);
+    gallery(0, 1);
+    step('Ground floor: a flat ring on top', band('L', 19));
+    floorSteps('The floor over the ground floor', fillFloor(19, 5, well(0)));
+
+    /* ================= 3..5: the storeys inside and galleries 1..5 ================= */
+    // storey k (1..3): two plain bands of half rings, the run of stairs, then arched windows; galleries interleave by height
+    function storeyLow(k, name) {
+      var y = F[k];
+      step(name + ': quarter rings', band('A', y));
+      step(name + ': half rings', band('H', y + 3));
+      runSteps(k, name + ', stairs');
+    }
+    function storeyHigh(k, name) { step(name + ': arched windows', band('ARC', F[k] + 6)); }
+    chapter('The first and second galleries');
+    storeyLow(1, 'First floor');
+    gallery(1, 19);
+    storeyHigh(1, 'First floor');
+    step('First floor: a flat ring on top', band('L', 38));
+    floorSteps('The floor of the second storey', fillFloor(38, 5, well(1)));
+    gallery(2, 31);
+    chapter('The third gallery');
+    storeyLow(2, 'Second floor');
+    gallery(3, 43);
+    storeyHigh(2, 'Second floor');
+    step('Second floor: a thick ring on top', band('H', 57));
+    floorSteps('The thick floor of the third storey', fillFloor(57, 5, well(2), 'brick'));
+    chapter('The fourth and fifth galleries');
+    storeyLow(3, 'Third floor');
+    gallery(4, 55);
+    gallery(5, 67);
+    storeyHigh(3, 'Third floor');
+    step('Third floor: a flat ring on top', band('L', 78));
+    floorSteps('The floor under the bell chamber', fillFloor(78, 5, well(3)));
+    if (opt.stage === 'low') return { P: P, chapters: chapters };
+
+    /* ================= 6: the top gallery ================= */
+    chapter('The top gallery');
+    var yb = 79;
+    floorSteps('The floor of the bell chamber', fillFloor(yb, 4, well(3)));
+    step('The balcony ring of the top gallery', band('B', yb, C_GREYp));
+    // the four wide openings of the top gallery (north, east, south, west) get low railings: the top is a terrace
+    gallery(6, yb + 1, function () {
+      step('Railings in the four wide arches', [box('fence', CX - 1, yb + 1, CZ - 8, 2, 6, 1, C_DKp), box('fence', CX + 7, yb + 1, CZ - 1, 1, 6, 2, C_DKp),
+        box('fence', CX - 1, yb + 1, CZ + 7, 2, 6, 1, C_DKp), box('fence', CX - 8, yb + 1, CZ - 1, 1, 6, 2, C_DKp)]);
+    });
+
+    /* ================= 7: the bell chamber ================= */
+    chapter('The bell chamber');
+    var yu = yb + 1;
+    step('Two doors to the top gallery', [pc('door', TX + 9, yu, TZ + 4, [4, 15, 1], 1, C_WOODp), pc('door', TX + 2, yu, TZ + 4, [4, 15, 1], 1, C_WOODp),
+      ring('curve', 6, 3, 2, 0, yu, C_CORE), ring('curve', 6, 3, 2, 2, yu, C_CORE)]);
+    step('Arched windows at the front and back', [ring('curve', 6, 6, 2, 0, yu + 3, C_CORE), ring('curve', 6, 6, 2, 2, yu + 3, C_CORE)]);
+    step('More arched windows above them', [ring('curve', 6, 6, 2, 0, yu + 9, C_CORE), ring('curve', 6, 6, 2, 2, yu + 9, C_CORE)]);
+    var yw = yu + 15;
+    step('Belfry openings over the doors', [pc('window', TX + 9, yw, TZ + 4, [2, 6, 1], 1, C_CORE), pc('window', TX + 9, yw, TZ + 6, [2, 6, 1], 1, C_CORE),
+      pc('window', TX + 2, yw, TZ + 4, [2, 6, 1], 1, C_CORE), pc('window', TX + 2, yw, TZ + 6, [2, 6, 1], 1, C_CORE)]);
+    step('Belfry openings at the front and back', [ring('curve', 6, 6, 2, 0, yw, C_CORE), ring('curve', 6, 6, 2, 2, yw, C_CORE)]);
+    var yr = yw + 6;
+    floorSteps('The flat roof', fillFloor(yr, 4, {}, 'plate', C_GREYp));
+    step('The flag pole', [box('flag', CX - 1, yr + 1, CZ, 3, 12, 1, C_FLAG), box('column', CX + 1, yr + 1, CZ - 1, 1, 3, 1, C_GREYp)]);
+    if (opt.stage) return { P: P, chapters: chapters };
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy);
+      if (p.y < 1 || p.k === 'tile' || p.z >= 24 || p.z < 8 || p.x < 8 || p.x >= 24) return;   // the tower, without the lawn, the path, the benches and the posts
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'pisa', name: 'Leaning Tower of Pisa',
+      blurb: 'The marble bell tower of Pisa: a ground floor of blind arches, six rings of open galleries on slender columns and a small bell chamber on top, leaning in the city.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      // a walk starts on the paved path near the front edge of the lawn, looking north at the door
+      gate: { x0: CX - 1, x1: CX, z0: CZ + 7, z1: CZ + 7, side: 'south', spawnZ: 30.5, spawnY: 2 },
+      stepCount: nSteps,
+      plate: { w: 32, d: 32 }, icon: 'arcade', difficulty: 2, properName: true,
+      tower: { x: TX, z: TZ, cx: CX, cz: CZ, floors: F.slice(), runs: RUN, top: yu, galleries: [1, 19, 31, 43, 55, 67, yu], belfry: yr },
+      // version 9: drawn leaning in the city and in walk mode only: a shear of the whole plot, layers above `y` move toward (dx, dz)
+      // by tan(deg) per unit of height (one unit = one brick = three layers); the foot (x, z) is the tower's axis (studs)
+      lean: { x: CX, z: CZ, y: 1, dx: -1, dz: 0, deg: 5 },
+      board: { city: true, x: 179, z: 200.4, yaw: -0.35 },   // city studs: on the grass between the Pisa plot and the south street, west of its path
+      info: {
+        title: 'Leaning Tower of Pisa', subtitle: 'Pisa · Tuscany, Italy',
+        photo: null, photoCredit: '',
+        facts: [['Where', 'Beside the cathedral of Pisa, on the Piazza dei Miracoli'], ['Built', '1173 to 1372'], ['Height', 'About 56 m, eight levels']],
+        text: [
+          'The Leaning Tower of Pisa is the bell tower of the city’s cathedral. It is a round tower of white marble with eight levels: a ground floor, six rings of open galleries, and the bell chamber on top with its seven bells.',
+          'Building began in 1173. A few years later, when only the lower floors stood, the tower started to sink on one side, because the ground under it is soft clay and sand. Work stopped for almost a hundred years, and that long pause let the soil settle; without it the tower would probably have fallen.',
+          'When the builders went on, they made the new floors a little taller on the low side to straighten it, so the tower is in fact slightly curved. It was finished in 1372, almost two hundred years after it was begun.',
+          'The lean kept growing over the centuries. In 1990 the tower was closed, and engineers carefully took soil from under the high side. It moved back by about 45 centimetres and was opened again in 2001. Today it leans by about four degrees.',
+          'The tower stands with the cathedral and the baptistery on the Piazza dei Miracoli, the “Square of Miracles”, a UNESCO World Heritage Site since 1987.'
+        ],
+        sources: ['Wikipedia: Leaning Tower of Pisa', 'UNESCO World Heritage Centre: Piazza del Duomo, Pisa', 'Opera della Primaziale Pisana']
+      }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -2677,7 +2984,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       plot('fortress', null, 'Fortress hill (coming later)', 72, 140, 80, 56, 40, { y: 6, high: true }),
       plot('kizkulesi', 'kizkulesi', 'Kız Kulesi', 268, 80, 40, 40, 14, { water: true }),
       // version 7: Belém Tower on a 40 x 32 plate in the sea south of the causeway; its door faces west, toward the shore
-      plot('belem', 'belem', 'Belém Tower', 264, 160, 40, 32, 0, { water: true, gate: { x: 264, z: 178, side: 'west' }, added: 7, was: 'water' })
+      plot('belem', 'belem', 'Belém Tower', 264, 160, 40, 32, 0, { water: true, gate: { x: 264, z: 178, side: 'west' }, added: 7, was: 'water' }),
+      // version 9: the Leaning Tower of Pisa on open grass south of the main street, east of the fortress hill; its path runs south to the south street
+      plot('pisa', 'pisa', 'Leaning Tower of Pisa', 172, 164, 32, 32, 16, { added: 9, was: 'grass' })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -2686,7 +2995,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       { x: 0, z: 204, w: 216, d: 8 }                                      // south street
     ];
     plots.forEach(function (p) {   // a 6-stud path from each plot's gate to its street
-      if (p.gate.side === 'west') return;
+      if (p.gate.side === 'west' || p.added === 9) return;
       var zs = p.z + p.d, ze = p.id === 'plot4' || p.id === 'fortress' ? 204 : 124;
       road.push({ x: p.gate.x - 3, z: zs, w: 6, d: ze - zs, plot: p.id });
     });
@@ -2694,6 +3003,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // (added / was: what these cells were before version 7; render.js uses it to keep the city's trees and shore rocks where they were)
     road.push({ x: 216, z: 175, w: 32, d: 6, plot: 'belem', added: 7, was: 'grass' });
     road.push({ x: 248, z: 176, w: 16, d: 4, plot: 'belem', bridge: true, added: 7, was: 'water' });
+    // version 9: the path from the Pisa plot south to the south street (added after the older rects so they keep their places)
+    road.push({ x: 186, z: 196, w: 4, d: 8, plot: 'pisa', added: 9, was: 'grass' });
     return {
       size: { w: 320, d: 232 },
       road: road,
@@ -2724,7 +3035,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     fence: ['Korkuluk', 'Korkuluklar'], torch: ['Duvar meşalesi', 'Duvar meşaleleri'], flag: ['Bayrak', 'Bayraklar'], corner: ['Kesik köşe', 'Kesik köşeler'],
     dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
     rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
-    thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları']
+    thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları'],
+    arcade: ['Kemer dizisi', 'Kemer dizileri']
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -2830,7 +3142,27 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'Reeds by the west bank': 'Batı kıyısına sazlar', 'Reeds in the water': 'Suyun içine sazlar',
     'Reeds by the east bank': 'Doğu kıyısına sazlar', 'More reeds along the water': 'Su boyunca biraz daha saz',
     'A last few reeds': 'Son birkaç saz', 'Reeds beside the bridge': 'Köprünün yanına sazlar', 'A small boat in the canal': 'Kanalda küçük bir kayık',
-    'A bench by the mill': 'Değirmenin yanına bir bank', 'Two tree trunks': 'İki ağaç gövdesi', 'Green tops on the trees': 'Ağaçlara yeşil tepeler'
+    'A bench by the mill': 'Değirmenin yanına bir bank', 'Two tree trunks': 'İki ağaç gövdesi', 'Green tops on the trees': 'Ağaçlara yeşil tepeler',
+    // version 9 (Leaning Tower of Pisa)
+    'Two big lawn plates': 'İki büyük çimen plakası', 'The stone base and the lawn in front of it': 'Taş taban ve önündeki çimen',
+    'The lawn at the back': 'Arkadaki çimen', 'The lawn on the east side': 'Doğu taraftaki çimen', 'The paved path to the door': 'Kapıya giden taş döşeli yol',
+    'The lawn on both sides': 'İki yandaki çimen', 'A bench at the back, and two stone posts': 'Arkaya bir bank ve iki taş direk', 'Two benches at the sides': 'İki yana iki bank', 'Two benches beside the path': 'Yolun yanına iki bank',
+    'Stone posts at the edge of the lawn': 'Çimenin kenarına taş direkler', 'Two small windows at the back': 'Arkada iki küçük pencere',
+    'The ground floor arcade: columns': 'Zemin kat kemerleri: sütunlar', 'The ground floor arcade: the arches': 'Zemin kat kemerleri: kemer dizisi',
+    'The floor over the ground floor, back half': 'Birinci katın zemini, arka yarı', 'The floor over the ground floor, front half': 'Birinci katın zemini, ön yarı',
+    'Gallery #: columns': '#. galeri: sütunlar', 'Gallery #: the arches': '#. galeri: kemer dizisi',
+    'First floor: arched windows': 'Birinci kat: kemerli pencereler', 'Second floor: arched windows': 'İkinci kat: kemerli pencereler',
+    'Third floor: arched windows': 'Üçüncü kat: kemerli pencereler',
+    'The floor of the second storey, back half': 'İkinci katın zemini, arka yarı', 'The floor of the second storey, front half': 'İkinci katın zemini, ön yarı',
+    'Second floor: a thick ring on top': 'İkinci kat: üste kalın bir halka',
+    'The thick floor of the third storey, back half': 'Üçüncü katın kalın zemini, arka yarı', 'The thick floor of the third storey, front half': 'Üçüncü katın kalın zemini, ön yarı',
+    'The floor under the bell chamber, back half': 'Çan odasının altındaki zemin, arka yarı', 'The floor under the bell chamber, front half': 'Çan odasının altındaki zemin, ön yarı',
+    'The floor of the bell chamber, back half': 'Çan odasının zemini, arka yarı', 'The floor of the bell chamber, front half': 'Çan odasının zemini, ön yarı',
+    'The balcony ring of the top gallery': 'En üst galerinin balkon halkası', 'Railings in the four wide arches': 'Dört geniş kemere korkuluk',
+    'Two doors to the top gallery': 'En üst galeriye açılan iki kapı', 'Arched windows at the front and back': 'Önde ve arkada kemerli pencereler',
+    'More arched windows above them': 'Onların üstüne yine kemerli pencereler', 'Belfry openings over the doors': 'Kapıların üstüne çan açıklıkları',
+    'Belfry openings at the front and back': 'Önde ve arkada çan açıklıkları', 'The flat roof, back half': 'Düz çatı, arka yarı',
+    'The flat roof, front half': 'Düz çatı, ön yarı', 'The flag pole': 'Bayrak direği'
   };
   // the storeys of Galata Kulesi share their step titles
   [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
@@ -2863,7 +3195,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The rocks': 'Kayalar', 'The bastion': 'Tabya', 'The cloister': 'İç avlu', 'The deck': 'Tabyanın terası', 'The loggia': 'Kapalı balkon',
     'The third floor': 'Üçüncü kat', 'The battlements': 'Mazgallar', 'The top': 'Tepe',
     'The polder': 'Polder', 'The brick base': 'Tuğla taban', 'The thatched body': 'Sazlı gövde', 'The top of the body': 'Gövdenin üstü',
-    'The cap and the sails': 'Başlık ve kanatlar', 'Bridge and reeds': 'Köprü ve sazlar'
+    'The cap and the sails': 'Başlık ve kanatlar', 'Bridge and reeds': 'Köprü ve sazlar',
+    'The Field of Miracles': 'Mucizeler Meydanı', 'The first and second galleries': 'Birinci ve ikinci galeriler', 'The third gallery': 'Üçüncü galeri',
+    'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -2923,6 +3257,19 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           '20. yüzyılda bu işi motorlu pompa istasyonları devraldı; ama değirmenler çalışır durumda tutuluyor ve bazıları hâlâ dönüyor.',
           'Kinderdijk 1997’den beri UNESCO Dünya Mirası Listesi’nde. Adı “çocuk seddi” anlamına gelir.'
         ]
+      } },
+    pisa: { name: 'Pisa Kulesi', nameAcc: 'Pisa Kulesi’ni',
+      blurb: 'Pisa’nın mermer çan kulesi: kör kemerli bir zemin kat, ince sütunlar üstünde altı sıra açık galeri ve tepede küçük bir çan odası; şehirde eğik durur.',
+      info: {
+        title: 'Pisa Kulesi', subtitle: 'Pisa · Toskana, İtalya',
+        facts: [['Nerede', 'Pisa Katedrali’nin yanında, Piazza dei Miracoli’de'], ['Yapım', '1173 – 1372'], ['Yükseklik', 'Yaklaşık 56 m, sekiz kat']],
+        text: [
+          'Pisa Kulesi, şehrin katedralinin çan kulesidir. Beyaz mermerden yuvarlak bir kuledir ve sekiz katı vardır: zemin kat, altı sıra açık galeri ve en üstte yedi çanın bulunduğu çan odası.',
+          'Yapımına 1173’te başlandı. Birkaç yıl sonra, daha yalnızca alt katlar tamamlanmışken kule bir yanına doğru batmaya başladı; çünkü altındaki zemin yumuşak kil ve kumdan oluşur. Çalışmalar neredeyse yüz yıl durdu ve bu uzun ara toprağın oturmasını sağladı; yoksa kule büyük olasılıkla yıkılırdı.',
+          'Ustalar işe yeniden başladığında, kuleyi düzeltmek için yeni katları alçak tarafta biraz daha yüksek yaptılar; bu yüzden kule aslında hafifçe kavislidir. Yapımı, başlandıktan neredeyse iki yüz yıl sonra, 1372’de tamamlandı.',
+          'Eğim yüzyıllar boyunca arttı. 1990’da kule ziyarete kapatıldı ve mühendisler yüksek tarafın altından dikkatle toprak aldılar. Kule yaklaşık 45 santimetre geri doğruldu ve 2001’de yeniden açıldı. Bugün yaklaşık dört derece eğiktir.',
+          'Kule; katedral ve vaftizhaneyle birlikte, 1987’den beri UNESCO Dünya Mirası Listesi’nde olan Piazza dei Miracoli’de, yani “Mucizeler Meydanı”nda durur.'
+        ]
       } }
   };
   BUILDINGS.forEach(function (b) {
@@ -2936,7 +3283,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni' };
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -3043,7 +3390,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 8: the Kinderdijk windmill generator (test_i/floor.js solves its floor plates with it), sloped walls, plane turns
     _makeWindmill: makeWindmill, THATCH: THATCH, thatchSpec: thatchSpec, thatchIn: thatchIn, capIn: capIn, orientSize: orientSize,
     // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
-    GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr
+    GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr,
+    // version 9: the Pisa generator, the arcade's cells
+    _makePisa: makePisa, ARCADE: ARCADE
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

@@ -379,8 +379,8 @@ window.BF = window.BF || {};
   };
   var DEG = PI / 180;
   // an annular sector round (cx, cz): radii r0..r1, angles a0..a1 (radians, from +x toward +z), heights y0..y1; smooth curved faces
-  function sector(T, cx, cz, r0, r1, a0, a1, y0, y1, caps) {
-    var n = Math.max(2, Math.ceil(Math.abs(a1 - a0) / (5 * DEG))), i;
+  function sector(T, cx, cz, r0, r1, a0, a1, y0, y1, caps, step) {
+    var n = Math.max(step ? 1 : 2, Math.ceil(Math.abs(a1 - a0) / ((step || 5) * DEG))), i;
     function P(r, a, y) { return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)]; }
     for (i = 0; i < n; i++) {
       var aa = a0 + (a1 - a0) * i / n, ab = a0 + (a1 - a0) * (i + 1) / n, oa = [Math.cos(aa), 0, Math.sin(aa)], ob = [Math.cos(ab), 0, Math.sin(ab)];
@@ -487,6 +487,34 @@ window.BF = window.BF || {};
     var np = 7;
     for (var k = 0; k <= np; k++) { var a = A0 + (A1 - A0) * k / np, px = sp.cx + rm * Math.cos(a), pz = sp.cz + rm * Math.sin(a);
       parts.push(part(cylY(8), M(px, H / 2, pz, k % np === 0 ? 0.12 : 0.07, H - 0.06, k % np === 0 ? 0.12 : 0.07), hex)); }
+    return { parts: parts, studs: studs };
+  };
+  // version 9: an arcade quarter (BF.core.ARCADE): a band of the ring r 7..8 with round arches between its five legs (the columns stand
+  // under the legs); the half arches at both ends meet the neighbouring quarters' halves. Cut in thin horizontal slices like K.curve.
+  K.arcade = function (L, H, W, hex) {
+    var C = core(), sp = C && C.ARCADE;
+    if (!sp || L !== sp.L || W !== sp.W) return K.brick(L, H, W, hex);
+    var T = new TriSoup(), parts = [], studs = [], rm = (sp.r0 + sp.r1) / 2, A0 = sp.a0 * DEG, A1 = sp.a1 * DEG, ga = 0.025 / rm, legHw = 0.4 / rm;
+    var legs = sp.legs.map(function (q) { return q[2] * DEG; }), all = [legs[legs.length - 1] - PI / 2].concat(legs, [legs[0] + PI / 2]);
+    var gaps = [];
+    for (var i = 0; i < all.length - 1; i++) {
+      var g0 = all[i] + legHw, g1 = all[i + 1] - legHw, half = (g1 - g0) / 2, rise = Math.min(0.74, half * rm);
+      gaps.push({ c: (g0 + g1) / 2, half: half, rise: rise });
+    }
+    var top = 0.78, cuts = [0], n = 6;   // few slices and coarse segments: twenty-eight of these stand in one tower
+    for (var k = 1; k <= n; k++) cuts.push(top * Math.sin(k / n * PI / 2));
+    cuts.push(H);
+    for (var c2 = 0; c2 < cuts.length - 1; c2++) {
+      var ya = cuts[c2], yb = cuts[c2 + 1]; if (yb - ya < 1e-4) continue;
+      var ym = (ya + yb) / 2, ivs = [];
+      gaps.forEach(function (gp) { if (ym >= gp.rise) return; var hw = gp.half * Math.sqrt(Math.max(0, 1 - Math.pow(ym / gp.rise, 2))); if (hw > 0.004) ivs.push([gp.c - hw, gp.c + hw]); });
+      minusIv(A0 + ga, A1 - ga, ivs).forEach(function (r) { sector(T, 0, 0, sp.r0 + G, sp.r1 - G, r[0], r[1], Math.max(ya, 0.004), Math.min(yb, H - 0.004), true, 7.5); });
+    }
+    // a thin moulding along the top of the arches (the cornice line of each gallery)
+    sector(T, 0, 0, sp.r1 - G - 0.02, sp.r1 - G + 0.06, A0 + ga, A1 - ga, H - 0.2, H - 0.1, true, 7.5);
+    parts.push(part(T.geo(), M(sp.cx, 0, sp.cz), hex));
+    legs.forEach(function (a) { parts.push(part(cylY(8), M(sp.cx + rm * Math.cos(a), 0.06, sp.cz + rm * Math.sin(a), 0.42, 0.12, 0.42), darken(hex, 0.06))); });
+    sp.cells.forEach(function (q) { studs.push([q[0] + 0.5, H - 0.004, q[1] + 0.5]); });
     return { parts: parts, studs: studs };
   };
   // a cone section: a ring of the roof, narrowing by one stud of radius, with a darker lead seam at its foot
@@ -1812,6 +1840,22 @@ window.BF = window.BF || {};
     g.fillStyle = '#1d2430'; g.fillRect(cx - bw / 2, 536, bw, 50); g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(more, cx, 570);
   }
 
+  /* version 9: the lean. A building with `lean` ({ x, z, y (layers), dx, dz, deg }) is drawn in the city and in walk mode as a SHEAR of its
+     whole plot: a point at height Y (model units, one per brick) moves by tan(deg) * (Y - y * LY) toward (dx, dz). Floors stay level, the
+     foot stays on the plate, and walk.js moves the figure and the camera by the same map (leanShift). One matrix per plot: nothing is rebuilt. */
+  function leanOf(b) {
+    var L = b && b.lean; if (!L || !isFinite(+L.deg) || !+L.deg) return null;
+    var n = Math.hypot(+L.dx || 0, +L.dz || 0) || 1, ly = LYv();
+    return { t: Math.tan(+L.deg * PI / 180), dx: (+L.dx || 0) / n, dz: (+L.dz || 0) / n, y0: (+L.y || 0) * ly, x: +L.x || 0, z: +L.z || 0, deg: +L.deg };
+  }
+  function setLean(group, b) {
+    var ln = leanOf(b); if (!ln) return;
+    var o = group.position, a = ln.t * ln.dx, c = ln.t * ln.dz;
+    group.matrixAutoUpdate = false;
+    group.matrix.set(1, a, 0, o.x - a * ln.y0, 0, 1, 0, o.y, 0, c, 1, o.z - c * ln.y0, 0, 0, 0, 1);
+    group.matrixWorldNeedsUpdate = true;
+    group.userData.lean = { deg: ln.deg, t: ln.t, top: ln.t * (38 - ln.y0) };
+  }
   function makeCity(state, opts) {
     opts = opts || {};
     var CY = cityDef(); if (!CY || typeof THREE === 'undefined') return null;
@@ -1963,13 +2007,14 @@ window.BF = window.BF || {};
     var keepAll = g.kind0 === g.kind;
     function boardNear(x, z, r) { return (cityBoards || []).some(function (q) { return Math.hypot(q.x - x, q.z - z) < r; }); }
     var cityBoards = (CY.plots || []).map(function (p) { var b = buildingFor(p.set); return b && b.board && b.board.city ? { x: b.board.x, z: b.board.z } : null; }).filter(function (q) { return q && q.x > 200 && q.z > 150; });
-    var greens = ['#2f7a3a', '#3b8b43', '#2a6b35', '#4a9a48'], trees = 0, tries = 0;
+    var greens = ['#2f7a3a', '#3b8b43', '#2a6b35', '#4a9a48'], trees = 0, tries = 0, treeLog = [];
     var area = (g.W + 60) * (g.D + 60), want = Math.round(area / 1800);
     while (trees < want && tries++ < want * 30) {
       var tx = g.x0 - 30 + rnd() * (g.W + 60), tz = g.z0 - 30 + rnd() * (g.D + 60);
       if (!clear(tx, tz, 4)) continue;
       trees++;
       var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4], pine = rnd() < 0.45;
+      treeLog.push({ x: tx, z: tz, s: s2, shown: keepAll || (clear(tx, tz, 3, true) && !boardNear(tx, tz, 5)) });   // version 9: test hook (where every tree stands)
       if (!keepAll && (!clear(tx, tz, 3, true) || boardNear(tx, tz, 5))) continue;
       deco.add(chamferBox(1, 3 * s2, 1, 0.06), M(tx - 0.5, -0.25, tz - 0.5), '#6b4528');
       if (pine) { for (var l2 = 0; l2 < 3; l2++) deco.add(coneY(8), M(tx, -0.25 + (2.6 + l2 * 1.6) * s2, tz, (2.4 - l2 * 0.6) * s2, 2.6 * s2, (2.4 - l2 * 0.6) * s2), gr); }
@@ -2070,6 +2115,7 @@ window.BF = window.BF || {};
             if (bS && bS.spin && C3 && C3.spinPieces) { try { spn = C3.spinPieces(bS, pcs); } catch (e3) { spn = null; } }
             cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null });
             cur.world.group.position.set(numOr(e.ox, p.x), (numOr(e.oy, raise)) * ly, numOr(e.oz, p.z));
+            setLean(cur.world.group, bS);   // version 9: a leaning set is drawn sheared (the Leaning Tower of Pisa)
             cur.world.group.name = 'plot:' + p.id;
             root.add(cur.world.group);
             // plate cells covered at layer 0 (no plate stud there)
@@ -2205,12 +2251,13 @@ window.BF = window.BF || {};
     }
     function stats() {
       var n = 0, b = 0, sp = null; for (var id in plots) if (plots[id].world) { n++; b += plots[id].world.studCount; var s2 = plots[id].world.spinning && plots[id].world.spinning(); if (s2) sp = { plot: id, angle: s2.angle, pieces: s2.pieces }; }
-      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees, spin: sp };
+      var ln = null; for (var id2 in plots) if (plots[id2].world && plots[id2].world.group.userData.lean) ln = { plot: id2, deg: plots[id2].world.group.userData.lean.deg, shear: plots[id2].world.group.userData.lean.t, top: plots[id2].world.group.userData.lean.top };
+      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees, spin: sp, lean: ln };
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
     return { group: root, update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs,
-      bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards };
+      bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards, trees: treeLog };
   }
 
   /* ---------- public: booklet model pictures (version 2, fast for long booklets in version 3) ----------
@@ -2560,7 +2607,7 @@ window.BF = window.BF || {};
     infoPicture: infoPicture,
     buildWorld: buildWorld, makePiece: makePiece, drawIcon: drawIcon, makeGround: makeGround, makeSky: makeSky,
     setQuality: setQuality, quality: quality, modelPicture: modelPicture,
-    makeCity: makeCity, cityPicture: cityPicture, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
+    makeCity: makeCity, cityPicture: cityPicture, leanOf: leanOf, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
     _autoDown: _autoDown, _cellsOf: cellsOf, _colorHex: colorHex, _studGeometry: studGeometry, _chamferBox: chamferBox, _mats: mats, _gateInfo: gateInfo
   };
 })();

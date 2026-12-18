@@ -2,7 +2,7 @@
 
 A 3D browser game: build brick buildings from a picture-only instruction booklet, then walk around inside them and through your city.
 
-- **Sets:** Castle gatehouse (173 bricks), Small castle (745), Kız Kulesi (318), Galata Kulesi (382), Belém Tower (555) and Kinderdijk windmill (301, with turning sails). More plots are reserved.
+- **Sets:** Castle gatehouse (173 bricks), Small castle (745), Kız Kulesi (318), Galata Kulesi (382), Belém Tower (555), Kinderdijk windmill (301, with turning sails) and the Leaning Tower of Pisa (402, built straight, leaning in the city). More plots are reserved.
 - **How it plays:** look at the booklet page, find the brick in the box, put it in place. The box holds exactly the bricks the set needs.
 - **City:** every finished building stands on its plot, and walk mode lets you stroll between them.
 

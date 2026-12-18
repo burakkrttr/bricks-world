@@ -2748,6 +2748,8 @@ window.BF = window.BF || {};
     _t: {
       // version 8: how many turning groups the building screen's 3D view holds (it must be 0: the sails stand still here)
       spinning: function () { var n = 0; if (gl && gl.scene) gl.scene.traverse(function (o) { if (o.name === 'spin') n++; }); return n; },
+      // version 9: how many objects of the building screen are drawn sheared (a leaning set leans only in the city and walk mode)
+      leaning: function () { var n = 0, all = 0; if (gl && gl.scene) { gl.scene.updateMatrixWorld(true); gl.scene.traverse(function (o) { all++; var e = o.matrixWorld.elements, lx = Math.hypot(e[0], e[1], e[2]), ly = Math.hypot(e[4], e[5], e[6]); if (lx > 1e-9 && ly > 1e-9 && Math.abs(e[0] * e[4] + e[1] * e[5] + e[2] * e[6]) / (lx * ly) > 1e-4) n++; }); } return { objects: all, sheared: n }; },
       state: function () { return state; },
       sub: function () { return sub; },
       screen: function () { return screen; },

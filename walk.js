@@ -254,6 +254,35 @@ window.BF = window.BF || {};
     return sp;
   }
 
+  /* version 9: a leaning set (building.lean, the Leaning Tower of Pisa) is drawn sheared in the city (render.js setLean). The walker keeps
+     to the straight grid; what is drawn of it (the figure, its shadow blob and the camera) goes through the same shear while it is in or
+     on the tower, so it stands on the leaning floors it walks on. The shear of the figure fades out over a few studs round the tower,
+     and the move is zero at the foot of the lean (the top of the lawn), so nothing jumps at the door. */
+  var LEAN_R0 = 10, LEAN_R1 = 15;
+  function cityLeans() {
+    var c = C(), out = [];
+    ((c && c.CITY && c.CITY.plots) || []).forEach(function (p) {
+      var b = p.set && c.BUILDINGS ? c.BUILDINGS.filter(function (x) { return x.id === p.set; })[0] : null, L = b && b.lean;
+      if (!L || !+L.deg) return;
+      var n = Math.hypot(+L.dx || 0, +L.dz || 0) || 1, t = Math.tan(+L.deg * Math.PI / 180), raise = BF.render.plotRaise ? BF.render.plotRaise(p) : 0;
+      out.push({ plot: p.id, x0: p.x, z0: p.z, x1: p.x + p.w, z1: p.z + p.d, ax: p.x + (+L.x || 0), az: p.z + (+L.z || 0), dx: (+L.dx || 0) / n, dz: (+L.dz || 0) / n, t: t, y0: ((+L.y || 0) + raise) * LY(), deg: +L.deg });
+    });
+    return out;
+  }
+  // the shear at the walker's straight-grid position (x, z): { a, c, y0 } (world x += a * (Y - y0), z += c * (Y - y0)) or null
+  function leanAt(s, x, z) {
+    if (!s.leans || !s.leans.length) return null;
+    for (var i = 0; i < s.leans.length; i++) {
+      var L = s.leans[i]; if (x < L.x0 - 2 || z < L.z0 - 2 || x > L.x1 + 2 || z > L.z1 + 2) continue;
+      var d = Math.hypot(x - L.ax, z - L.az), k = clamp((LEAN_R1 - d) / (LEAN_R1 - LEAN_R0), 0, 1);
+      if (k <= 0) return null;
+      return { a: L.t * k * L.dx, c: L.t * k * L.dz, y0: L.y0, k: k, plot: L.plot, deg: L.deg };
+    }
+    return null;
+  }
+  var _lm = new THREE.Matrix4(), _ls = new THREE.Matrix4(), _lv = new THREE.Vector3(), _lt = new THREE.Vector3();
+  function leanPoint(ln, v) { if (ln) { var h = v.y - ln.y0; v.x += ln.a * h; v.z += ln.c * h; } return v; }
+
   function setup(s) {
     var o = s.o, c = C(), d = dims(), ly = LY();
     s.cityMode = cityReady(o);
@@ -281,6 +310,7 @@ window.BF = window.BF || {};
       s.sky = BF.render.makeSky(scene, { center: [W / 2, D / 2] });
       scene.add(s.world.group);
       s.dom.back.lastChild.textContent = backText(s);
+      s.leans = cityLeans();
       sp = citySpawn(o);
     } else {
       s.pieces = Array.isArray(o.pieces) ? o.pieces : (o.state && Array.isArray(o.state.pieces) ? o.state.pieces : []);
@@ -623,6 +653,16 @@ window.BF = window.BF || {};
     F.legs[0].rotation.x = sw; F.legs[1].rotation.x = s.grounded ? -sw : -0.25;
     F.arms[0].rotation.x = s.grounded ? -sw * 0.8 : -0.9; F.arms[1].rotation.x = s.grounded ? sw * 0.8 : -0.9;
     F.group.position.y += s.grounded ? Math.abs(Math.cos(s.walkPhase)) * 0.06 * amt : 0;
+    // version 9: in or on a leaning tower the figure goes through the tower's shear (feet moved with the floor, the body leaning with the walls)
+    var ln = s.cityMode ? leanAt(s, p.x, p.z) : null;
+    s.leanNow = ln;
+    if (ln) {
+      var gp = F.group.position, hh = gp.y - ln.y0;
+      _ls.set(1, ln.a, 0, 0, 0, 1, 0, 0, 0, ln.c, 1, 0, 0, 0, 0, 1);
+      _lm.makeRotationY(s.figYaw).premultiply(_ls);
+      _lm.setPosition(gp.x + ln.a * hh, gp.y, gp.z + ln.c * hh);
+      F.group.matrixAutoUpdate = false; F.group.matrix.copy(_lm); F.group.matrixWorldNeedsUpdate = true;
+    } else if (!F.group.matrixAutoUpdate) F.group.matrixAutoUpdate = true;
     var sg = Math.sin(s.walkPhase) >= 0 ? 1 : -1;
     if (s.grounded && sp2 > 1 && sg !== s.lastFootSign) snd('foot', { level: sp2 > WALK + 0.5 ? 0.9 : 0.65 });
     s.lastFootSign = sg;
@@ -630,7 +670,12 @@ window.BF = window.BF || {};
     var sup = supportBelow(s, p.x, p.y + 0.5, p.z, 96), by = sup === null ? 0 : sup;
     F.blob.position.set(fx, by * ly + 0.02 + (sup === null || (s.cityMode ? by <= BF.render._cityTop(p.x, p.z) : sup === 0) ? s.groundDrop : 0) + 0.17, fz);
     var hgt = Math.max(0, p.y - by) * ly; F.blob.material.opacity = Math.max(0.15, 1 - hgt * 0.12); F.blob.scale.setScalar(Math.max(0.55, 1 - hgt * 0.05));
+    if (ln) leanPoint(ln, F.blob.position);
     placeCamera(s, dt, fx, fy, fz);
+    if (ln) {   // the camera through the same shear: its spot and the spot it looks at
+      s.cam.getWorldDirection(_lt); _lt.multiplyScalar(4).add(s.cam.position);
+      leanPoint(ln, s.cam.position); leanPoint(ln, _lt); s.cam.lookAt(_lt);
+    }
     // close to a wall the camera comes in behind the head: fade the figure out smoothly (a first-person-like view) instead of popping it away
     var fade = s.view === 3 ? clamp((s.curDist - 0.9) / 1.5, 0, 1) : 0;
     if (Math.abs(fade - (s.figFade == null ? -1 : s.figFade)) > 0.01 || (fade === 1 && s.figFade !== 1) || (fade === 0 && s.figFade !== 0)) {
@@ -727,7 +772,10 @@ window.BF = window.BF || {};
     var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
     return { x: s.p.x, y: s.p.y, z: s.p.z, yaw: s.yaw, pitch: s.pitch, figYaw: s.figYaw, view: s.view, grounded: s.grounded, day: s.day, night: s.sky ? s.sky.night() : 0,
       camDist: s.curDist, cam: s.cam ? s.cam.position.toArray() : null, city: !!s.cityMode, place: s.placeText || '', open: s.openK, frameMs: avg(s.frames), cpuMs: avg(s.cpu), buildMs: s.buildMs, autoDown: !!s.autoDown, touch: s.touchMode,
-      studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null };
+      studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null,
+      // version 9: the shear applied to what is drawn of the walker here (null off a leaning tower) and how far its feet were moved (studs)
+      lean: s.leanNow ? { plot: s.leanNow.plot, deg: s.leanNow.deg, k: s.leanNow.k, a: s.leanNow.a, c: s.leanNow.c, shift: Math.hypot(s.leanNow.a, s.leanNow.c) * (s.p.y * LY() - s.leanNow.y0),
+        fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null } : null };
   }
   // test hook: put the figure somewhere (x, z in cells, y in layers)
   function teleport(x, y, z, yaw) { var s = S; if (!s) return; s.p.x = x; s.p.y = y; s.p.z = z; s.v.x = s.v.y = s.v.z = 0; if (yaw !== undefined) s.yaw = yaw; s.smoothY = 0; }

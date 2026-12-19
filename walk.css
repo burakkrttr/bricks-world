@@ -57,6 +57,10 @@
 .bw-read { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); font-size: 17px; padding: 10px 18px; pointer-events: auto; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
 .bw-read b { display: inline-block; margin-right: 9px; padding: 1px 8px; border-radius: 6px; background: #1d2430; color: #fff; font-family: var(--display, 'Fredoka', sans-serif); }
 .bw-is-touch .bw-read b { display: none; }
+/* version 10: the boat's E prompt sits above the key hints (which show again when you get in); the short note under the top bar */
+.bw-ride { bottom: 124px; }
+.bw-note { top: 112px; }
+.bw-note[hidden] { display: none; }
 .bw-info { position: absolute; inset: 0; z-index: 40; background: rgba(20, 26, 38, .55); display: flex; align-items: center; justify-content: center; padding: 18px; pointer-events: auto; }
 .bw-card { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 20px; width: min(920px, 100%); max-height: 100%; overflow: auto; background: #fbf6e8; color: #1d2430; border: 5px solid #4a2f1c; border-radius: 14px; padding: 20px; box-shadow: 0 16px 40px rgba(0,0,0,.4); }
 .bw-fig { position: relative; align-self: start; }
@@ -71,6 +75,7 @@
 .bw-tx .bw-src { font-size: 12px; color: #7a6f5d; font-weight: 700; margin-top: 10px; }
 .bw-x { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0; font-size: 22px; line-height: 1; }
 @media (max-width: 760px) { .bw-card { grid-template-columns: 1fr; padding: 14px; } .bw-tx h2 { font-size: 30px; } .bw-read { bottom: 150px; } }
+@media (max-width: 760px) { .bw-ride { bottom: 150px; } }
 /* version 6: the TR / EN switch */
 .bw-langsw { display: flex; gap: 0; pointer-events: auto; }
 .bw-lang { padding: 10px 10px; font-size: 13px; }

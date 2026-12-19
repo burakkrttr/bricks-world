@@ -126,6 +126,10 @@ window.BF = window.BF || {};
     var place = el('div', 'bw-place', root); place.hidden = true;
     var readBtn = el('button', 'bw-btn bw-read', root, ''); readBtn.type = 'button'; readBtn.hidden = true;
     readBtn.insertBefore(el('b', null, null, 'E'), readBtn.firstChild);
+    // version 10: "E · Get in" / "E · Get out" by a boat or a landing, and a short note ("Sail to a pier to get out")
+    var rideBtn = el('button', 'bw-btn bw-read bw-ride', root, ''); rideBtn.type = 'button'; rideBtn.hidden = true;
+    rideBtn.appendChild(el('b', null, null, 'E')); rideBtn.appendChild(document.createTextNode(''));
+    var note = el('div', 'bw-locknote bw-note', root, ''); note.hidden = true;
     var infoBox = el('div', 'bw-info', root); infoBox.hidden = true;
     var touch = el('div', 'bw-touch', root);
     var stick = el('div', 'bw-stick', touch);
@@ -133,7 +137,7 @@ window.BF = window.BF || {};
     var tbtns = el('div', 'bw-tbtns', touch);
     var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, ''); jumpBtn.type = 'button';
     var tview = el('button', 'bw-btn bw-tview', tbtns, ''); tview.type = 'button';
-    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, rideBtn: rideBtn, note: note, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
     staticTexts(d);
     return d;
   }
@@ -159,14 +163,15 @@ window.BF = window.BF || {};
     if (s.sky) updateButtons(s);
     s.dom.capBtn.textContent = T(s.locked ? 'walk.release' : 'walk.capture');
     var faded = s.hintGone; setHint(s); if (faded) s.dom.hint.classList.add('bw-fade');
-    s.placeText = null; s.placeAt = 0;
+    s.placeText = null; s.placeAt = 0; s.rideText = undefined;
     if (s.world && typeof s.world.relabel === 'function') { try { s.world.relabel(); } catch (e) {} }
     if (s.infoOpen && s.infoB) openInfo(s, s.infoB, true);
   }
   function setHint(s) {
     var t = s.touchMode;
     s.dom.hint.innerHTML = '';
-    var items = t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+    var items = s.boat && s.boat.aboard ? (t ? [[T('walk.k.stick'), T('walk.h.sailTouch')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+      : [['W S', T('walk.h.sail')], ['A D', T('walk.h.steer')], ['E', T('walk.h.getOut')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['Esc', T('walk.h.back')]]) : t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
       : [['W A S D', T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.space'), T('walk.h.jump')], ['Shift', T('walk.h.run')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['Esc', T('walk.h.back')]];
     items.forEach(function (it) { var sp = el('span', 'bw-hk', s.dom.hint); el('b', null, sp, it[0]); sp.appendChild(document.createTextNode(' ' + it[1])); });
     s.dom.hint.classList.remove('bw-fade');
@@ -185,6 +190,7 @@ window.BF = window.BF || {};
     s.dom.root.classList.toggle('bw-is-touch', s.touchMode);
     on(s.dom.back, 'click', function () { snd('click'); exit(); });
     on(s.dom.readBtn, 'click', function (e) { e.stopPropagation(); if (s.nearB) openInfo(s, s.nearB); });
+    on(s.dom.rideBtn, 'click', function (e) { e.stopPropagation(); rideAction(s); try { s.dom.stage.focus({ preventScroll: true }); } catch (er) {} });
     Array.prototype.forEach.call(s.dom.langSw.children, function (b) {
       on(b, 'click', function (e) {
         e.stopPropagation(); var l = b.getAttribute('data-lang'), st = s.o.state;
@@ -311,6 +317,7 @@ window.BF = window.BF || {};
       scene.add(s.world.group);
       s.dom.back.lastChild.textContent = backText(s);
       s.leans = cityLeans();
+      s.boat = setupBoat(s);
       sp = citySpawn(o);
     } else {
       s.pieces = Array.isArray(o.pieces) ? o.pieces : (o.state && Array.isArray(o.state.pieces) ? o.state.pieces : []);
@@ -334,6 +341,7 @@ window.BF = window.BF || {};
     s.day = day;
     s.spawn = { x: +sp.x, y: Math.max(0, +sp.y || 0), z: +sp.z, yaw: isFinite(+sp.yaw) ? +sp.yaw : 0 };
     respawn(s);
+    if (s.boat && s.boat.wantAboard) getIn(s, true);   // version 10: back aboard where the walk was left
     s.openK = 0; s.openAt = 0; s.placeAt = 0; s.saveAt = now(); s.placeText = null;
     s.view = 3; s.camDist = 7.5; s.wantDist = 7.5; s.curDist = 7.5;
     s.pitch = -0.2;
@@ -350,7 +358,7 @@ window.BF = window.BF || {};
     on(s.dom.dayBtn, 'click', function () { snd('click'); toggleDay(s); });
     on(s.dom.viewBtn, 'click', function () { snd('click'); toggleView(s); });
     on(s.dom.tview, 'click', function () { snd('click'); toggleView(s); });
-    on(s.dom.jumpBtn, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); s.jumpReq = true; s.firstInput = s.firstInput || now(); });
+    on(s.dom.jumpBtn, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (!(s.boat && s.boat.aboard)) s.jumpReq = true; s.firstInput = s.firstInput || now(); });
     on(s.dom.capBtn, 'click', function () {
       snd('click');
       try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); else if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {}
@@ -400,6 +408,7 @@ window.BF = window.BF || {};
   function stop() {
     var s = S; if (!s) return;
     s.alive = false; S = null;
+    try { if (BF.sound && BF.sound.engine) BF.sound.engine(0); } catch (e) {}
     try { if (s.offLang) s.offLang(); } catch (e) {}
     try { cancelAnimationFrame(s.raf); } catch (e) {}
     s.listeners.forEach(function (l) { try { l[0].removeEventListener(l[1], l[2], l[3]); } catch (e) {} });
@@ -420,7 +429,9 @@ window.BF = window.BF || {};
     var s = S; if (!s) return;
     var cb = s.o.onExit;
     if (s.cityMode && s.p && s.o.state && typeof s.o.state === 'object') {
-      s.o.state.city = { x: Math.round(s.p.x * 100) / 100, y: Math.round(s.p.y * 100) / 100, z: Math.round(s.p.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      var lp = s.boat && s.boat.aboard && s.landP ? s.landP : s.p;   // version 10: aboard, the land spot he got in from (he comes back aboard)
+      s.o.state.city = { x: Math.round(lp.x * 100) / 100, y: Math.round(lp.y * 100) / 100, z: Math.round(lp.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      if (s.boat) storeBoat(s);
       if (typeof s.o.save === 'function') { try { s.o.save(s.o.state); } catch (e) {} }
     }
     stop();
@@ -440,15 +451,15 @@ window.BF = window.BF || {};
     var handled = true;
     if (MOVE_CODES[code]) { s.keys[code] = down; if (down) s.firstInput = s.firstInput || now(); }
     else if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'Shift') s.keys.shift = down;
-    else if (code === 'Space' || key === ' ') { if (down && !e.repeat) s.jumpReq = true; }
+    else if (code === 'Space' || key === ' ') { if (down && !e.repeat && !(s.boat && s.boat.aboard)) s.jumpReq = true; }
     else if (code === 'KeyV') { if (down && !e.repeat) toggleView(s); }
     else if (code === 'KeyN') { if (down && !e.repeat) toggleDay(s); }
-    else if (code === 'KeyE') { if (down && !e.repeat && s.nearB) openInfo(s, s.nearB); }
+    else if (code === 'KeyE') { if (down && !e.repeat) { if (s.boat && (s.boat.aboard || s.rideText)) rideAction(s); else if (s.nearB) openInfo(s, s.nearB); } }
     else handled = false;
     if (handled) e.preventDefault();
   }
   function turn(s, dx, dy) {
-    s.yaw -= dx; s.pitch = clamp(s.pitch - dy, -1.25, 0.95);
+    s.yaw -= dx; s.pitch = clamp(s.pitch - dy, -1.25, 0.95); s.lookAt = now();
   }
   function lookInput(s) {
     var st = s.dom.stage, id = null, lx = 0, ly = 0, kind = 'mouse';
@@ -630,9 +641,12 @@ window.BF = window.BF || {};
     s.spinT = (s.spinT || 0) + Math.min(0.25, Math.max(0, (tn - s.lastFrame) / 1000));
     s.frames.push(tn - s.lastFrame); if (s.frames.length > 120) s.frames.shift();
     s.lastFrame = tn;
-    var n = Math.ceil(dt / (1 / 150)), h = dt / n;
-    for (var i = 0; i < n; i++) physics(s, h);
-    var ly = LY(), d = dims(), p = s.p, sp2 = Math.hypot(s.v.x, s.v.z);
+    var bo = s.boat, aboard = !!(bo && bo.aboard), p = s.p, F = s.fig;
+    if (aboard) sail(s, dt);
+    else { var n = Math.ceil(dt / (1 / 150)), h = dt / n; for (var i = 0; i < n; i++) physics(s, h); }
+    if (aboard) boatFrame(s, dt, tn);
+    else {
+    var ly = LY(), d = dims(), sp2 = Math.hypot(s.v.x, s.v.z);
     // visual smoothing of step-ups and step-downs; the plate stands a little above the grass
     s.smoothY *= Math.exp(-dt * 13); if (Math.abs(s.smoothY) < 1e-3) s.smoothY = 0;
     var outside;
@@ -643,7 +657,6 @@ window.BF = window.BF || {};
     // figure: face the way it walks (third person) or the view (first person)
     if (sp2 > 0.3) { var tyaw = Math.atan2(-s.v.x, -s.v.z), dy = tyaw - s.figYaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI; s.figYaw += dy * (1 - Math.exp(-dt * 12)); }
     if (s.view === 1) s.figYaw = s.yaw;
-    var F = s.fig;
     F.group.position.set(fx, fy, fz); F.group.rotation.y = s.figYaw;
     // walk cycle
     var amt = s.grounded ? Math.min(1, sp2 / WALK) : 0.35;
@@ -676,6 +689,7 @@ window.BF = window.BF || {};
       s.cam.getWorldDirection(_lt); _lt.multiplyScalar(4).add(s.cam.position);
       leanPoint(ln, s.cam.position); leanPoint(ln, _lt); s.cam.lookAt(_lt);
     }
+    }
     // close to a wall the camera comes in behind the head: fade the figure out smoothly (a first-person-like view) instead of popping it away
     var fade = s.view === 3 ? clamp((s.curDist - 0.9) / 1.5, 0, 1) : 0;
     if (Math.abs(fade - (s.figFade == null ? -1 : s.figFade)) > 0.01 || (fade === 1 && s.figFade !== 1) || (fade === 0 && s.figFade !== 0)) {
@@ -684,13 +698,15 @@ window.BF = window.BF || {};
       s.figFade = fade;
     }
     F.group.visible = fade > 0.02;
-    F.blob.visible = s.view === 3;
+    F.blob.visible = s.view === 3 && !aboard;
     // sky, torches
     var t = (tn - s.started) / 1000;
     s.sky.update(t);
     if (s.sky.follow) s.sky.follow(p.x, p.z);
     s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p, spin: s.spinT });
     cityTick(s, tn);
+    boatTick(s, tn);
+    if (BF.sound && BF.sound.engine) { var ek = aboard ? Math.min(1, Math.abs(bo.st.u) / bo.v.speed) : 0; try { BF.sound.engine(aboard ? 0.35 + 0.65 * ek : 0, ek); } catch (e) {} }
     // hint fades after the first moves or after a while
     if (!s.hintGone && ((s.firstInput && tn - s.firstInput > 3500) || tn - s.hintAt > 9000)) { s.hintGone = true; s.dom.hint.classList.add('bw-fade'); }
     s.renderer.render(s.scene, s.cam);
@@ -707,6 +723,130 @@ window.BF = window.BF || {};
         s.w = 0; s.resize(); s.autoDown = true;
       }
     }
+  }
+
+
+  /* ---------- version 10: the boat ----------
+     A finished set with a `vehicle` of type 'boat' floats in the sea (render.js makeCity: handle.vehicle(id) moves its one group).
+     Near it, "E · Get in" puts the figure at the helm (a child of the boat's rocking group); W/S and A/D (arrows, the touch stick) drive
+     it through BF.core.boatStep (momentum, turning while moving, land, the soft border). Near a landing, "E · Get out" puts the figure
+     ashore there and the boat stays moored. The boat's place is kept in state.vehicles[id]; aboard, state.city keeps the land spot he
+     got in from. */
+  function wrapA(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  function setupBoat(s) {
+    var c = C(), o = s.o, st = o.state;
+    if (!s.cityMode || !c || !c.boatStep || !c.vehicleState || !s.world || typeof s.world.vehicle !== 'function') return null;
+    var b = (c.BUILDINGS || []).filter(function (x) { return x.vehicle && x.vehicle.type === 'boat'; })[0]; if (!b) return null;
+    var api = s.world.vehicle(b.id);
+    if (!api) {   // not finished: it stands on its slipway. A place kept from before goes back home, so a boat finished again floats at its pier
+      if (st && st.vehicles && st.vehicles[b.id] && c.vehicleHome) { var h = c.vehicleHome(b.id), cur = st.vehicles[b.id]; if (cur.x !== h.x || cur.z !== h.z || cur.aboard) st.vehicles[b.id] = h; }
+      return null;
+    }
+    var vs = c.vehicleState(st, b.id) || c.vehicleHome(b.id);
+    var bo = { b: b, id: b.id, v: b.vehicle, api: api, st: { x: +vs.x, z: +vs.z, yaw: +vs.yaw, u: 0, s: 0, w: 0 }, aboard: false, dock: vs.dock || null, wantAboard: !!vs.aboard, hits: 0 };
+    if (!c.boatFits(bo.v, bo.st)) { var hm = c.vehicleHome(b.id); bo.st.x = hm.x; bo.st.z = hm.z; bo.st.yaw = hm.yaw; bo.dock = hm.dock; }
+    if (bo.wantAboard && o.at) {   // a walk that starts at a plot's gate: the boat left at sea drifts to the nearest landing and waits there
+      var best = null; (c.CITY.landings || []).forEach(function (L) { var dd = Math.hypot(L.berth.x - bo.st.x, L.berth.z - bo.st.z); if (!best || dd < best.d) best = { L: L, d: dd }; });
+      if (best) { bo.st.x = best.L.berth.x; bo.st.z = best.L.berth.z; bo.st.yaw = best.L.berth.yaw; bo.dock = best.L.id; }
+      bo.wantAboard = false;
+    }
+    api.drive(bo.st.x, bo.st.z, bo.st.yaw, 0, 0);
+    return bo;
+  }
+  function storeBoat(s) {
+    var bo = s.boat, st = s.o.state; if (!bo || !st || typeof st !== 'object') return;
+    if (!st.vehicles || typeof st.vehicles !== 'object') st.vehicles = {};
+    st.vehicles[bo.id] = { x: Math.round(bo.st.x * 100) / 100, z: Math.round(bo.st.z * 100) / 100, yaw: Math.round(wrapA(bo.st.yaw) * 1000) / 1000, dock: bo.aboard ? null : (bo.dock || null), aboard: !!bo.aboard };
+  }
+  function saveNow(s) { storeBoat(s); if (typeof s.o.save === 'function') { try { s.o.save(s.o.state); } catch (e) {} } }
+  // is the figure standing next to the boat? (on the ground beside its hull)
+  function nearBoat(s) {
+    var bo = s.boat, p = s.p, fx = -Math.sin(bo.st.yaw), fz = -Math.cos(bo.st.yaw), dx = p.x - bo.st.x, dz = p.z - bo.st.z;
+    var a = dx * fx + dz * fz, b = -dx * fz + dz * fx, ca = clamp(a, -bo.v.length / 2, bo.v.length / 2), cb = clamp(b, -bo.v.width / 2, bo.v.width / 2);
+    if (p.y > 6) return false;
+    // a moored boat may lie up to 3 studs off the landing (see core.landingNear), and the figure stands a little inside the edge:
+    // so it is always in reach from the edge beside it, and from the spot where the figure stepped ashore
+    if (Math.hypot(a - ca, b - cb) <= 5.2) return true;
+    return !!(bo.outP && bo.dock && Math.hypot(p.x - bo.outP.x, p.z - bo.outP.z) <= 2.5);
+  }
+  function rideAction(s) {
+    var bo = s.boat; if (!bo || s.infoOpen) return;
+    if (bo.aboard) getOut(s); else if (s.rideText) getIn(s);
+  }
+  function getIn(s, resume) {
+    var bo = s.boat; if (!bo || bo.aboard) return;
+    bo.aboard = true; bo.dock = null; bo.outP = null; bo.prevYaw = bo.st.yaw; bo.st.u = bo.st.s = bo.st.w = 0; bo.touching = false;
+    s.landP = { x: s.p.x, y: s.p.y, z: s.p.z };
+    var F = s.fig; F.group.matrixAutoUpdate = true; if (F.group.parent) F.group.parent.remove(F.group);
+    bo.api.rocker.add(F.group); F.group.position.copy(bo.api.seat); F.group.rotation.set(0, -Math.PI / 2, 0);
+    s.v.x = s.v.y = s.v.z = 0; s.jumpReq = false; s.grounded = true; s.smoothY = 0; s.groundDrop = 0;
+    s.yaw = bo.st.yaw; s.pitch = -0.25; s.lookAt = 0; s.curDist = 12;
+    s.hintGone = false; s.firstInput = 0; setHint(s); s.rideText = undefined;
+    if (!resume) snd('click');
+    saveNow(s);
+  }
+  function getOut(s) {
+    var bo = s.boat, c = C(), near = c.landingNear(bo.v, bo.st);
+    if (!near) { s.dom.note.textContent = T('walk.dockHint'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
+    bo.aboard = false; bo.dock = near.landing.id; bo.st.u = bo.st.s = bo.st.w = 0; bo.api.drive(bo.st.x, bo.st.z, bo.st.yaw, 0, 0);
+    var F = s.fig; if (F.group.parent) F.group.parent.remove(F.group); s.scene.add(F.group); F.group.rotation.set(0, 0, 0);
+    s.dom.note.hidden = true; s.noteUntil = 0;
+    var top = BF.render._cityTop ? BF.render._cityTop(near.out[0], near.out[1]) : 0;
+    s.spawn = { x: near.out[0], y: top, z: near.out[1], yaw: bo.st.yaw };
+    bo.outP = { x: near.out[0], z: near.out[1] };
+    respawn(s); s.yaw = bo.st.yaw;
+    s.landP = null; s.hintGone = false; s.firstInput = 0; setHint(s); s.rideText = undefined;
+    snd('click'); saveNow(s);
+    return true;
+  }
+  function sail(s, dt) {
+    var bo = s.boat, k = s.keys, c = C();
+    var f = clamp((k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + s.touch.y, -1, 1);
+    var r = clamp((k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + s.touch.x, -1, 1);
+    var n = Math.ceil(dt / (1 / 120)), h = dt / n, hit = false;
+    for (var i = 0; i < n; i++) { var res = c.boatStep(bo.v, bo.st, { f: f, r: r }, h); if (res.hit) hit = true; }
+    if (hit) { bo.hits++; if (!bo.touching && Math.abs(bo.st.u) + 1 > 2) snd('land', { level: 0.45 }); }
+    bo.touching = hit;
+    bo.api.drive(bo.st.x, bo.st.z, bo.st.yaw, bo.st.u, bo.st.w);
+    s.p.x = bo.st.x; s.p.z = bo.st.z; s.p.y = 0; s.v.x = s.v.y = s.v.z = 0; s.moved = 0;
+  }
+  // aboard: the figure at the helm, hands on the wheel; the camera behind and above the boat (or at the figure's eyes)
+  function boatFrame(s, dt, tn) {
+    var bo = s.boat, F = s.fig, ly = LY(), cam = s.cam;
+    F.legs[0].rotation.x = 0; F.legs[1].rotation.x = 0; F.arms[0].rotation.x = -1.05; F.arms[1].rotation.x = -1.05;
+    if (!F.group.matrixAutoUpdate) F.group.matrixAutoUpdate = true;
+    s.leanNow = null;
+    // the view turns with the boat; in third person it settles behind the boat when the player has not looked round for a moment
+    s.yaw += bo.st.yaw - (bo.prevYaw == null ? bo.st.yaw : bo.prevYaw); bo.prevYaw = bo.st.yaw;
+    if (s.view === 3 && !s.locked && tn - (s.lookAt || 0) > 1600) {
+      s.yaw += wrapA(bo.st.yaw - s.yaw) * (1 - Math.exp(-dt * 1.6));
+      s.pitch += (-0.25 - s.pitch) * (1 - Math.exp(-dt * 1.2));
+    }
+    var cp = Math.cos(s.pitch);
+    _dir.set(-Math.sin(s.yaw) * cp, Math.sin(s.pitch), -Math.cos(s.yaw) * cp);
+    bo.api.root.updateMatrixWorld(true);
+    if (s.view === 1) {
+      _lv.copy(bo.api.seat); _lv.y += EYE_L * ly; bo.api.rocker.localToWorld(_lv);
+      cam.position.copy(_lv); cam.lookAt(_lv.x + _dir.x, _lv.y + _dir.y, _lv.z + _dir.z); s.curDist = 0;
+      return;
+    }
+    // about 26 studs behind the boat's middle and above it, the whole boat in view; the line of sight passes under the wheelhouse roof
+    // to the figure at the helm. The mouse wheel brings it nearer or further (as when walking).
+    var px = bo.st.x, py = 2.0, pz = bo.st.z, want = 26 * s.wantDist / 7.5, dist = want;
+    for (var t = 2; t <= want + 1e-6; t += 0.25) if (!camFree(s, px - _dir.x * t, py - _dir.y * t, pz - _dir.z * t)) { dist = Math.max(2, t - 0.4); break; }
+    if (dist < s.curDist) s.curDist = dist; else s.curDist += (dist - s.curDist) * (1 - Math.exp(-dt * 3));
+    cam.position.set(px - _dir.x * s.curDist, Math.max(0.8, py - _dir.y * s.curDist), pz - _dir.z * s.curDist);
+    cam.lookAt(px + _dir.x * 3, py + _dir.y * 3 + 0.3, pz + _dir.z * 3);
+  }
+  // the E prompt by the boat or a landing (one E prompt at a time), and the short note
+  function boatTick(s, tn) {
+    var bo = s.boat;
+    if (s.noteUntil && tn > s.noteUntil) { s.noteUntil = 0; s.dom.note.hidden = true; }
+    if (!bo) return;
+    var txt = null, c = C();
+    if (bo.aboard) { if (c.landingNear(bo.v, bo.st)) txt = T('walk.getOut'); }
+    else if (!s.infoOpen && s.grounded && nearBoat(s)) txt = T('walk.getIn');
+    if (txt !== s.rideText) { s.rideText = txt; s.dom.rideBtn.hidden = !txt; if (txt) s.dom.rideBtn.lastChild.textContent = txt; if (txt) s.dom.readBtn.hidden = true; }
   }
 
   /* ---------- information boards of real places ---------- */
@@ -757,13 +897,16 @@ window.BF = window.BF || {};
     if (!s.cityMode) return;
     if (tn - s.placeAt > 300) {
       s.placeAt = tn;
-      var g = BF.render.cityGround(p.x, p.z), txt = '';
-      if (g.plot) txt = plotName(g.plot);
+      var g = BF.render.cityGround(p.x, p.z), txt = '', ab = s.boat && s.boat.aboard;
+      if (ab) txt = D(s.boat.b, 'name');
+      else if (g.plot) txt = plotName(g.plot);
       else if (g.kind === 'road') txt = T('walk.road');
+      else if (g.kind === 'pier') txt = T('walk.pier');
       if (txt !== s.placeText) { s.placeText = txt; s.dom.place.textContent = txt; s.dom.place.hidden = !txt; }
-      var nb = s.infoOpen ? null : nearBoard(s); s.nearB = nb || (s.infoOpen ? s.nearB : null); s.dom.readBtn.hidden = !nb;
-      var st = s.o.state;
-      if (st && typeof st === 'object') st.city = { x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, z: Math.round(p.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      var nb = s.infoOpen || ab ? null : nearBoard(s); s.nearB = nb || (s.infoOpen ? s.nearB : null); s.dom.readBtn.hidden = !nb || !!s.rideText;
+      var st = s.o.state, lp = ab && s.landP ? s.landP : p;
+      if (st && typeof st === 'object') st.city = { x: Math.round(lp.x * 100) / 100, y: Math.round(lp.y * 100) / 100, z: Math.round(lp.z * 100) / 100, yaw: Math.round(s.yaw * 1000) / 1000 };
+      if (s.boat) storeBoat(s);
       if (tn - s.saveAt > 10000 && typeof s.o.save === 'function') { s.saveAt = tn; try { s.o.save(st); } catch (e) {} }
     }
   }
@@ -774,11 +917,19 @@ window.BF = window.BF || {};
       camDist: s.curDist, cam: s.cam ? s.cam.position.toArray() : null, city: !!s.cityMode, place: s.placeText || '', open: s.openK, frameMs: avg(s.frames), cpuMs: avg(s.cpu), buildMs: s.buildMs, autoDown: !!s.autoDown, touch: s.touchMode,
       studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null,
       // version 9: the shear applied to what is drawn of the walker here (null off a leaning tower) and how far its feet were moved (studs)
+      boat: s.boat ? { id: s.boat.id, aboard: s.boat.aboard, x: s.boat.st.x, z: s.boat.st.z, yaw: s.boat.st.yaw, u: s.boat.st.u, s: s.boat.st.s, w: s.boat.st.w, dock: s.boat.dock, hits: s.boat.hits,
+        near: (C().landingNear(s.boat.v, s.boat.st) || { landing: { id: null } }).landing.id, prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent,
+        fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist } : null,
       lean: s.leanNow ? { plot: s.leanNow.plot, deg: s.leanNow.deg, k: s.leanNow.k, a: s.leanNow.a, c: s.leanNow.c, shift: Math.hypot(s.leanNow.a, s.leanNow.c) * (s.p.y * LY() - s.leanNow.y0),
         fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null } : null };
   }
   // test hook: put the figure somewhere (x, z in cells, y in layers)
   function teleport(x, y, z, yaw) { var s = S; if (!s) return; s.p.x = x; s.p.y = y; s.p.z = z; s.v.x = s.v.y = s.v.z = 0; if (yaw !== undefined) s.yaw = yaw; s.smoothY = 0; }
 
-  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; } };
+  // test hook (version 10): put the boat somewhere in the sea (x, z studs, yaw), at rest; refused where it does not fit
+  function boatPose(x, z, yaw) {
+    var s = S, c = C(); if (!s || !s.boat || !c.boatFits(s.boat.v, { x: x, z: z, yaw: yaw })) return false;
+    var b = s.boat; b.st.x = x; b.st.z = z; b.st.yaw = yaw; b.st.u = b.st.s = b.st.w = 0; b.prevYaw = yaw; b.api.drive(x, z, yaw, 0, 0); return true;
+  }
+  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose };
 })();

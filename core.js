@@ -23,7 +23,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'Old stone', hex: '#b8ab92' },  // version 5: the grey-beige rubble stone of Galata Kulesi
     { name: 'Limestone', hex: '#ece6d8' },  // version 7: the pale lioz limestone of Belém Tower
     { name: 'Thatch brown', hex: '#54463a' },  // version 8: the reed thatch and the cap of the Kinderdijk windmill
-    { name: 'Cream', hex: '#efe5c8' }          // version 8: the windmill's sails
+    { name: 'Cream', hex: '#efe5c8' },         // version 8: the windmill's sails
+    { name: 'Sea blue', hex: '#2d6cb5' }       // version 10: the hull of the fishing boat
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -116,7 +117,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 9 (Leaning Tower of Pisa): one new kind; its cells are in ARCADE below
     arcade: K('arcade', 'Arcade', 'Arches and windows', [[8,3,8]], 4, false, true,
       'A quarter of a ring of small round arches. It rests on five round columns and carries the next ring.',
-      'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0: the top layer all of them, the two layers below only the five leg cells over its columns (ARCADE.legs)')
+      'the cells between radius 7 and 8 of a quarter circle whose centre is the min corner at r=0: the top layer all of them, the two layers below only the five leg cells over its columns (ARCADE.legs)'),
+    // version 10 (the fishing boat): two new kinds
+    bow: K('bow', 'Bow piece', 'Bricks', [[4,4,8],[4,1,8],[4,3,8]], 4, false, true,
+      'The pointed front of a boat. Stack them: a low one, a thin one for the stripe, and a top one.',
+      'the plan of a pointed bow toward r, 8 wide at its back: a cell is filled when its centre is within bowHalf(i) of the middle line (bowHalf in core); vertical sides'),
+    wheel: K('wheel', 'Ship\'s wheel', 'Details', [[1,6,2]], 2, false, true,
+      'A wooden steering wheel on a short post, for the helm of a boat.',
+      'full box; drawn as a spoked wheel standing across the piece (its axle along the piece\'s direction) on a small post; looks the same turned twice')
   };
   // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
   // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
@@ -127,6 +135,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   KINDS.cone.sizes.push([4,6,4]);      // version 5: the top of the Galata roof (same slope as the cone sections)
   KINDS.spire.sizes.push([2,6,2]);     // version 5: the gold finial of Galata Kulesi
   KINDS.corner.sizes.push([2,1,2]);    // version 7: an angled plate, for the deck of Belém Tower's bastion along its slanted walls
+  // version 10: the bow's half width at distance t (studs) from its back, of a bow L long and W wide: an ogive that closes to a point
+  function bowHalf(t, L, W) { var u = t / L; return u >= 1 ? 0 : (W / 2) * (1 - u * u); }
   KINDS.column.sizes.push([1,15,1]);   // version 9: the tall columns of the ground floor arcade of Pisa (the door passes between two of them)
   /* Curved pieces (version 5). Each size is a part of a ring at r=0: ring centre (cx, cz) in the box (in studs from its min corner, a stud corner),
      radii r0..r1, angles a0..a1 in degrees measured from +i toward +j (at r=0: from +x toward +z, so 90 = south). A cell is filled when its centre
@@ -196,7 +206,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel'];
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -312,6 +322,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       case 'arcade':
         if (L !== ARCADE.L || W !== ARCADE.W || H !== ARCADE.H) return null;
         ARCADE.cells.forEach(function (q) { for (dy = 0; dy < H; dy++) if (dy === H - 1 || arcadeLeg(q[0], q[1])) o.push([q[0], dy, q[1]]); });
+        return o;
+      case 'bow':
+        for (i = 0; i < L; i++) { var bh = bowHalf(i + 0.5, L, W); for (j = 0; j < W; j++) if (Math.abs(j + 0.5 - W / 2) <= bh + 1e-9) for (dy = 0; dy < H; dy++) o.push([i, dy, j]); }
         return o;
       case 'cap':
         for (dy = 0; dy < H; dy++) for (i = 0; i < L; i++) for (j = 0; j < W; j++) if (capIn((i + 0.5 - L / 2) / (L / 2), (j + 0.5 - W / 2) / (W / 2), (dy + 0.5) / H)) o.push([i, dy, j]);
@@ -2705,7 +2718,87 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa()];
+  /* ================= the fishing boat (version 10): the first vehicle =================
+     A 24 x 24 plate: a grey slipway (two plates across the middle, z 8..15) with a wooden cradle on it; the boat lies on the cradle,
+     20 studs long (x 2..21, the bow toward +x, east, toward the sea in the city) and 8 wide (z 8..15).
+     Layers: slipway 0; cradle beams 1..3; the hull's bottom plate 4 (afloat, the water reaches the top of it: water 5); the first (blue) course 5..7 with the deck plates inside on 5;
+     the red stripe 8; the second (white) course 9..11 (the gunwale's top is 12); the open wheelhouse on four posts 12..20, its roof 21,
+     the mast and flag above. The bow is three bow pieces stacked (4..7 blue, 8 red, 9..11 white).
+     The figure stands at the helm on the deck (layer 6) under the roof, facing the wheel and the bow.
+     building.vehicle says which pieces are the boat (from `from` on; the slipway and the cradle stay on the plot) and how it sails. */
+  function makeBoat(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_SLIP = 2, C_WOODb = 7, C_BLUE = 17, C_RED = 6, C_WHITEb = 0, C_DECK = 4, C_GREENb = 9, C_YEL = 11;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('boat: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c) { r = r | 0; var s = orientSize(k, base, r); return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: 0, c: c }; }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) { var idx = list.map(function (p) { P.push(p); return P.length - 1; }); cur.steps.push({ title: title, pieces: idx }); }
+
+    /* ---- 1: the slipway and the cradle (they stay on the plot when the boat goes to sea) ---- */
+    chapter('The slipway');
+    step('The slipway plates', [box('plate', 0, 0, 8, 16, 1, 8, C_SLIP), box('plate', 16, 0, 8, 8, 1, 8, C_SLIP)]);
+    step('A wooden cradle', [box('brick', 2, 1, 8, 1, 3, 8, C_WOODb), box('brick', 9, 1, 8, 1, 3, 8, C_WOODb), box('brick', 17, 1, 8, 1, 3, 8, C_WOODb), box('brick', 18, 1, 8, 2, 3, 8, C_WOODb)]);
+    var FROM = P.length;
+
+    /* ---- 2: the hull ---- */
+    chapter('The hull');
+    step('The bottom of the hull', [box('plate', 2, 4, 8, 16, 1, 8, C_BLUE), pc('bow', 18, 4, 8, [4, 4, 8], 0, C_BLUE)]);
+    step('The first course: blue sides', [box('brick', 2, 5, 8, 8, 3, 1, C_BLUE), box('brick', 10, 5, 8, 8, 3, 1, C_BLUE), box('brick', 2, 5, 15, 8, 3, 1, C_BLUE), box('brick', 10, 5, 15, 8, 3, 1, C_BLUE),
+      box('brick', 2, 5, 9, 1, 3, 6, C_BLUE)]);
+    step('The deck and the stern bench', [box('plate', 4, 5, 9, 8, 1, 6, C_DECK), box('plate', 12, 5, 9, 2, 1, 6, C_DECK), box('plate', 14, 5, 9, 2, 1, 6, C_DECK), box('plate', 16, 5, 9, 2, 1, 6, C_DECK),
+      box('brick', 3, 5, 9, 1, 3, 6, C_WOODb)]);
+    step('The red stripe', [box('plate', 2, 8, 8, 8, 1, 1, C_RED), box('plate', 10, 8, 8, 8, 1, 1, C_RED), box('plate', 2, 8, 15, 8, 1, 1, C_RED), box('plate', 10, 8, 15, 8, 1, 1, C_RED),
+      box('plate', 2, 8, 9, 1, 1, 6, C_RED), pc('bow', 18, 8, 8, [4, 1, 8], 0, C_RED)]);
+    step('The second course: white sides', [box('brick', 2, 9, 8, 4, 3, 1, C_WHITEb), box('brick', 6, 9, 8, 8, 3, 1, C_WHITEb), box('brick', 14, 9, 8, 4, 3, 1, C_WHITEb),
+      box('brick', 2, 9, 15, 4, 3, 1, C_WHITEb), box('brick', 6, 9, 15, 8, 3, 1, C_WHITEb), box('brick', 14, 9, 15, 4, 3, 1, C_WHITEb), box('brick', 2, 9, 9, 1, 3, 6, C_WHITEb)]);
+    step('The top of the bow and two bollards', [pc('bow', 18, 9, 8, [4, 3, 8], 0, C_WHITEb), box('column', 19, 12, 10, 1, 3, 1, C_WOODb), box('column', 19, 12, 13, 1, 3, 1, C_WOODb)]);
+
+    /* ---- 3: the wheelhouse and the details ---- */
+    chapter('Wheelhouse and details');
+    step('The steering wheel', [box('brick', 10, 6, 11, 1, 3, 2, C_WOODb), pc('wheel', 10, 9, 11, [1, 6, 2], 0, C_WOODb)]);
+    step('Four posts for the wheelhouse', [box('column', 4, 12, 8, 1, 9, 1, C_WHITEb), box('column', 9, 12, 8, 1, 9, 1, C_WHITEb), box('column', 4, 12, 15, 1, 9, 1, C_WHITEb), box('column', 9, 12, 15, 1, 9, 1, C_WHITEb)]);
+    step('The roof, the mast and the flag', [box('plate', 4, 21, 8, 6, 1, 8, C_RED), box('column', 5, 22, 14, 1, 6, 1, C_WHITEb), pc('flag', 6, 22, 11, [3, 12, 1], 2, C_RED)]);
+    step('A lantern and two bollards at the stern', [pc('torch', 10, 15, 8, [1, 3, 1], 0, 0), box('column', 2, 12, 8, 1, 3, 1, C_WOODb), box('column', 2, 12, 15, 1, 3, 1, C_WOODb)]);
+    step('Fish crates', [box('brick', 13, 6, 11, 2, 3, 2, C_YEL), box('brick', 15, 6, 11, 2, 3, 2, C_YEL), box('brick', 11, 6, 9, 2, 3, 2, C_YEL), box('brick', 11, 6, 13, 2, 3, 2, C_YEL)]);
+    step('Nets and railings', [box('plate', 13, 9, 11, 2, 1, 2, C_GREENb), box('plate', 15, 9, 11, 2, 1, 2, C_GREENb), box('fence', 12, 12, 8, 4, 6, 1, C_WHITEb), box('fence', 12, 12, 15, 4, 6, 1, C_WHITEb)]);
+    if (opt.stage) return { P: P, chapters: chapters };
+
+    var maxy = 0; P.forEach(function (p) { maxy = Math.max(maxy, p.y + p.sy); });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    // the hull's plan outline (set studs) for the sailing collision: the square stern and sides, then the bow's curve to its tip
+    var X0 = 2, X1 = 18, Z0 = 8, Z1 = 16, BL = 4, outline = [], i;
+    for (i = X0; i <= X1; i += 2) outline.push([i, Z0], [i, Z1]);
+    for (i = Z0 + 2; i < Z1; i += 2) outline.push([X0, i]);
+    for (i = 1; i <= 8; i++) { var t = i / 8 * BL, hw = bowHalf(t, BL, 8); outline.push([X1 + t, 12 - hw], [X1 + t, 12 + hw]); }
+    return {
+      id: 'boat', name: 'Fishing boat',
+      blurb: 'A small fishing boat with a blue hull, a red stripe and an open wheelhouse: build it on the slipway, then sail it round the city.',
+      size: { x: 20, z: 8, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: 2, y: 0, z: 8 },
+      // a walk starts on the path from the cross street, just off the plate's west edge, looking east along the slipway
+      gate: { x0: 0, x1: 0, z0: 2, z1: 5, side: 'west', spawnX: -2.5, spawnZ: 4, spawnY: 0, spawnYaw: -Math.PI / 2 },
+      stepCount: nSteps,
+      plate: { w: 24, d: 24 }, icon: 'wheel', difficulty: 1,
+      /* version 10: a vehicle. When the set is finished, the pieces from `from` on are the boat: they leave the plot and float in the sea
+         (the slipway and the cradle stay). centre: the hull's plan centre (set studs); water: the layer at the water's surface; seat: where the
+         figure stands at the helm (studs; y = the deck's layer), facing the bow (+x); outline: the hull's plan (studs) for the collision;
+         speeds in studs a second (walking is 5.2), turn in radians a second at full speed. */
+      vehicle: { type: 'boat', from: FROM, centre: { x: 12, z: 12 }, water: 5, bottom: 4, length: 20, width: 8,
+        seat: { x: 7.6, y: 6, z: 12 }, wheel: { x: 10, y: 12, z: 12 }, outline: outline,
+        speed: 10.4, back: 4.2, accel: 4.2, brake: 7, turn: 0.95 }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -2874,7 +2967,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function emptySet() { return { step: 0, page: 0, pieces: [], cam: null, done: false }; }
   function defaultState() {
     var sets = {}; BUILDINGS.forEach(function (b) { sets[b.id] = emptySet(); });
-    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: null };
+    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: null, vehicles: defaultVehicles() };
   }
   function cleanPieces(arr) {
     var out = []; if (!Array.isArray(arr)) return out;
@@ -2922,7 +3015,28 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     if (!v.every(isFinite)) return null;
     return { x: clamp(v[0], -50, CITY.size.w + 50), y: clamp(v[1], 0, GY), z: clamp(v[2], -50, CITY.size.d + 50), yaw: v[3] % (2 * Math.PI) };
   }
-  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1 };
+  /* version 10: where each vehicle is: { [building id]: { x, z, yaw, dock (a landing id or null), aboard } } (studs, walk.js yaw).
+     An old save gets every vehicle at its home landing (the boat at the boatyard's pier). */
+  function homeOf(b) {
+    var L = null; (CITY.landings || []).forEach(function (l) { if (!L && l.plot && plotOfSet(b.id) && l.plot === plotOfSet(b.id).id) L = l; });
+    return L;
+  }
+  function plotOfSet(id) { for (var i = 0; i < CITY.plots.length; i++) if (CITY.plots[i].set === id) return CITY.plots[i]; return null; }
+  function vehicleHome(b) { var L = homeOf(b); return L ? { x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false }; }
+  function defaultVehicles() { var o = {}; BUILDINGS.forEach(function (b) { if (b.vehicle) o[b.id] = vehicleHome(b); }); return o; }
+  function cleanVehicles(v) {
+    var o = defaultVehicles();
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return o;
+    Object.keys(o).forEach(function (id) {
+      var q = v[id]; if (!q || typeof q !== 'object') return;
+      var x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = CITY.sea;
+      if (!isFinite(x) || !isFinite(z) || !isFinite(yaw) || x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
+      var dock = typeof q.dock === 'string' && (CITY.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
+      o[id] = { x: x, z: z, yaw: yaw % (2 * Math.PI), dock: dock, aboard: q.aboard === true };
+    });
+    return o;
+  }
+  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1, vehicles: 1 };
   function validId(id) { return typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_-]+$/.test(id); }
   function sanitize(s) {
     var d = defaultState();
@@ -2948,6 +3062,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     o.day = typeof s.day === 'boolean' ? s.day : true;
     o.city = cleanCity(s.city);
     if (s.lang === 'tr' || s.lang === 'en') o.lang = s.lang;   // version 6: the player's language (absent: the game follows the browser)
+    o.vehicles = cleanVehicles(s.vehicles);   // version 10: where each vehicle is (an old save: at its home landing)
     extras(s, o, KNOWN, 8000);
     return o;
   }
@@ -2986,7 +3101,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       // version 7: Belém Tower on a 40 x 32 plate in the sea south of the causeway; its door faces west, toward the shore
       plot('belem', 'belem', 'Belém Tower', 264, 160, 40, 32, 0, { water: true, gate: { x: 264, z: 178, side: 'west' }, added: 7, was: 'water' }),
       // version 9: the Leaning Tower of Pisa on open grass south of the main street, east of the fortress hill; its path runs south to the south street
-      plot('pisa', 'pisa', 'Leaning Tower of Pisa', 172, 164, 32, 32, 16, { added: 9, was: 'grass' })
+      plot('pisa', 'pisa', 'Leaning Tower of Pisa', 172, 164, 32, 32, 16, { added: 9, was: 'grass' }),
+      // version 10: the boatyard on the shore between the causeway and Belém Tower's path; its gate faces west, toward the cross street
+      plot('boatyard', 'boat', 'Boatyard', 224, 136, 24, 24, 0, { gate: { x: 224, z: 140, side: 'west' }, added: 10, was: 'grass' })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -3005,6 +3122,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     road.push({ x: 248, z: 176, w: 16, d: 4, plot: 'belem', bridge: true, added: 7, was: 'water' });
     // version 9: the path from the Pisa plot south to the south street (added after the older rects so they keep their places)
     road.push({ x: 186, z: 196, w: 4, d: 8, plot: 'pisa', added: 9, was: 'grass' });
+    // version 10: the boatyard's path from the cross street, and its pier: a wooden landing stage on posts reaching east into the sea
+    road.push({ x: 216, z: 138, w: 8, d: 4, plot: 'boatyard', added: 10, was: 'grass' });
+    road.push({ x: 248, z: 138, w: 20, d: 4, plot: 'boatyard', pier: true, added: 10, was: 'water' });
     return {
       size: { w: 320, d: 232 },
       road: road,
@@ -3012,13 +3132,28 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       spawn: { x: 32, y: 0, z: 128, yaw: 0 },                              // on the main street in front of the gatehouse, facing it (north)
       // the sea south of the causeway (version 7: around Belém Tower's rock and its footbridge)
       water: [{ x: 248, z: 0, w: 72, d: 76 }, { x: 248, z: 76, w: 16, d: 48 }, { x: 312, z: 76, w: 8, d: 48 },
-        { x: 292, z: 124, w: 28, d: 8 }, { x: 248, z: 132, w: 72, d: 26 }, { x: 248, z: 158, w: 14, d: 18 }, { x: 248, z: 180, w: 14, d: 14 },
-        { x: 306, z: 158, w: 14, d: 36 }, { x: 248, z: 194, w: 72, d: 38 }],
+        { x: 292, z: 124, w: 28, d: 8 }, { x: 248, z: 132, w: 72, d: 6, was: { x: 248, z: 132, w: 72, d: 26 } }, { x: 248, z: 158, w: 14, d: 18 }, { x: 248, z: 180, w: 14, d: 14 },
+        { x: 306, z: 158, w: 14, d: 36 }, { x: 248, z: 194, w: 72, d: 38 },
+        // version 10: the rest of the sea that the pier now crosses (east of it and south of it; the rect above was z 132..157 before)
+        { x: 268, z: 138, w: 52, d: 4, added: 10 }, { x: 248, z: 142, w: 72, d: 16, added: 10 }],
       // raised ground (solid from layer 0 to y-1): the fortress hill and two steps up its path from the south street
       hills: [{ x: 68, z: 136, w: 88, d: 62, y: 6 }, { x: 109, z: 198, w: 6, d: 3, y: 4 }, { x: 109, z: 201, w: 6, d: 3, y: 2 }],
       islet: { x: 264, z: 76, w: 48, d: 48 },
       islets: [{ x: 264, z: 76, w: 48, d: 48 }, { x: 262, z: 158, w: 44, d: 36, added: 7, was: 'water' }],   // version 7: Kiz Kulesi's islet and Belém Tower's rock
-      waterWall: 24          // water cells are solid from layer 0 up to this layer: an invisible shore wall the figure cannot pass
+      waterWall: 24,         // water cells are solid from layer 0 up to this layer: an invisible shore wall the figure cannot pass
+      /* version 10: where a boat sails. The sea of CITY.water, and east of the city's edge (x >= size.w) the open sea, which goes on to
+         x 352 (the edge was only 8 studs from Kiz Kulesi's islet, too narrow for a boat 8 studs wide). A boat stays inside this rect;
+         its north, east and south edges are soft (the boat slows and turns back), its west is the shore. */
+      sea: { x: 248, z: 0, w: 104, d: 232 },
+      /* landing places: the boatyard's pier, landing steps on the east shore of Kiz Kulesi's islet and on the east shore of Belém
+         Tower's rock. land: the ground (studs) where the figure steps ashore (it stands at the nearest point of it, inside it by its
+         half width); berth: where the boat waits there (the hull's centre, studs; yaw as walk.js: 0 looks toward -z, the bow forward);
+         steps: the landing steps drawn at the shore (render.js), null for the pier. */
+      landings: [
+        { id: 'city', plot: 'boatyard', land: { x: 248, z: 138, w: 20, d: 4 }, berth: { x: 259, z: 146.8, yaw: -Math.PI / 2 }, steps: null },
+        { id: 'kizkulesi', plot: 'kizkulesi', land: { x: 306, z: 95, w: 6, d: 10 }, berth: { x: 316.8, z: 100, yaw: 0 }, steps: { x: 309, z: 96, w: 3, d: 8, side: 'east' } },
+        { id: 'belem', plot: 'belem', land: { x: 300, z: 171, w: 6, d: 10 }, berth: { x: 310.8, z: 176, yaw: Math.PI }, steps: { x: 304, z: 172, w: 2, d: 8, side: 'east' } }
+      ]
     };
   })();
   /* ---------------- Turkish (version 6) ----------------
@@ -3026,7 +3161,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
   function setTr(obj, tr) { if (obj && typeof obj === 'object') Object.defineProperty(obj, 'tr', { value: tr, enumerable: false, configurable: true, writable: true }); return obj; }
   var COLOR_TR = ['Beyaz sıva', 'Açık taş', 'Taş grisi', 'Koyu taş', 'Kum', 'Tuğla kırmızısı', 'Kiremit kırmızısı', 'Koyu ahşap', 'Siyah', 'Orman yeşili', 'Gök mavisi', 'Sarı',
-    'Kurşun grisi', 'Eski taş', 'Kireçtaşı', 'Saz kahverengisi', 'Krem'];
+    'Kurşun grisi', 'Eski taş', 'Kireçtaşı', 'Saz kahverengisi', 'Krem', 'Deniz mavisi'];
   COLORS.forEach(function (c, i) { if (COLOR_TR[i]) setTr(c, { name: COLOR_TR[i] }); });
   var KIND_TR = {
     brick: ['Tuğla', 'Tuğlalar'], column: ['Yuvarlak sütun', 'Yuvarlak sütunlar'], crenel: ['Mazgal', 'Mazgallar'], stair: ['Merdiven', 'Merdivenler'],
@@ -3036,7 +3171,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
     rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
     thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları'],
-    arcade: ['Kemer dizisi', 'Kemer dizileri']
+    arcade: ['Kemer dizisi', 'Kemer dizileri'], bow: ['Pruva parçası', 'Pruva parçaları'], wheel: ['Dümen', 'Dümenler']
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -3162,7 +3297,13 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'Two doors to the top gallery': 'En üst galeriye açılan iki kapı', 'Arched windows at the front and back': 'Önde ve arkada kemerli pencereler',
     'More arched windows above them': 'Onların üstüne yine kemerli pencereler', 'Belfry openings over the doors': 'Kapıların üstüne çan açıklıkları',
     'Belfry openings at the front and back': 'Önde ve arkada çan açıklıkları', 'The flat roof, back half': 'Düz çatı, arka yarı',
-    'The flat roof, front half': 'Düz çatı, ön yarı', 'The flag pole': 'Bayrak direği'
+    'The flat roof, front half': 'Düz çatı, ön yarı', 'The flag pole': 'Bayrak direği',
+    // version 10: the fishing boat
+    'The slipway plates': 'Kızak plakaları', 'A wooden cradle': 'Ahşap beşik', 'The bottom of the hull': 'Teknenin altı',
+    'The first course: blue sides': 'İlk sıra: mavi yanlar', 'The deck and the stern bench': 'Güverte ve kıçtaki oturak', 'The red stripe': 'Kırmızı şerit',
+    'The second course: white sides': 'İkinci sıra: beyaz yanlar', 'The top of the bow and two bollards': 'Pruvanın üstü ve iki baba',
+    'The steering wheel': 'Dümen', 'Four posts for the wheelhouse': 'Kaptan köşkü için dört direk', 'The roof, the mast and the flag': 'Çatı, direk ve bayrak',
+    'A lantern and two bollards at the stern': 'Bir fener ve kıçta iki baba', 'Fish crates': 'Balık kasaları', 'Nets and railings': 'Ağlar ve korkuluklar'
   };
   // the storeys of Galata Kulesi share their step titles
   [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
@@ -3197,7 +3338,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The polder': 'Polder', 'The brick base': 'Tuğla taban', 'The thatched body': 'Sazlı gövde', 'The top of the body': 'Gövdenin üstü',
     'The cap and the sails': 'Başlık ve kanatlar', 'Bridge and reeds': 'Köprü ve sazlar',
     'The Field of Miracles': 'Mucizeler Meydanı', 'The first and second galleries': 'Birinci ve ikinci galeriler', 'The third gallery': 'Üçüncü galeri',
-    'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası'
+    'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası',
+    'The slipway': 'Kızak', 'The hull': 'Gövde', 'Wheelhouse and details': 'Kaptan köşkü ve detaylar'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -3258,6 +3400,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           'Kinderdijk 1997’den beri UNESCO Dünya Mirası Listesi’nde. Adı “çocuk seddi” anlamına gelir.'
         ]
       } },
+    boat: { name: 'Balıkçı teknesi', nameAcc: 'Balıkçı teknesini',
+      blurb: 'Mavi gövdeli, kırmızı şeritli ve açık kaptan köşklü küçük bir balıkçı teknesi: önce kızakta kur, sonra onunla şehrin çevresinde denize açıl.' },
     pisa: { name: 'Pisa Kulesi', nameAcc: 'Pisa Kulesi’ni',
       blurb: 'Pisa’nın mermer çan kulesi: kör kemerli bir zemin kat, ince sütunlar üstünde altı sıra açık galeri ve tepede küçük bir çan odası; şehirde eğik durur.',
       info: {
@@ -3283,7 +3427,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi' };
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -3302,7 +3446,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var out = [];
     CITY.plots.forEach(function (p) {
       if (!p.set) return;
-      var b = buildingById(p.set), ps = setPieces(state, p.set);
+      var b = buildingById(p.set), ps = plotPieces(state, p);
       if (b && ps.length) out.push({ plot: p, building: b, pieces: ps, ox: p.x, oy: p.y || 0, oz: p.z });
     });
     return out;
@@ -3331,7 +3475,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var occs = [];
     CITY.plots.forEach(function (p, pi) {
       fill(p, function (i) { plotIx[i] = pi; if ((p.y || 0) > ground[i]) ground[i] = p.y || 0; });
-      var ps = p.set ? setPieces(state, p.set) : [];
+      var ps = p.set ? plotPieces(state, p) : [];
       occs[pi] = ps.length ? walkOccupancy(ps) : null;
     });
     for (var z = 0; z < D; z++) for (var x = 0; x < W; x++) {
@@ -3368,6 +3512,171 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return api;
   }
 
+
+  /* ---------------- version 10: vehicles ----------------
+     A set with `vehicle` is a vehicle when it is finished (the same condition as the home card's "Finished": every brick of the booklet
+     placed where it belongs, in its colour). Its pieces from vehicle.from on (matched to what the player placed) then leave the plot. */
+  function finished(building, pieces) {
+    if (!building || !Array.isArray(pieces) || !pieces.length) return false;
+    var pr = progress(building, pieces); return pr.total > 0 && pr.done === pr.total;
+  }
+  // -> { idx: [indices into pieces: the vehicle], rest: [the other pieces (they stay on the plot)], shift: [dx, dz] } or null
+  function vehicleParts(building, pieces) {
+    if (!building || !building.vehicle || !finished(building, pieces)) return null;
+    var m = matchAll(building, pieces), from = building.vehicle.from | 0, idx = [], mine = {};
+    for (var e = from; e < building.pieces.length; e++) if (m.res[e]) { idx.push(m.res[e].placed); mine[m.res[e].placed] = 1; }
+    idx.sort(function (a, b) { return a - b; });
+    return { idx: idx, rest: pieces.filter(function (p, i) { return !mine[i]; }), shift: m.shift };
+  }
+  // the pieces that stand on a plot: all of its set's pieces, less a finished vehicle (which is out in the sea)
+  var _vpMemo = { ref: null, n: -1, last: null, out: null };
+  function plotPieces(state, p) {
+    var ps = p && p.set ? setPieces(state, p.set) : [], b = p && p.set ? buildingById(p.set) : null;
+    if (!b || !b.vehicle || ps.length < b.pieces.length) return ps;
+    var last = ps[ps.length - 1];
+    if (_vpMemo.ref === ps && _vpMemo.n === ps.length && _vpMemo.last === last) return _vpMemo.out;
+    var vp = vehicleParts(b, ps), out = vp ? vp.rest : ps;
+    _vpMemo = { ref: ps, n: ps.length, last: last, out: out };
+    return out;
+  }
+  // a vehicle's place from the state (or its home berth), only while its set is finished; else null (it stands on its slipway)
+  function vehicleState(state, id) {
+    var b = buildingById(id); if (!b || !b.vehicle) return null;
+    if (!finished(b, setPieces(state, id))) return null;
+    var v = state && state.vehicles && state.vehicles[id];
+    return v && isFinite(v.x) && isFinite(v.z) && isFinite(v.yaw) ? v : vehicleHome(b);
+  }
+
+  /* The sea a boat sails on: a distance field over CITY.sea (and a margin round it), 2 samples a stud. A sample is water when it lies in
+     CITY.water, or in the open sea outside the city (east of its edge, or north or south of it east of the shore line x = sea.x).
+     dist(x, z) = how far (studs) the nearest sample that is not water is (Euclidean distance transform). */
+  var seaCache = null;
+  function seaField() {
+    if (seaCache) return seaCache;
+    var SA = CITY.sea, RS = 2, M = 8, x0 = SA.x - M, z0 = SA.z - M, W = (SA.w + 2 * M) * RS, D = (SA.d + 2 * M) * RS, INF = 1e9;
+    var wet = new Uint8Array(W * D), f = new Float64Array(W * D), i, x, z;
+    function water(cx, cz) {
+      if (cx < SA.x) return false;
+      if (cx >= CITY.size.w || cz < 0 || cz >= CITY.size.d) return true;
+      for (var k = 0; k < CITY.water.length; k++) { var r = CITY.water[k]; if (cx >= r.x && cx < r.x + r.w && cz >= r.z && cz < r.z + r.d) return true; }
+      return false;
+    }
+    for (z = 0; z < D; z++) for (x = 0; x < W; x++) { i = x + W * z; wet[i] = water(Math.floor(x0 + (x + 0.5) / RS), Math.floor(z0 + (z + 0.5) / RS)) ? 1 : 0; f[i] = wet[i] ? INF : 0; }
+    // the exact squared Euclidean distance transform (Felzenszwalb and Huttenlocher), rows then columns, in samples
+    function edt1(get, set, n) {
+      var v = new Int32Array(n), zz = new Float64Array(n + 1), fq = new Float64Array(n), k = 0, q, sv;
+      for (q = 0; q < n; q++) fq[q] = get(q);
+      v[0] = 0; zz[0] = -INF; zz[1] = INF;
+      for (q = 1; q < n; q++) {
+        sv = ((fq[q] + q * q) - (fq[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (sv <= zz[k]) { k--; sv = ((fq[q] + q * q) - (fq[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; zz[k] = sv; zz[k + 1] = INF;
+      }
+      k = 0;
+      for (q = 0; q < n; q++) { while (zz[k + 1] < q) k++; set(q, (q - v[k]) * (q - v[k]) + fq[v[k]]); }
+    }
+    for (z = 0; z < D; z++) edt1(function (q) { return f[q + W * z]; }, function (q, val) { f[q + W * z] = val; }, W);
+    for (x = 0; x < W; x++) edt1(function (q) { return f[x + W * q]; }, function (q, val) { f[x + W * q] = val; }, D);
+    var dist = new Float32Array(W * D);
+    for (i = 0; i < W * D; i++) dist[i] = Math.sqrt(f[i]) / RS;
+    function at(px, pz) {   // bilinear, in studs; outside the field: no water
+      var gx = (px - x0) * RS - 0.5, gz = (pz - z0) * RS - 0.5, ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix < 0 || iz < 0 || ix >= W - 1 || iz >= D - 1) return 0;
+      var fx = gx - ix, fz = gz - iz, j = ix + W * iz;
+      return (dist[j] * (1 - fx) + dist[j + 1] * fx) * (1 - fz) + (dist[j + W] * (1 - fx) + dist[j + W + 1] * fx) * fz;
+    }
+    function grad(px, pz) { var e = 0.3, gx = at(px + e, pz) - at(px - e, pz), gz = at(px, pz + e) - at(px, pz - e), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
+    seaCache = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, wet: wet, at: at, grad: grad, water: water };
+    return seaCache;
+  }
+  /* The boat's pose: { x, z (the hull's plan centre, studs), yaw (walk.js convention: forward = (-sin yaw, -cos yaw)) }. The model's bow
+     points to +x in set studs, so a set point (sx, sz) is at centre + (sx - cx) * forward + (sz - cz) * right, right = (cos yaw, -sin yaw). */
+  function vehiclePoint(v, pose, sx, sz) {
+    var a = sx - v.centre.x, b = sz - v.centre.z, fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
+    return [pose.x + a * fx - b * fz, pose.z + a * fz + b * fx];
+  }
+  var HULL_GAP = 0.45;   // studs kept between a sample of the field that is not water and the hull's outline
+  // the outline points that are too close to land (and how close): [] when the boat fits there
+  function boatContacts(v, pose) {
+    var F = seaField(), out = [];
+    for (var k = 0; k < v.outline.length; k++) {
+      var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
+      if (d < HULL_GAP) out.push({ x: q[0], z: q[1], d: d });
+    }
+    return out;
+  }
+  function boatFits(v, pose) { return boatContacts(v, pose).length === 0; }
+  // how far the hull's centre is inside the soft border (north, east and south edges of CITY.sea), less half the hull's length
+  var SOFT = 16;
+  function seaEdge(v, x, z) { var S = CITY.sea, h = v.length / 2; return { n: z - S.z - h, e: S.x + S.w - x - h, s: S.z + S.d - z - h }; }
+  /* One physics step of a boat. st = { x, z, yaw, u (forward speed), s (sideways speed), w (turn rate) }, input = { f (-1..1 forward/back),
+     r (-1..1 right/left turn) }. The speed eases toward f * top speed (gentle momentum), the boat turns only while moving (a little at
+     rest), sideways drift dies away (the keel). Land: the step is tried as it is, then without the turn, then slid along the shore (the
+     part of the motion into the land dropped); if nothing fits the boat stays where it was (it was in a place that fits). The soft
+     border: near the north, east and south edges of the sea the motion outward fades to nothing and a gentle drift pushes the boat back.
+     -> { hit: bool (touched land), slide: bool } */
+  function boatStep(v, st, input, dt) {
+    var f = clamp(num(input && input.f, 0), -1, 1), r = clamp(num(input && input.r, 0), -1, 1);
+    var target = f >= 0 ? f * v.speed : f * v.back, u = st.u || 0, a;
+    if (target > u) a = u < -0.05 ? v.brake : v.accel; else a = u > 0.05 ? (f < 0 ? v.brake : v.accel * 0.55) : v.accel;
+    u = target > u ? Math.min(target, u + a * dt) : Math.max(target, u - a * dt);
+    var steer = 0.18 + 0.82 * Math.min(1, Math.abs(u) / 4), wT = -r * v.turn * steer;
+    var w = (st.w || 0) + (wT - (st.w || 0)) * (1 - Math.exp(-dt * 3.2));
+    var s = (st.s || 0) * Math.exp(-dt * 2.2);
+    var yaw = st.yaw + w * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx;
+    var vx = fx * u + rx * s, vz = fz * u + rz * s;
+    // the soft border
+    var e = seaEdge(v, st.x, st.z);
+    [[e.n, 0, 1], [e.e, -1, 0], [e.s, 0, -1]].forEach(function (q) {
+      if (q[0] >= SOFT) return;
+      var k = clamp(q[0] / SOFT, 0, 1), vin = vx * q[1] + vz * q[2];   // inward component
+      if (vin < 0) { vx -= vin * q[1] * (1 - k * k); vz -= vin * q[2] * (1 - k * k); }
+      var push = 1.6 * clamp(1 - q[0] / (SOFT * 0.5), 0, 1); vx += q[1] * push; vz += q[2] * push;
+      var nu = vx * fx + vz * fz; if (Math.abs(nu) < Math.abs(u)) u = nu;   // held back: the boat really slows (its wake and motor too)
+    });
+    var res = { hit: false, slide: false };
+    var cand = { x: st.x + vx * dt, z: st.z + vz * dt, yaw: yaw };
+    if (!boatFits(v, cand)) {
+      res.hit = true;
+      var cs = boatContacts(v, cand), F = seaField(), nx = 0, nz = 0;
+      cs.forEach(function (c) { var g = F.grad(c.x, c.z); nx += g[0] * (HULL_GAP - c.d + 0.05); nz += g[1] * (HULL_GAP - c.d + 0.05); });
+      var nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
+      var vn = vx * nx + vz * nz, tx = vx - (vn < 0 ? vn * nx : 0), tz = vz - (vn < 0 ? vn * nz : 0);
+      var tries = [
+        { x: st.x + tx * dt, z: st.z + tz * dt, yaw: yaw },                          // slide, turning
+        { x: st.x + tx * dt + nx * 0.06, z: st.z + tz * dt + nz * 0.06, yaw: yaw },  // slide, eased off the shore
+        { x: st.x + tx * dt, z: st.z + tz * dt, yaw: st.yaw },                       // slide without the turn
+        { x: st.x, z: st.z, yaw: yaw },                                              // only the turn
+        { x: st.x + nx * 0.06, z: st.z + nz * 0.06, yaw: yaw }                      // the turn, eased off the shore
+      ];
+      cand = null;
+      for (var t = 0; t < tries.length; t++) if (boatFits(v, tries[t])) { cand = tries[t]; break; }
+      if (!cand) cand = { x: st.x, z: st.z, yaw: st.yaw };
+      if (cand.yaw === st.yaw) w = 0;
+      // the motion that was left: across the boat it is what happened; along it the throttle keeps pushing, less a scrape of friction
+      // (so the boat slides on along the shore, and a boat wedged in a corner works itself free when backed out)
+      var mvx = (cand.x - st.x) / dt, mvz = (cand.z - st.z) / dt, cfx = -Math.sin(cand.yaw), cfz = -Math.cos(cand.yaw);
+      u *= Math.exp(-dt * 4); s = (mvx * -cfz + mvz * cfx) * 0.5;
+      res.slide = Math.hypot(mvx, mvz) > 0.2;
+    }
+    // last guard: the sea's north, east and south edges (the soft border keeps the boat well inside them); never onto land
+    var S = CITY.sea, hl = v.length / 2, gx = Math.min(cand.x, S.x + S.w - hl), gz = clamp(cand.z, S.z + hl, S.z + S.d - hl);
+    if (gx !== cand.x || gz !== cand.z) { var g2 = { x: gx, z: gz, yaw: cand.yaw }; cand = boatFits(v, g2) ? g2 : { x: st.x, z: st.z, yaw: st.yaw }; }
+    st.x = cand.x; st.z = cand.z; st.yaw = cand.yaw; st.u = u; st.s = s; st.w = w;
+    return res;
+  }
+  /* the landing the boat is at: some part of the hull within `reach` studs (default 3) of a landing's land
+     -> { landing, out: [x, z] (where the figure steps ashore: the point of that land nearest the helm), d } or null */
+  function landingNear(v, pose, reach) {
+    var hp = vehiclePoint(v, pose, v.seat.x, v.seat.z), pts = v.outline.map(function (q) { return vehiclePoint(v, pose, q[0], q[1]); }), best = null;
+    (CITY.landings || []).forEach(function (L) {
+      var R = L.land, ins = 0.85, d = 1e9;
+      pts.forEach(function (q) { d = Math.min(d, Math.hypot(q[0] - clamp(q[0], R.x, R.x + R.w), q[1] - clamp(q[1], R.z, R.z + R.d))); });
+      if (d <= (reach || 3) && (!best || d < best.d)) best = { landing: L, out: [clamp(hp[0], R.x + ins, R.x + R.w - ins), clamp(hp[1], R.z + ins, R.z + R.d - ins)], d: d };
+    });
+    return best;
+  }
+
   BF.core = {
     GX: GX, GY: GY, GZ: GZ, LY: LY, COLORS: COLORS, KINDS: KINDS, KIND_ORDER: KIND_ORDER, GROUPS: GROUPS,
     pieceCells: pieceCells, canPlace: canPlace, occupancy: occupancy, pieceAt: pieceAt, samePiece: samePiece,
@@ -3392,7 +3701,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
     GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr,
     // version 9: the Pisa generator, the arcade's cells
-    _makePisa: makePisa, ARCADE: ARCADE
+    _makePisa: makePisa, ARCADE: ARCADE,
+    // version 10: vehicles (the fishing boat): finished sets, the vehicle's pieces, the sea and the boat's physics
+    finished: finished, vehicleParts: vehicleParts, plotPieces: plotPieces, vehicleState: vehicleState, vehicleHome: function (id) { var b = buildingById(id); return b ? vehicleHome(b) : null; },
+    seaField: seaField, vehiclePoint: vehiclePoint, boatFits: boatFits, boatContacts: boatContacts, boatStep: boatStep, landingNear: landingNear, bowHalf: bowHalf,
+    SEA_SOFT: SOFT, HULL_GAP: HULL_GAP, _makeBoat: makeBoat
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

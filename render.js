@@ -36,7 +36,7 @@ window.BF = window.BF || {};
   function _autoDown(on) { if (qMode === 'auto') autoDown = !!on; return quality(); }
 
   /* ---------- colours ---------- */
-  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92', '#ece6d8', '#54463a', '#efe5c8'];
+  var FALLBACK = ['#f2efe6', '#c9c3b6', '#8f949b', '#5b6068', '#dcc38f', '#a8432f', '#c0392b', '#5a3a24', '#23262b', '#2f6b3a', '#6fa8dc', '#f2c230', '#68727e', '#b8ab92', '#ece6d8', '#54463a', '#efe5c8', '#2d6cb5'];
   function colorHex(c) {
     var cols = core() && core().COLORS, e = cols && cols[c | 0];
     return (e && e.hex) || FALLBACK[(c | 0) % FALLBACK.length] || '#c9c3b6';
@@ -725,6 +725,38 @@ window.BF = window.BF || {};
     [0.32, 0.68].forEach(function (f) { parts.push(box(x0, H * f - 0.035, dz0 + 0.02, x1, H * f + 0.035, dz1 - 0.02, 0.01, hex)); });   // laths
     var n = Math.round((x1 - x0) / 0.72);
     for (var i = 0; i <= n; i++) { var x = x0 + (x1 - x0) * i / n; parts.push(box(x - 0.05, y0, dz0 - 0.01, x + 0.05, y1, dz1 + 0.01, 0.01, i === 0 || i === n ? darken(hex, 0.12) : hex)); }
+    return { parts: parts, studs: [] };
+  };
+
+
+  /* --- version 10 kinds (the fishing boat): the pointed bow and the ship's wheel --- */
+  // the bow: its plan (core bowHalf: an ogive closing to a point at local x = L) extruded through its height, a bevel on the rims;
+  // studs on the cells core fills. Three heights stack into the bow of the hull (the low blue part, the red stripe, the white top).
+  K.bow = function (L, H, W, hex) {
+    var C = core(), bh = C && C.bowHalf ? C.bowHalf : function (t) { var u = t / L; return u >= 1 ? 0 : (W / 2) * (1 - u * u); };
+    var N = 12, lo = [], hi = [], i;
+    for (i = 0; i <= N; i++) { var t = i / N * L, hw = Math.max(0, bh(t, L, W) - G); if (i === N) break; lo.push([Math.max(G, t), W / 2 - hw]); hi.push([Math.max(G, t), W / 2 + hw]); }
+    var poly = lo.concat([[L - 0.05, W / 2]], hi.reverse());          // in (i, j): along the low side to the tip, back along the high side
+    var neg = poly.map(function (q) { return [q[0], -q[1]]; }).reverse();
+    var parts = [part(prism(neg, 0.004, H - 0.004, Math.min(0.04, H * 0.2)), M(0, 0, 0, 1, 1, 1, -PI / 2, 0, 0), hex)];
+    var studs = [];
+    for (i = 0; i < L; i++) for (var j = 0; j < W; j++) if (Math.abs(j + 0.5 - W / 2) <= bh(i + 0.5, L, W) + 1e-9) studs.push([i + 0.5, H - 0.004, j + 0.5]);
+    return { parts: parts, studs: studs };
+  };
+  // the ship's wheel: a post on a small foot, a round hub on an axle along the piece's direction (local x), eight spokes that end in
+  // handles beyond a wooden rim; the wheel stands across the piece (in its y-z plane). The same turned twice.
+  K.wheel = function (L, H, W, hex) {
+    var parts = [], cz = W / 2, cx = L / 2, R = Math.min(W / 2 - 0.12, H * 0.42), hy = H - R - 0.12, dark = darken(hex, 0.25), brass = '#d8b04a';
+    parts.push(box(G, 0.004, G, L - G, 0.14, W - G, 0.03, dark));                                     // foot
+    parts.push(box(cx - 0.2, 0.1, cz - 0.2, cx + 0.2, hy, cz + 0.2, 0.04, hex));                       // post
+    parts.push(part(cylY(12), M(cx, hy, cz, 0.13, L * 0.95, 0.13, 0, 0, PI / 2), dark));               // axle
+    parts.push(part(cylY(14), M(cx + 0.18, hy, cz, 0.2, 0.2, 0.2, 0, 0, PI / 2), brass));              // hub
+    parts.push(part(torus(0.12, 6, 24), M(cx + 0.18, hy, cz, R * 0.78, R * 0.78, R * 0.78, 0, PI / 2, 0), hex));   // rim
+    for (var k = 0; k < 8; k++) {
+      var a = k * PI / 4, dy = Math.sin(a), dz = Math.cos(a);
+      parts.push(part(cylY(6), M(cx + 0.18, hy + dy * R * 0.5, cz + dz * R * 0.5, 0.045, R * 1.0, 0.045, -a + PI / 2 + PI, 0, 0), hex));   // spoke
+      parts.push(part(sphere(6, 4), M(cx + 0.18, hy + dy * R * 1.02, cz + dz * R * 1.02, 0.08, 0.08, 0.08), dark));                          // handle
+    }
     return { parts: parts, studs: [] };
   };
 
@@ -1620,7 +1652,7 @@ window.BF = window.BF || {};
     return ss && Array.isArray(ss.pieces) ? ss.pieces : [];
   }
   // the cell map of the city: kind per stud (0 grass, 1 road, 2 plot, 3 water, 4 sand), plot index, ground height (layers) of the mound
-  var GK = { GRASS: 0, ROAD: 1, PLOT: 2, WATER: 3, SAND: 4 };
+  var GK = { GRASS: 0, ROAD: 1, PLOT: 2, WATER: 3, SAND: 4, PIER: 5 };   // version 10: a pier (a road rect with pier: true) over the water
   var gridCache = null;
   function cityGrid() {
     var CY = cityDef(); if (!CY) return null;
@@ -1662,7 +1694,7 @@ window.BF = window.BF || {};
         fill({ x: p.x - m, z: p.z - m, w: p.w + 2 * m, d: p.d + 2 * m }, function (i) { if (kind[i] !== GK.WATER) hgt[i] = Math.max(hgt[i], top); });
       }
     });
-    (CY.road || []).forEach(function (r) { fill(r, function (i) { kind[i] = GK.ROAD; }); });
+    (CY.road || []).forEach(function (r) { fill(r, function (i) { kind[i] = r.pier ? GK.PIER : GK.ROAD; }); });
     (CY.plots || []).forEach(function (p, n) { fill(p, function (i) { kind[i] = GK.PLOT; pidx[i] = n + 1; }); });
     // version 7: the city as it was before Belém Tower's rock, footbridge and path (rects marked added / was). The random trees, flowers,
     // shore rocks and far hills are placed from this older map, so they stay exactly where the owner knows them.
@@ -1681,7 +1713,7 @@ window.BF = window.BF || {};
     var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0;
     if (ix < 0 || iz < 0 || ix >= g.W || iz >= g.D) return { kind: 'grass', plot: null, top: 0, drop: -0.25 };
     var i = ix + g.W * iz, k = g.kind[i], CY = cityDef();
-    var name = ['grass', 'road', 'plot', 'water', 'sand'][k];
+    var name = ['grass', 'road', 'plot', 'water', 'sand', 'pier'][k];
     return { kind: name, plot: g.pidx[i] ? CY.plots[g.pidx[i] - 1] : null, top: g.hgt[i], drop: (k === GK.GRASS && !g.hgt[i]) ? -0.25 : k === GK.SAND ? -0.13 : k === GK.WATER ? -0.3 : 0 };
   }
 
@@ -1882,13 +1914,14 @@ window.BF = window.BF || {};
     if (g.sea.length) {
       var wq = new QuadBatch();
       g.sea.forEach(function (r) { wq.add(r.ex0, r.ez0, r.ex1, r.ez1, -0.16, 16); });
+      (CY.road || []).forEach(function (r) { if (r.pier) wq.add(r.x, r.z, r.x + r.w, r.z + r.d, -0.16, 16); });   // version 10: the sea runs on under a pier
       var wmat = keep(new THREE.MeshPhongMaterial({ map: tex.water, color: 0xffffff, shininess: 30, specular: 0x223344, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
       water = new THREE.Mesh(keep(wq.geometry()), wmat); water.receiveShadow = sh; water.name = 'water';
       root.add(water);
     }
 
     /* static boxes (plate bodies, kerbs, hedges, mound tiers, trees, lamp posts, sign posts, shore rocks): one merged mesh */
-    var deco = new Batch();
+    var deco = new Batch(), lampAt = [];   // version 10: small lamps at the pier's end and at the landing steps
     // roads: paving quads at the ground height of each cell (steps where a road climbs the mound)
     var rq = new QuadBatch();
     gridRects(g, function (i) { return g.kind[i] === GK.ROAD ? g.hgt[i] + 1 : null; }).forEach(function (r) {
@@ -1951,6 +1984,40 @@ window.BF = window.BF || {};
         else deco.add(chamferBox(wid + 0.4, 1.2, 1.2, 0.08), M(r.x - 0.2, -1.1, r.z + a4), '#9a968d');
       }
     });
+    // version 10: a pier (a road rect with pier: true): a plank deck on posts over the water, bollards along its edges, a lamp at its end
+    (CY.road || []).forEach(function (r) {
+      if (!r.pier) return;
+      var alongX = r.w >= r.d, len = alongX ? r.w : r.d, wid = alongX ? r.d : r.w, wood = '#8a5f3a', dark = '#5a3a24', light = '#9c6d44';
+      function at(a, c, w, h, d, y, col) { if (alongX) deco.add(chamferBox(w, h, d, 0.02), M(r.x + a, y, r.z + c), col); else deco.add(chamferBox(d, h, w, 0.02), M(r.x + c, y, r.z + a), col); }
+      for (var a2 = 0; a2 < len; a2 += 1) at(a2 + 0.04, 0.05, 0.92, 0.12, wid - 0.1, -0.1, a2 % 3 === 0 ? dark : a2 % 3 === 1 ? wood : light);   // planks across
+      at(0, 0.0, len, 0.1, 0.2, -0.24, dark); at(0, wid - 0.2, len, 0.1, 0.2, -0.24, dark);                                                 // stringers
+      for (var a3 = 1; a3 < len; a3 += 4) { at(a3, -0.05, 0.36, 1.6, 0.36, -1.8, dark); at(a3, wid - 0.31, 0.36, 1.6, 0.36, -1.8, dark); }       // posts into the water
+      for (var a5 = 3; a5 < len - 1; a5 += 6) { at(a5, 0.08, 0.34, 0.5, 0.34, 0.02, '#3a3d42'); at(a5, wid - 0.42, 0.34, 0.5, 0.34, 0.02, '#3a3d42'); }   // bollards
+      at(len - 0.6, 0.12, 0.3, 0.75, wid - 0.24, 0.02, dark);                                                                               // a low beam across the end
+      lampAt.push(alongX ? [r.x + len - 1.2, r.z + wid - 0.6] : [r.x + wid - 0.6, r.z + len - 1.2]);
+    });
+    // landing stages on an islet's shore (CITY.landings[].steps): a small wooden deck over the shore, reaching a little over the water,
+    // with posts, two bollards at its outer edge and a short lamp (the same look as the boatyard's pier)
+    (CY.landings || []).forEach(function (L) {
+      var st = L.steps; if (!st) return;
+      var out = { east: [1, 0], west: [-1, 0], south: [0, 1], north: [0, -1] }[st.side] || [1, 0], alongX = out[0] === 0, ov = 0.4;
+      var x0 = st.x - (out[0] < 0 ? ov : 0), x1 = st.x + st.w + (out[0] > 0 ? ov : 0), z0 = st.z - (out[1] < 0 ? ov : 0), z1 = st.z + st.d + (out[1] > 0 ? ov : 0);
+      var wood = '#8a5f3a', dark = '#5a3a24', light = '#9c6d44', n = alongX ? Math.round(x1 - x0) : Math.round(z1 - z0), k;
+      deco.add(chamferBox(x1 - x0, 0.5, z1 - z0, 0.04), M(x0, -0.52, z0), '#8f897c');                    // a stone footing under the deck
+      for (k = 0; k < n; k++) {                                                                          // planks across the stage
+        var tone = k % 3 === 0 ? dark : k % 3 === 1 ? wood : light;
+        if (alongX) deco.add(chamferBox(0.92, 0.12, z1 - z0 - 0.08, 0.02), M(x0 + k + 0.04, -0.05, z0 + 0.04), tone);
+        else deco.add(chamferBox(x1 - x0 - 0.08, 0.12, 0.92, 0.02), M(x0 + 0.04, -0.05, z0 + k + 0.04), tone);
+      }
+      var ox = out[0] > 0 ? x1 - 0.42 : out[0] < 0 ? x0 + 0.08 : null, oz = out[1] > 0 ? z1 - 0.42 : out[1] < 0 ? z0 + 0.08 : null;
+      var ends = alongX ? [[x0 + 0.3, oz], [x1 - 0.64, oz]] : [[ox, z0 + 0.3], [ox, z1 - 0.64]];
+      ends.forEach(function (q) {
+        deco.add(chamferBox(0.34, 1.6, 0.34, 0.03), M(q[0], -1.5, q[1]), dark);                          // posts into the water
+        deco.add(chamferBox(0.34, 0.5, 0.34, 0.05), M(q[0], 0.07, q[1]), '#3a3d42');                     // bollards
+        deco.add(chamferBox(0.42, 0.1, 0.42, 0.03), M(q[0] - 0.04, 0.55, q[1] - 0.04), '#3a3d42');
+      });
+      lampAt.push(alongX ? [x0 + (x1 - x0) / 2, out[1] > 0 ? z0 + 0.6 : z1 - 0.6] : [out[0] > 0 ? x0 + 0.6 : x1 - 0.6, z0 + (z1 - z0) / 2]);
+    });
     // the mound: tiers of stone with a grassy top
     gridRects(g, function (i) { return g.hgt[i] && g.kind[i] !== GK.ROAD && g.kind[i] !== GK.PLOT ? g.hgt[i] : null; }).forEach(function (r) {
       var top = r.v * ly;
@@ -1964,13 +2031,14 @@ window.BF = window.BF || {};
     // rocks: chosen on the older map (same random numbers, same rocks), drawn only where the ground is still open shore; then the new
     // shores (round Belém Tower's rock and beside the footbridge) get rocks of their own from a second random stream
     function kindAt0(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kind0[i]; }
-    function shore(kf, x, z) { var k0 = kf(x, z); if (k0 === GK.WATER || k0 === GK.ROAD) return 0; return kf(x + 1, z) === GK.WATER || kf(x - 1, z) === GK.WATER || kf(x, z + 1) === GK.WATER || kf(x, z - 1) === GK.WATER ? (k0 === GK.SAND ? 2 : 1) : 0; }
+    function shore(kf, x, z) { var k0 = kf(x, z); if (k0 === GK.WATER || k0 === GK.ROAD || k0 === GK.PIER) return 0; return kf(x + 1, z) === GK.WATER || kf(x - 1, z) === GK.WATER || kf(x, z + 1) === GK.WATER || kf(x, z - 1) === GK.WATER ? (k0 === GK.SAND ? 2 : 1) : 0; }
     function rock(rn, x, z) { var rs = 0.5 + rn() * 0.9, ry = rn() * PI, rc = rn() < 0.5 ? '#9a9c9e' : '#868a8c'; return function () { deco.add(chamferBox(rs * 1.5, rs * 0.8, rs * 1.2, 0.15 * rs), M(x + 0.5, -0.5, z + 0.5, 1, 1, 1, 0, ry, 0), rc); }; }
     var rnd7 = seeded(917);
+    function onStage(x, z) { return (CY.landings || []).some(function (L) { var r = L.steps; return r && x >= r.x - 2 && x < r.x + r.w + 2 && z >= r.z - 2 && z < r.z + r.d + 2; }); }
     for (z = g.z0; z < g.z1; z++) for (x = g.x0; x < g.x1; x++) {
       var s0 = shore(kindAt0, x, z), s1 = g.kind0 === g.kind ? s0 : shore(kindAt, x, z);
-      if (s0 && rnd() <= (s0 === 2 ? 0.35 : 0.55)) { var dr = rock(rnd, x, z); if (s1) dr(); }
-      else if (s1 && !s0 && rnd7() <= (s1 === 2 ? 0.35 : 0.55)) rock(rnd7, x, z)();
+      if (s0 && rnd() <= (s0 === 2 ? 0.35 : 0.55)) { var dr = rock(rnd, x, z); if (s1 && kindAt(x, z) !== GK.PLOT && !onStage(x, z)) dr(); }   // version 10: none on the boatyard's plate or a landing
+      else if (s1 && !s0 && rnd7() <= (s1 === 2 ? 0.35 : 0.55)) { var dr7 = rock(rnd7, x, z); if (!onStage(x, z)) dr7(); }
     }
     // plots: plate bodies (their tops are a stud texture), hedges on the sides and back
     var pq = new QuadBatch(), hedge = [];
@@ -2058,6 +2126,14 @@ window.BF = window.BF || {};
         lamps.push(new THREE.Vector3(lx, ph + 0.45, lz));
       }
     });
+    lampAt.forEach(function (q) {   // version 10: a short lamp post at a pier or a landing (it glows at night like the street lamps)
+      var lx = q[0], lz = q[1], ph = 3.2;
+      deco.add(chamferBox(0.5, 0.25, 0.5, 0.04), M(lx - 0.25, -0.02, lz - 0.25), '#3a3d42');
+      deco.add(cylY(8), M(lx, ph / 2, lz, 0.09, ph, 0.09), '#3a3d42');
+      deco.add(frustY(8, 0.5), M(lx, ph + 0.75, lz, 0.32, 0.18, 0.32), '#3a3d42');
+      deco.add(chamferBox(0.46, 0.1, 0.46, 0.03), M(lx - 0.23, ph, lz - 0.23), '#3a3d42');
+      lamps.push(new THREE.Vector3(lx, ph + 0.4, lz));
+    });
     var hills = new THREE.Mesh(keep(hillB.geometry()), m.plastic); hills.name = 'hills'; root.add(hills);
     var decoMesh = new THREE.Mesh(keep(deco.geometry()), m.plastic); decoMesh.castShadow = sh; decoMesh.receiveShadow = sh; decoMesh.name = 'cityDeco';
     root.add(decoMesh);
@@ -2133,8 +2209,119 @@ window.BF = window.BF || {};
         if (wantSign && !cur.sign) { cur.sign = makeSign(p); signs.add(cur.sign); }
         if (!wantSign && cur.sign) { disposeSign(cur.sign); cur.sign = null; }
       });
+      if (vehicleSync(state)) changed = true;
       if (changed) lastFocus = null;
       return changed;
+    }
+    /* version 10: vehicles. A finished set with `vehicle` (core.vehicleParts) leaves its plot (core.cityPieces leaves those pieces out)
+       and floats in the sea as ONE group: root (at the hull's plan centre on the water, turned to its heading) > rocker (the gentle roll,
+       pitch and bob) > the bricks (buildWorld, built once, moved as a whole). walk.js drives it through handle.vehicle(id). */
+    var vehicles = {}, SEA_Y = -0.16;
+    function vehicleSync(st) {
+      var C = core(); if (!C || !C.vehicleParts || !C.BUILDINGS) return false;
+      var changed = false;
+      C.BUILDINGS.forEach(function (b) {
+        if (!b.vehicle) return;
+        var cur = vehicles[b.id] || (vehicles[b.id] = { b: b, hash: 0, world: null, root: null, rocker: null, pose: null, wake: null, driven: false, t: 0 });
+        var ps = setPieces(st, b.id), vp = null;
+        try { vp = C.vehicleParts(b, ps); } catch (e) { vp = null; }
+        var list = vp ? vp.idx.map(function (i) { var q = {}, o = ps[i]; for (var k in o) q[k] = o[k]; q.x -= vp.shift[0]; q.z -= vp.shift[1]; return q; }) : [];
+        var h = list.length ? pieceHash(list) : 0;
+        if (h !== cur.hash) {
+          changed = true; disposeVehicle(cur);
+          if (list.length) {
+            var V = b.vehicle;
+            cur.world = buildWorld(list, { lod: false, lights: false, shadows: sh });
+            cur.world.group.position.set(-V.centre.x, -V.water * ly, -V.centre.z);
+            cur.rocker = new THREE.Group(); cur.rocker.name = 'rocker'; cur.rocker.add(cur.world.group);
+            cur.root = new THREE.Group(); cur.root.name = 'vehicle:' + b.id; cur.root.add(cur.rocker); root.add(cur.root);
+            cur.wake = makeWake(); root.add(cur.wake.mesh);
+          }
+          cur.hash = h;
+        }
+        if (cur.root && !cur.driven) { var vs = null; try { vs = C.vehicleState(st, b.id); } catch (e) { vs = null; } if (vs) placeVehicle(cur, vs.x, vs.z, vs.yaw, 0, 0); }
+      });
+      return changed;
+    }
+    function disposeVehicle(cur) {
+      if (cur.world) cur.world.dispose();
+      if (cur.root && cur.root.parent) cur.root.parent.remove(cur.root);
+      if (cur.wake) { cur.wake.mesh.geometry.dispose(); cur.wake.mesh.material.dispose(); if (cur.wake.mesh.parent) cur.wake.mesh.parent.remove(cur.wake.mesh); }
+      cur.world = cur.root = cur.rocker = cur.wake = null;
+    }
+    function placeVehicle(cur, x, z, yaw, u, w) {
+      cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0 };
+      cur.root.position.set(x, SEA_Y, z); cur.root.rotation.y = yaw + PI / 2;   // the model's bow (+x) points along walk.js's forward
+    }
+    function updateVehicles(t, night, cam) {
+      for (var id in vehicles) {
+        var cur = vehicles[id]; if (!cur.root) continue;
+        var dt = Math.min(0.1, Math.max(0, t - cur.t)); cur.t = t;
+        var V = cur.b.vehicle, P = cur.pose || { x: 0, z: 0, yaw: 0, u: 0, w: 0 }, k = Math.min(1, Math.abs(P.u) / V.speed);
+        // rocking: a slow roll and pitch, a little more at speed; it leans out of a turn and lifts its bow when it goes fast
+        cur.rocker.rotation.x = 0.035 * Math.sin(t * 1.3) + 0.014 * Math.sin(t * 2.3 + 1) - P.w * 0.06 * k;
+        cur.rocker.rotation.z = 0.018 * Math.sin(t * 1.1 + 0.5) + 0.006 * Math.sin(t * 2.9) + 0.035 * k * Math.sign(P.u);
+        cur.rocker.position.y = 0.06 * Math.sin(t * 1.7) + 0.02 * Math.sin(t * 3.1 + 2);
+        cur.world.update(t, { night: night, camera: cam });
+        if (cur.wake) cur.wake.update(dt, cur, V);
+      }
+    }
+    // the wake: soft foam puffs on the water behind the stern and beside the bow, spreading and fading (one instanced mesh)
+    var foamTex = null;
+    function makeWake() {
+      if (!foamTex) {
+        foamTex = canvasTex(64, 64, function (cx, W) {
+          var g = cx.createRadialGradient(W / 2, W / 2, 2, W / 2, W / 2, W / 2);
+          g.addColorStop(0, 'rgba(255,255,255,0.9)'); g.addColorStop(0.45, 'rgba(255,255,255,0.55)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+          cx.clearRect(0, 0, W, W); cx.fillStyle = g; cx.fillRect(0, 0, W, W);
+          var r = seeded(7); cx.fillStyle = 'rgba(255,255,255,0.5)';
+          for (var i = 0; i < 26; i++) { var a = r() * PI * 2, d = W * (0.18 + r() * 0.24); cx.beginPath(); cx.arc(W / 2 + Math.cos(a) * d, W / 2 + Math.sin(a) * d, 1.5 + r() * 2.5, 0, PI * 2); cx.fill(); }
+        });
+        foamTex.userData = { shared: true };
+      }
+      var N = 64, geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-PI / 2);
+      var mat = new THREE.MeshBasicMaterial({ map: foamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffffff });
+      var mesh = new THREE.InstancedMesh(geo, mat, N); mesh.frustumCulled = false; mesh.name = 'wake'; mesh.renderOrder = 2;
+      var puffs = [], mm = new THREE.Matrix4(), cc = new THREE.Color(0, 0, 0), i;
+      for (i = 0; i < N; i++) { puffs.push({ x: 0, z: 0, age: 99, life: 1, s0: 1, s1: 1, vx: 0, vz: 0, k: 0 }); mm.makeScale(0.001, 1, 0.001); mesh.setMatrixAt(i, mm); mesh.setColorAt(i, cc); }
+      var next = 0, emit = 0, emitB = 0, side = 1;
+      function spawn(x, z, vx, vz, s0, s1, life, k) { var q = puffs[next]; next = (next + 1) % N; q.x = x; q.z = z; q.vx = vx; q.vz = vz; q.s0 = s0; q.s1 = s1; q.life = life; q.k = k; q.age = 0; }
+      return { mesh: mesh, puffs: puffs, update: function (dt, cur, V) {
+        var P = cur.pose, C = core(), sp = Math.abs(P.u), k = Math.min(1, sp / V.speed);
+        if (C && C.vehiclePoint && sp > 0.6) {
+          var fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw), rx = -fz, rz = fx, back = P.u >= 0 ? 1 : -1;
+          emit -= dt;
+          if (emit <= 0) {
+            emit = 0.075; side = -side;
+            var st = C.vehiclePoint(V, P, back > 0 ? V.centre.x - V.length / 2 + 2 - 0.6 : V.centre.x + V.length / 2 - 1, V.centre.z);
+            spawn(st[0] + rx * side * 0.6, st[1] + rz * side * 0.6, rx * side * 0.9 * k - fx * back * 0.6, rz * side * 0.9 * k - fz * back * 0.6, 1.2 + 1.0 * k, 2.8 + 3.0 * k, 1.6 + 1.2 * k, 0.22 + 0.3 * k);
+          }
+          emitB -= dt;
+          if (P.u > 2.5 && emitB <= 0) {
+            emitB = 0.11;
+            [-1, 1].forEach(function (sd) {
+              var bp = C.vehiclePoint(V, P, V.centre.x + V.length / 2 - 3.2, V.centre.z + sd * (V.width / 2 - 0.3));
+              spawn(bp[0], bp[1], rx * sd * 1.6 * k, rz * sd * 1.6 * k, 0.7, 2.2 + 1.0 * k, 1.0, 0.16 + 0.24 * k);
+            });
+          }
+        }
+        for (var j = 0; j < puffs.length; j++) {
+          var q = puffs[j]; if (q.age >= q.life) { if (q.age < 90) { q.age = 99; mm.makeScale(0.001, 1, 0.001); mesh.setMatrixAt(j, mm); cc.setRGB(0, 0, 0); mesh.setColorAt(j, cc); } continue; }
+          q.age += dt; q.x += q.vx * dt; q.z += q.vz * dt; q.vx *= Math.exp(-dt * 0.8); q.vz *= Math.exp(-dt * 0.8);
+          var f = Math.min(1, q.age / q.life), s = q.s0 + (q.s1 - q.s0) * Math.sqrt(f), a = q.k * Math.pow(1 - f, 1.4) * Math.min(1, q.age * 8);
+          mm.makeScale(s, 1, s); mm.setPosition(q.x, SEA_Y + 0.025 + j * 0.0004, q.z); mesh.setMatrixAt(j, mm); cc.setRGB(a, a, a); mesh.setColorAt(j, cc);
+        }
+        mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      } };
+    }
+    function vehicleApi(id) {
+      var cur = vehicles[id]; if (!cur || !cur.root) return null;
+      var V = cur.b.vehicle;
+      return { building: cur.b, root: cur.root, rocker: cur.rocker, world: cur.world, pose: function () { return cur.pose; },
+        // the helm in the rocker's frame (model units): the figure stands there
+        seat: new THREE.Vector3(V.seat.x - V.centre.x, (V.seat.y - V.water) * ly, V.seat.z - V.centre.z),
+        drive: function (x, z, yaw, u, w) { cur.driven = true; placeVehicle(cur, x, z, yaw, u, w); },
+        park: function () { cur.driven = false; } };
     }
     function makeInfoBoard(p, b) {
       var grp = new THREE.Group(), h = (plotRaise(p) + 1) * ly, bt = new Batch();
@@ -2221,6 +2408,7 @@ window.BF = window.BF || {};
       var fx, fz;
       if (env.focus) { fx = env.focus.x; fz = env.focus.z; } else if (cam) { cam.updateMatrixWorld(); _c.setFromMatrixPosition(cam.matrixWorld); fx = _c.x; fz = _c.z; }
       for (var id in plots) if (plots[id].world) plots[id].world.update(t, { night: night, camera: cam, spin: env.spin });
+      updateVehicles(t, night, cam);
       if (fx !== undefined && (!lastFocus || Math.hypot(fx - lastFocus[0], fz - lastFocus[1]) > 3)) { refillStuds(fx, fz); lastFocus = [fx, fz]; }
       if (water) { tex.water.offset.set((t * 0.012) % 1, (Math.sin(t * 0.3) * 0.02) % 1); }
       if (lampGlass && Math.abs(night - lastNight) > 0.002) {
@@ -2236,6 +2424,7 @@ window.BF = window.BF || {};
             lightT = t;
             var cands = lamps.map(function (p) { return { p: p, lamp: true }; });
             for (var id2 in plots) { var w = plots[id2].world; if (w && w.torches) w.torches.forEach(function (tp) { cands.push({ p: tp.clone().add(w.group.position), lamp: false }); }); }
+            for (var id3 in vehicles) { var vw = vehicles[id3].world; if (vw && vw.torches) { vw.group.updateMatrixWorld(true); vw.torches.forEach(function (tp) { cands.push({ p: vw.group.localToWorld(tp.clone()), lamp: false }); }); } }
             cands.sort(function (a, b) { return Math.hypot(a.p.x - fx, a.p.z - fz) - Math.hypot(b.p.x - fx, b.p.z - fz); });
             pool.forEach(function (L, i) { var c = cands[i]; L.userData.c = c || null; if (c) L.position.copy(c.p).add(new THREE.Vector3(0, c.lamp ? -0.2 : 0.35, 0)); });
           }
@@ -2245,6 +2434,7 @@ window.BF = window.BF || {};
     }
     function dispose() {
       for (var id in plots) { if (plots[id].world) plots[id].world.dispose(); if (plots[id].sign) disposeSign(plots[id].sign); }
+      for (var vid in vehicles) disposeVehicle(vehicles[vid]);
       pools.forEach(function (q) { if (q) q.dispose(); });
       own.forEach(function (o) { try { o.dispose(); } catch (e) {} });
       if (root.parent) root.parent.remove(root);
@@ -2256,7 +2446,7 @@ window.BF = window.BF || {};
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
-    return { group: root, update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs,
+    return { group: root, update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs, vehicle: vehicleApi,
       bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards, trees: treeLog };
   }
 
@@ -2561,6 +2751,7 @@ window.BF = window.BF || {};
     var night = !!(state && state.day === false);
     sig += night ? 'n' : 'd';
     sig += langNow();
+    try { sig += JSON.stringify(state && state.vehicles || null); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere
     if (entry.sig === sig) return entry.cv;
     var rig = modelRig(), ctx = entry.cv.getContext('2d');
     if (!CY || !rig.ok) {

@@ -12,8 +12,8 @@ window.BF = window.BF || {};
 
   var api = {
     enabled: true,
-    unlock: unlock, setEnabled: setEnabled, play: play, stopAll: stopAll,
-    _stats: function () { return { ctx: ctx ? ctx.state : 'none', voices: voices.length, failed: failed }; }
+    unlock: unlock, setEnabled: setEnabled, play: play, stopAll: stopAll, engine: engine,
+    _stats: function () { return { ctx: ctx ? ctx.state : 'none', voices: voices.length, failed: failed, engine: !!eng }; }
   };
   BF.sound = api;
 
@@ -138,5 +138,36 @@ window.BF = window.BF || {};
       setTimeout(function () { var k = voices.indexOf(v); if (k >= 0) voices.splice(k, 1); release(v); }, (v.end - now) * 1000 + 120);
     } catch (e) {}
   }
-  function stopAll() { try { voices.forEach(release); voices.length = 0; } catch (e) {} }
+  function stopAll() { try { voices.forEach(release); voices.length = 0; engine(0); } catch (e) {} }
+
+  /* version 10: a boat's soft motor and the water along its hull, one continuous sound. engine(level 0..1, speed 0..1): call it every frame
+     while it should sound; engine(0) fades it out. Silent when sound is off (the master gain), before unlock and without audio. */
+  var eng = null;
+  function engine(level, speed) {
+    try {
+      level = +level || 0; speed = Math.max(0, Math.min(1, +speed || 0));
+      if (!eng && (level <= 0.001 || !ready())) return;
+      var t = ctx.currentTime;
+      if (level <= 0.001 || !ready()) {
+        var e0 = eng; eng = null;
+        e0.out.gain.cancelScheduledValues(t); e0.out.gain.setValueAtTime(e0.out.gain.value, t); e0.out.gain.linearRampToValueAtTime(0, t + 0.25);
+        setTimeout(function () { release(e0); }, 400);
+        return;
+      }
+      if (!eng) {
+        var v = { nodes: [], end: 0, dead: false }, out = gain(v, 0); out.connect(master);
+        var n = noise(v); n.loop = true; var nf = filt(v, 'bandpass', 500, 0.7), ng = gain(v, 0.2); n.connect(nf); nf.connect(ng); ng.connect(out);
+        var o = osc(v, 'sawtooth', 40), lp = filt(v, 'lowpass', 240, 1), cg = gain(v, 0.18), lfo = osc(v, 'sine', 8), lg = gain(v, 0.12);
+        o.connect(lp); lp.connect(cg); cg.connect(out); lfo.connect(lg); lg.connect(cg.gain);
+        n.start(t); n.__started = true; o.start(t); o.__started = true; lfo.start(t); lfo.__started = true;
+        eng = { v: v, out: out, nf: nf, ng: ng, o: o, lfo: lfo, cg: cg, nodes: v.nodes };
+        eng.dead = false;
+      }
+      eng.out.gain.setTargetAtTime(0.55 * level, t, 0.2);
+      eng.o.frequency.setTargetAtTime(34 + 26 * speed, t, 0.3);
+      eng.lfo.frequency.setTargetAtTime(6 + 9 * speed, t, 0.3);
+      eng.nf.frequency.setTargetAtTime(380 + 900 * speed, t, 0.3);
+      eng.ng.gain.setTargetAtTime(0.08 + 0.55 * speed, t, 0.3);
+    } catch (e) { eng = null; }
+  }
 })();

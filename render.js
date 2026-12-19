@@ -55,6 +55,8 @@ window.BF = window.BF || {};
     MAT = {
       plastic: new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x333333 }),
       glow: new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }),
+      // version 11: clear glass (the car's windscreen): the world shows through it
+      glass: new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.32, depthWrite: false, shininess: 110, specular: 0x99aabb, side: THREE.DoubleSide }),
       stud: new THREE.MeshPhongMaterial({ shininess: 60, specular: 0x333333 }),
       ghost: new THREE.MeshPhongMaterial({ vertexColors: true, transparent: true, opacity: 0.6, depthWrite: false, shininess: 60, specular: 0x333333 }),
       ghostStud: new THREE.MeshPhongMaterial({ transparent: true, opacity: 0.6, depthWrite: false }),
@@ -760,6 +762,87 @@ window.BF = window.BF || {};
     return { parts: parts, studs: [] };
   };
 
+  /* --- version 11 kinds (the little car): the wheel with its tyre, the windscreen, the steering wheel --- */
+  function axleZ(cx, cy, cz, r, w) { return M(cx, cy, cz, r, w, r, PI / 2, 0, 0); }   // a cylY standing on its side, its axis across the piece (z)
+  // the wheel: a round tyre 2 studs across in the piece's length and height, a light hub on both faces with a dark cap and four bolts
+  // (they show the wheel turning when the car rolls); the same turned twice
+  K.tyre = function (L, H, W, hex) {
+    var cx = L / 2, cy = H / 2, cz = W / 2, R = Math.min(L, H) / 2 - 0.03, hub = '#c9ccd1', dark = darken(hex, 0.35), parts = [];
+    parts.push(part(cylY(28), axleZ(cx, cy, cz, R, W - 0.12), hex));                                   // the tyre
+    parts.push(part(cylY(28), axleZ(cx, cy, cz, R * 0.93, W - 0.04), lighten(hex, 0.08)));              // its tread (a little proud of the sides)
+    [-1, 1].forEach(function (sd) {
+      var fz = cz + sd * (W / 2 - 0.03);
+      parts.push(part(cylY(20), axleZ(cx, cy, fz, R * 0.56, 0.08), hub));                               // the hub
+      parts.push(part(cylY(14), axleZ(cx, cy, fz + sd * 0.04, R * 0.2, 0.06), dark));                    // its cap
+      for (var k = 0; k < 4; k++) { var a = k * PI / 2 + PI / 4; parts.push(part(sphere(6, 4), M(cx + Math.cos(a) * R * 0.36, cy + Math.sin(a) * R * 0.36, fz + sd * 0.04, 0.07, 0.07, 0.05), dark)); }
+    });
+    return { parts: parts, studs: [] };
+  };
+  // the windscreen: a dark frame (a sill, two posts and a top rail) with clear glass, leaning back from the front (+x) toward -x
+  K.screen = function (L, H, W, hex) {
+    var parts = [], t = 0.15, xb = L - 0.28, xt = 0.3, a = Math.atan2(xb - xt, H - 0.12), len = (H - 0.12) / Math.cos(a), glassHex = '#bfe3ff';
+    parts.push(box(G + 0.25, 0.004, G, L - G, 0.16, W - G, 0.03, hex));                                  // the sill on the studs
+    [G + 0.02, W - G - 0.02 - t].forEach(function (z0) { parts.push(part(chamferBox(t, len, t, 0.03), M(xb - t / 2, 0.1, z0, 1, 1, 1, 0, 0, a), hex)); });   // the posts
+    parts.push(part(chamferBox(t, t, W - 2 * G, 0.03), M(xt - t / 2, H - 0.16, G, 1, 1, 1, 0, 0, a), hex));                                                    // the top rail
+    parts.push(part(chamferBox(0.035, len - 0.1, W - 2 * G - 2 * t, 0.01), M(xb - 0.03, 0.14, G + 0.02 + t, 1, 1, 1, 0, 0, a), glassHex, 'glass'));          // the glass
+    return { parts: parts, studs: [] };
+  };
+  // the steering wheel: a foot, a short column leaning back toward the driver (-x) and a round wheel with three spokes facing him
+  K.steer = function (L, H, W, hex) {
+    var parts = [], cz = W / 2, dark = darken(hex, 0.2), hx = 0.32, hy = H - 0.3, R = Math.min(0.46, W / 2 - 0.06), tilt = 0.55, Mx = THREE.Matrix4;
+    parts.push(box(G + 0.15, 0.004, cz - 0.42, L - G - 0.05, 0.12, cz + 0.42, 0.03, dark));                                  // the foot
+    var bx = L - 0.45, ca = Math.atan2(bx - hx, hy - 0.1), cl = Math.hypot(bx - hx, hy - 0.1);
+    parts.push(part(cylY(10), new Mx().makeTranslation((bx + hx) / 2, (0.1 + hy) / 2, cz).multiply(new Mx().makeRotationZ(ca)).multiply(new Mx().makeScale(0.07, cl, 0.07)), dark));   // the column
+    // the wheel's own frame: its plane is local x-y, its axis local z; turned so the axis points back toward the driver (-x) and a little up
+    var base = new Mx().makeTranslation(hx, hy, cz).multiply(new Mx().makeRotationZ(-tilt)).multiply(new Mx().makeRotationY(PI / 2));
+    function W2(m) { return base.clone().multiply(m); }
+    parts.push(part(torus(0.16, 6, 24), W2(new Mx().makeScale(R, R, R)), hex));                                                // the rim
+    parts.push(part(cylY(12), W2(new Mx().makeRotationX(PI / 2).multiply(new Mx().makeScale(0.12, 0.08, 0.12))), lighten(hex, 0.3)));   // the hub
+    [PI / 2, PI / 2 + 2 * PI / 3, PI / 2 + 4 * PI / 3].forEach(function (an) {                                                 // three spokes
+      parts.push(part(cylY(6), W2(new Mx().makeTranslation(Math.cos(an) * R / 2, Math.sin(an) * R / 2, 0).multiply(new Mx().makeRotationZ(an - PI / 2)).multiply(new Mx().makeScale(0.04, R, 0.04))), hex));
+    });
+    return { parts: parts, studs: [] };
+  };
+
+  /* --- the number plate (version 11, the owner's addition): a 1 x 2 brick whose face toward r (local +x) carries a Turkish plate print:
+     a white plate with a dark rim, a blue strip at its left with a small white "TR", and "06 BK 06" in black. The print is geometry (flat
+     quads in the vertex colours, a hand-made pixel font), so it shows the same in the box, the booklet, the hand, the city and the car.
+     Seen from the front (+x), the viewer's right is local -z: the text runs from high z to low z. */
+  var PLATE_TEXT = '06 BK 06';
+  var GLYPH5 = {   // 5 x 7, rows top to bottom
+    '0': ['01110', '10001', '10011', '10101', '11001', '10001', '01110'], '6': ['00110', '01000', '10000', '11110', '10001', '10001', '01110'],
+    'B': ['11110', '10001', '10001', '11110', '10001', '10001', '11110'], 'K': ['10001', '10010', '10100', '11000', '10100', '10010', '10001'], ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'] };
+  var GLYPH3 = { 'T': ['111', '010', '010', '010', '010'], 'R': ['110', '101', '110', '101', '101'] };   // 3 x 5, the small "TR"
+  function quadX() { return cached('quadX', function () { var g = nonIdx(new THREE.PlaneGeometry(1, 1)); g.rotateY(PI / 2); return g; }); }   // faces +x, spans y and z
+  function plateQuad(x, yc, zc, h, w, hex) { return part(quadX(), M(x, yc, zc, 1, h, w), hex); }
+  K.numplate = function (L, H, W, hex) {
+    var parts = [box(G, 0.004, G, L - G, H - 0.004, W - G, 0.04, hex)], x = L + 0.004;
+    var pw = W - 0.16, ph = Math.min(H - 0.24, pw / 4.2), yc = H * 0.46, zc = W / 2, z1 = zc + pw / 2;   // z1: the plate's left edge (as seen from the front)
+    parts.push(plateQuad(x, yc, zc, ph + 0.05, pw + 0.05, '#1d2430'));                                    // the dark rim
+    parts.push(plateQuad(x + 0.002, yc, zc, ph, pw, '#f7f7f2'));                                           // the white plate
+    var sw = pw * 0.13; parts.push(plateQuad(x + 0.004, yc, z1 - sw / 2, ph, sw, '#1f4fb4'));            // the blue strip
+    var tp = Math.min(sw / 8.6, ph / 7.5);
+    ['T', 'R'].forEach(function (ch, n) {                                                                    // "TR", small and white, low on the strip
+      var gl = GLYPH3[ch], zl = z1 - sw / 2 + (n === 0 ? 3.5 : -0.5) * tp;
+      for (var r = 0; r < 5; r++) for (var c = 0; c < 3; c++) if (gl[r][c] === '1') parts.push(plateQuad(x + 0.006, yc - ph / 2 + tp * 1.2 + (4 - r + 0.5) * tp, zl - (c + 0.5) * tp, tp * 1.02, tp * 1.02, '#ffffff'));
+    });
+    // "06 BK 06": 8 characters of 5 columns and 1 column of space each, across the rest of the plate, 7 rows tall
+    var cols = PLATE_TEXT.length * 6 - 1, tz0 = z1 - sw - pw * 0.05, tw = pw - sw - pw * 0.1, cw = tw / cols, rh = Math.min(ph * 0.72 / 7, cw * 1.6), ty0 = yc + rh * 3.5;
+    for (var k = 0; k < PLATE_TEXT.length; k++) {
+      var gl = GLYPH5[PLATE_TEXT[k]] || GLYPH5[' '];
+      for (var r = 0; r < 7; r++) {
+        var c = 0;
+        while (c < 5) {   // runs of filled pixels in a row become one quad
+          if (gl[r][c] !== '1') { c++; continue; }
+          var c0 = c; while (c < 5 && gl[r][c] === '1') c++;
+          var za = tz0 - (k * 6 + c0) * cw, zb = tz0 - (k * 6 + c) * cw;
+          parts.push(plateQuad(x + 0.006, ty0 - (r + 0.5) * rh, (za + zb) / 2, rh * 1.02, (za - zb) * 1.0, '#15181d'));
+        }
+      }
+    }
+    return { parts: parts, studs: topStuds(L, W, H - 0.004) };
+  };
+
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */
   // grid of filled cells in the canonical frame: span along x (length A), thickness along z (T), layers j (n = H in layers)
   function canonGrid(ctx, L, W) {
@@ -1044,7 +1127,7 @@ window.BF = window.BF || {};
       }
     }
     var meshes = [];
-    ['plastic', 'glow'].forEach(function (mk) {
+    ['plastic', 'glow', 'glass'].forEach(function (mk) {   // version 11: glass after the solid parts
       var bt = batches[mk];
       if (!bt || !bt.n) return;
       var mesh = new THREE.Mesh(bt.geometry(), opts.matFor ? opts.matFor(mk) : m[mk]);
@@ -1229,6 +1312,7 @@ window.BF = window.BF || {};
       var matFor = function (mk) {
         if (bad) return m.bad;
         if (mk === 'glow') return m.glow;
+        if (mk === 'glass') return dim ? m.dim : m.glass;
         if (mk === 'stud') return dim ? m.dimStud : m.ghostStud;
         return dim ? m.dim : m.ghost;
       };
@@ -2082,7 +2166,7 @@ window.BF = window.BF || {};
       if (!clear(tx, tz, 4)) continue;
       trees++;
       var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4], pine = rnd() < 0.45;
-      treeLog.push({ x: tx, z: tz, s: s2, shown: keepAll || (clear(tx, tz, 3, true) && !boardNear(tx, tz, 5)) });   // version 9: test hook (where every tree stands)
+      treeLog.push({ x: tx, z: tz, s: s2, pine: pine, shown: keepAll || (clear(tx, tz, 3, true) && !boardNear(tx, tz, 5)) });   // version 11: pine (the car keeps clear of its wider skirt)   // version 9: test hook (where every tree stands)
       if (!keepAll && (!clear(tx, tz, 3, true) || boardNear(tx, tz, 5))) continue;
       deco.add(chamferBox(1, 3 * s2, 1, 0.06), M(tx - 0.5, -0.25, tz - 0.5), '#6b4528');
       if (pine) { for (var l2 = 0; l2 < 3; l2++) deco.add(coneY(8), M(tx, -0.25 + (2.6 + l2 * 1.6) * s2, tz, (2.4 - l2 * 0.6) * s2, 2.6 * s2, (2.4 - l2 * 0.6) * s2), gr); }
@@ -2230,12 +2314,16 @@ window.BF = window.BF || {};
         if (h !== cur.hash) {
           changed = true; disposeVehicle(cur);
           if (list.length) {
-            var V = b.vehicle;
-            cur.world = buildWorld(list, { lod: false, lights: false, shadows: sh });
-            cur.world.group.position.set(-V.centre.x, -V.water * ly, -V.centre.z);
-            cur.rocker = new THREE.Group(); cur.rocker.name = 'rocker'; cur.rocker.add(cur.world.group);
+            var V = b.vehicle, car = V.type === 'car';
+            cur.rocker = new THREE.Group(); cur.rocker.name = 'rocker';
+            if (car) buildCar(cur, V, list);
+            else {
+              cur.world = buildWorld(list, { lod: false, lights: false, shadows: sh });
+              cur.world.group.position.set(-V.centre.x, -V.water * ly, -V.centre.z);
+              cur.rocker.add(cur.world.group);
+            }
             cur.root = new THREE.Group(); cur.root.name = 'vehicle:' + b.id; cur.root.add(cur.rocker); root.add(cur.root);
-            cur.wake = makeWake(); root.add(cur.wake.mesh);
+            if (!car) { cur.wake = makeWake(); root.add(cur.wake.mesh); }
           }
           cur.hash = h;
         }
@@ -2243,21 +2331,57 @@ window.BF = window.BF || {};
       });
       return changed;
     }
+    /* version 11: a car is one body (buildWorld of every piece but the wheels) and four wheels, each a small buildWorld of its one piece in
+       two pivots (a steering turn for the front ones, the roll). Wheels: pivot at the axle in the model frame (y: above the ground). The
+       headlights: two small glowing lenses on the front lights, bright at night (and they join the city's pool of point lights). */
+    function buildCar(cur, V, list) {
+      var body = [], wl = [];
+      list.forEach(function (q) { if (q.k === 'tyre') wl.push(q); else body.push(q); });
+      cur.world = buildWorld(body, { lod: false, lights: false, shadows: sh });
+      cur.world.group.position.set(-V.centre.x, -V.ground * ly, -V.centre.z);
+      cur.rocker.add(cur.world.group);
+      cur.wheels = wl.map(function (q) {
+        var cx = q.x + q.sx / 2, cy = (q.y + q.sy / 2) * ly, cz = q.z + q.sz / 2, w = buildWorld([q], { lod: false, lights: false, shadows: sh });
+        w.group.position.set(-cx, -cy, -cz);
+        var spin = new THREE.Group(); spin.add(w.group);
+        var steer = new THREE.Group(); steer.add(spin);
+        steer.position.set(cx - V.centre.x, cy - V.ground * ly, cz - V.centre.z);
+        cur.rocker.add(steer);
+        return { world: w, spin: spin, steer: steer, front: cx > V.centre.x, r: (q.sy / 2) * ly };
+      });
+      var lm = new THREE.MeshBasicMaterial({ color: 0xfff4c8 }), lg = new THREE.CircleGeometry(0.34, 16);
+      cur.lights = (V.lights || []).map(function (L) {
+        var mesh = new THREE.Mesh(lg, lm); mesh.rotation.y = PI / 2;
+        mesh.position.set(L[0] - V.centre.x + 0.02, (L[1] - V.ground) * ly, L[2] - V.centre.z);
+        cur.rocker.add(mesh); return mesh;
+      });
+      cur.lightMat = lm; cur.lightGeo = lg; cur.roll = 0; cur.dropY = null;
+    }
     function disposeVehicle(cur) {
+      if (cur.wheels) cur.wheels.forEach(function (w) { w.world.dispose(); });
+      if (cur.lightMat) { cur.lightMat.dispose(); cur.lightGeo.dispose(); }
+      cur.wheels = cur.lights = cur.lightMat = cur.lightGeo = null;
       if (cur.world) cur.world.dispose();
       if (cur.root && cur.root.parent) cur.root.parent.remove(cur.root);
       if (cur.wake) { cur.wake.mesh.geometry.dispose(); cur.wake.mesh.material.dispose(); if (cur.wake.mesh.parent) cur.wake.mesh.parent.remove(cur.wake.mesh); }
       cur.world = cur.root = cur.rocker = cur.wake = null;
     }
-    function placeVehicle(cur, x, z, yaw, u, w) {
-      cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0 };
-      cur.root.position.set(x, SEA_Y, z); cur.root.rotation.y = yaw + PI / 2;   // the model's bow (+x) points along walk.js's forward
+    function placeVehicle(cur, x, z, yaw, u, w, steer) {
+      cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0, steer: steer || 0 };
+      var y = SEA_Y;
+      if (cur.b.vehicle.type === 'car') {   // version 11: a car stands on the ground there (the grass is drawn a little lower than a street)
+        var gd = cityGround(x, z), want = (gd.top || 0) * ly + (gd.drop || 0);
+        if (cur.dropY === null || cur.dropY === undefined || Math.abs(want - cur.dropY) > 1) cur.dropY = want;
+        cur.dropWant = want; y = cur.dropY;
+      }
+      cur.root.position.set(x, y, z); cur.root.rotation.y = yaw + PI / 2;   // the model's bow (+x) points along walk.js's forward
     }
     function updateVehicles(t, night, cam) {
       for (var id in vehicles) {
         var cur = vehicles[id]; if (!cur.root) continue;
         var dt = Math.min(0.1, Math.max(0, t - cur.t)); cur.t = t;
         var V = cur.b.vehicle, P = cur.pose || { x: 0, z: 0, yaw: 0, u: 0, w: 0 }, k = Math.min(1, Math.abs(P.u) / V.speed);
+        if (V.type === 'car') { updateCar(cur, V, P, dt, t, night, cam); continue; }
         // rocking: a slow roll and pitch, a little more at speed; it leans out of a turn and lifts its bow when it goes fast
         cur.rocker.rotation.x = 0.035 * Math.sin(t * 1.3) + 0.014 * Math.sin(t * 2.3 + 1) - P.w * 0.06 * k;
         cur.rocker.rotation.z = 0.018 * Math.sin(t * 1.1 + 0.5) + 0.006 * Math.sin(t * 2.9) + 0.035 * k * Math.sign(P.u);
@@ -2266,6 +2390,24 @@ window.BF = window.BF || {};
         if (cur.wake) cur.wake.update(dt, cur, V);
       }
     }
+    // version 11: the car: wheels roll with the speed, the front ones turn with the steering; the body leans a little out of a turn and
+    // dips when braking, shakes a touch on grass; it settles smoothly onto the ground height (street or grass)
+    function updateCar(cur, V, P, dt, t, night, cam) {
+      if (cur.dropWant !== undefined && cur.dropY !== null) { cur.dropY += (cur.dropWant - cur.dropY) * (1 - Math.exp(-dt * 8)); cur.root.position.y = cur.dropY; }
+      var du = (P.u - (cur.lastU === undefined ? P.u : cur.lastU)) / Math.max(dt, 1e-3); cur.lastU = P.u;
+      cur.pitchS = (cur.pitchS || 0) + ((dt > 0 ? clampV(-du * 0.004, -0.04, 0.04) : 0) - (cur.pitchS || 0)) * (1 - Math.exp(-dt * 5));
+      var grass = cur.dropWant !== undefined && cur.dropWant < -0.05, sp = Math.abs(P.u);
+      cur.rocker.rotation.x = clampV(-P.w * sp * 0.006, -0.05, 0.05);                   // lean (about the car's length)
+      cur.rocker.rotation.z = cur.pitchS;                                               // nose dips when braking
+      cur.rocker.position.y = grass && sp > 0.5 ? 0.025 * Math.sin(t * 23) * Math.min(1, sp / 5) : 0;
+      if (cur.wheels) cur.wheels.forEach(function (w) {
+        w.spin.rotation.z -= (P.u * dt) / Math.max(0.3, w.r);
+        if (w.front) w.steer.rotation.y += ((P.steer || 0) * 0.45 - w.steer.rotation.y) * (1 - Math.exp(-dt * 12));
+      });
+      if (cur.lights) { var g = 0.6 + 0.4 * night; cur.lightMat.color.setRGB(g, g * 0.96, g * 0.8); }
+      cur.world.update(t, { night: night, camera: cam });
+    }
+    function clampV(v, a, b) { return v < a ? a : v > b ? b : v; }
     // the wake: soft foam puffs on the water behind the stern and beside the bow, spreading and fading (one instanced mesh)
     var foamTex = null;
     function makeWake() {
@@ -2318,9 +2460,11 @@ window.BF = window.BF || {};
       var cur = vehicles[id]; if (!cur || !cur.root) return null;
       var V = cur.b.vehicle;
       return { building: cur.b, root: cur.root, rocker: cur.rocker, world: cur.world, pose: function () { return cur.pose; },
-        // the helm in the rocker's frame (model units): the figure stands there
-        seat: new THREE.Vector3(V.seat.x - V.centre.x, (V.seat.y - V.water) * ly, V.seat.z - V.centre.z),
-        drive: function (x, z, yaw, u, w) { cur.driven = true; placeVehicle(cur, x, z, yaw, u, w); },
+        // the helm (the car's seat) in the rocker's frame (model units): the figure stands (sits) there
+        seat: new THREE.Vector3(V.seat.x - V.centre.x, (V.seat.y - (V.type === 'car' ? V.ground : V.water)) * ly, V.seat.z - V.centre.z),
+        eye: V.eye !== undefined ? new THREE.Vector3(V.seat.x - V.centre.x, (V.eye - V.ground) * ly, V.seat.z - V.centre.z) : null,
+        wheels: cur.wheels || null,
+        drive: function (x, z, yaw, u, w, steer) { cur.driven = true; placeVehicle(cur, x, z, yaw, u, w, steer); },
         park: function () { cur.driven = false; } };
     }
     function makeInfoBoard(p, b) {
@@ -2425,6 +2569,7 @@ window.BF = window.BF || {};
             var cands = lamps.map(function (p) { return { p: p, lamp: true }; });
             for (var id2 in plots) { var w = plots[id2].world; if (w && w.torches) w.torches.forEach(function (tp) { cands.push({ p: tp.clone().add(w.group.position), lamp: false }); }); }
             for (var id3 in vehicles) { var vw = vehicles[id3].world; if (vw && vw.torches) { vw.group.updateMatrixWorld(true); vw.torches.forEach(function (tp) { cands.push({ p: vw.group.localToWorld(tp.clone()), lamp: false }); }); } }
+            for (var id4 in vehicles) { var vl = vehicles[id4].lights; if (vl && vl.length) { vl[0].updateMatrixWorld(true); var hp = new THREE.Vector3(); vl.forEach(function (m3) { hp.add(new THREE.Vector3().setFromMatrixPosition(m3.matrixWorld)); }); hp.multiplyScalar(1 / vl.length); var fw = new THREE.Vector3(1.6, 0, 0).applyQuaternion(vehicles[id4].root.quaternion); cands.push({ p: hp.add(fw), lamp: true }); } }   // version 11: the car's headlights (one light just ahead of them)
             cands.sort(function (a, b) { return Math.hypot(a.p.x - fx, a.p.z - fz) - Math.hypot(b.p.x - fx, b.p.z - fz); });
             pool.forEach(function (L, i) { var c = cands[i]; L.userData.c = c || null; if (c) L.position.copy(c.p).add(new THREE.Vector3(0, c.lamp ? -0.2 : 0.35, 0)); });
           }

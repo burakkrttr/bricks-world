@@ -265,6 +265,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 10: the boat
     'walk.getIn': 'Get in', 'walk.getOut': 'Get out', 'walk.dockHint': 'Sail to a pier to get out', 'walk.pier': 'On the pier',
     'walk.h.sail': 'forward / back', 'walk.h.steer': 'turn', 'walk.h.getOut': 'get out', 'walk.h.sailTouch': 'sail and steer',
+    // version 11: the car
+    'walk.noRoom': 'No room to get out here', 'walk.h.driveTouch': 'drive and steer',
     // ---- the city (render.js)
     'city.soon': 'Coming soon',
     'board.more': 'E · Read more'
@@ -515,6 +517,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // sürüm 10: tekne
     'walk.getIn': 'Bin', 'walk.getOut': 'İn', 'walk.dockHint': 'İnmek için bir iskeleye yanaş', 'walk.pier': 'İskelede',
     'walk.h.sail': 'ileri / geri', 'walk.h.steer': 'dön', 'walk.h.getOut': 'in', 'walk.h.sailTouch': 'sür ve dön',
+    'walk.noRoom': 'Burada inecek yer yok', 'walk.h.driveTouch': 'sür ve direksiyonu çevir',
     'city.soon': 'Yakında',
     'board.more': 'E · Devamını oku'
   };

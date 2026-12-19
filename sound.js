@@ -13,7 +13,7 @@ window.BF = window.BF || {};
   var api = {
     enabled: true,
     unlock: unlock, setEnabled: setEnabled, play: play, stopAll: stopAll, engine: engine,
-    _stats: function () { return { ctx: ctx ? ctx.state : 'none', voices: voices.length, failed: failed, engine: !!eng }; }
+    _stats: function () { return { ctx: ctx ? ctx.state : 'none', voices: voices.length, failed: failed, engine: !!eng, engineType: eng ? eng.type : null }; }
   };
   BF.sound = api;
 
@@ -140,28 +140,48 @@ window.BF = window.BF || {};
   }
   function stopAll() { try { voices.forEach(release); voices.length = 0; engine(0); } catch (e) {} }
 
-  /* version 10: a boat's soft motor and the water along its hull, one continuous sound. engine(level 0..1, speed 0..1): call it every frame
-     while it should sound; engine(0) fades it out. Silent when sound is off (the master gain), before unlock and without audio. */
+  /* version 10: a boat's soft motor and the water along its hull, one continuous sound. engine(level 0..1, speed 0..1, type): call it every
+     frame while it should sound; engine(0) fades it out. Silent when sound is off (the master gain), before unlock and without audio.
+     version 11: type 'car' is a small petrol engine instead (a soft buzzing hum that rises with the speed, a little tyre noise); a change
+     of type fades the old sound out and starts the new one. */
   var eng = null;
-  function engine(level, speed) {
+  function fadeOut(e0, t) {
+    e0.out.gain.cancelScheduledValues(t); e0.out.gain.setValueAtTime(e0.out.gain.value, t); e0.out.gain.linearRampToValueAtTime(0, t + 0.25);
+    setTimeout(function () { release(e0); }, 400);
+  }
+  function engine(level, speed, type) {
     try {
-      level = +level || 0; speed = Math.max(0, Math.min(1, +speed || 0));
+      level = +level || 0; speed = Math.max(0, Math.min(1, +speed || 0)); type = type === 'car' ? 'car' : 'boat';
       if (!eng && (level <= 0.001 || !ready())) return;
       var t = ctx.currentTime;
-      if (level <= 0.001 || !ready()) {
-        var e0 = eng; eng = null;
-        e0.out.gain.cancelScheduledValues(t); e0.out.gain.setValueAtTime(e0.out.gain.value, t); e0.out.gain.linearRampToValueAtTime(0, t + 0.25);
-        setTimeout(function () { release(e0); }, 400);
-        return;
-      }
+      if (level <= 0.001 || !ready()) { var e0 = eng; eng = null; fadeOut(e0, t); return; }
+      if (eng && eng.type !== type) { fadeOut(eng, t); eng = null; }
       if (!eng) {
         var v = { nodes: [], end: 0, dead: false }, out = gain(v, 0); out.connect(master);
-        var n = noise(v); n.loop = true; var nf = filt(v, 'bandpass', 500, 0.7), ng = gain(v, 0.2); n.connect(nf); nf.connect(ng); ng.connect(out);
-        var o = osc(v, 'sawtooth', 40), lp = filt(v, 'lowpass', 240, 1), cg = gain(v, 0.18), lfo = osc(v, 'sine', 8), lg = gain(v, 0.12);
-        o.connect(lp); lp.connect(cg); cg.connect(out); lfo.connect(lg); lg.connect(cg.gain);
-        n.start(t); n.__started = true; o.start(t); o.__started = true; lfo.start(t); lfo.__started = true;
-        eng = { v: v, out: out, nf: nf, ng: ng, o: o, lfo: lfo, cg: cg, nodes: v.nodes };
+        if (type === 'car') {
+          var cn = noise(v); cn.loop = true; var cnf = filt(v, 'lowpass', 300, 0.5), cng = gain(v, 0.05); cn.connect(cnf); cnf.connect(cng); cng.connect(out);
+          var o1 = osc(v, 'square', 60), o2 = osc(v, 'sawtooth', 60.7), clp = filt(v, 'lowpass', 420, 2), ccg = gain(v, 0.1), clfo = osc(v, 'sine', 22), clg = gain(v, 0.05);
+          o1.connect(clp); o2.connect(clp); clp.connect(ccg); ccg.connect(out); clfo.connect(clg); clg.connect(ccg.gain);
+          [cn, o1, o2, clfo].forEach(function (nd) { nd.start(t); nd.__started = true; });
+          eng = { v: v, out: out, type: 'car', nf: cnf, ng: cng, o: o1, o2: o2, lp: clp, lfo: clfo, nodes: v.nodes };
+        } else {
+          var n = noise(v); n.loop = true; var nf = filt(v, 'bandpass', 500, 0.7), ng = gain(v, 0.2); n.connect(nf); nf.connect(ng); ng.connect(out);
+          var o = osc(v, 'sawtooth', 40), lp = filt(v, 'lowpass', 240, 1), cg = gain(v, 0.18), lfo = osc(v, 'sine', 8), lg = gain(v, 0.12);
+          o.connect(lp); lp.connect(cg); cg.connect(out); lfo.connect(lg); lg.connect(cg.gain);
+          n.start(t); n.__started = true; o.start(t); o.__started = true; lfo.start(t); lfo.__started = true;
+          eng = { v: v, out: out, type: 'boat', nf: nf, ng: ng, o: o, lfo: lfo, cg: cg, nodes: v.nodes };
+        }
         eng.dead = false;
+      }
+      if (eng.type === 'car') {
+        eng.out.gain.setTargetAtTime(0.5 * level, t, 0.15);
+        eng.o.frequency.setTargetAtTime(58 + 95 * speed, t, 0.25);
+        eng.o2.frequency.setTargetAtTime(58.7 + 96 * speed, t, 0.25);
+        eng.lp.frequency.setTargetAtTime(380 + 700 * speed, t, 0.25);
+        eng.lfo.frequency.setTargetAtTime(18 + 30 * speed, t, 0.25);
+        eng.ng.gain.setTargetAtTime(0.03 + 0.25 * speed, t, 0.3);
+        eng.nf.frequency.setTargetAtTime(250 + 500 * speed, t, 0.3);
+        return;
       }
       eng.out.gain.setTargetAtTime(0.55 * level, t, 0.2);
       eng.o.frequency.setTargetAtTime(34 + 26 * speed, t, 0.3);

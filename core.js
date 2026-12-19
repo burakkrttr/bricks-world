@@ -124,7 +124,21 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       'the plan of a pointed bow toward r, 8 wide at its back: a cell is filled when its centre is within bowHalf(i) of the middle line (bowHalf in core); vertical sides'),
     wheel: K('wheel', 'Ship\'s wheel', 'Details', [[1,6,2]], 2, false, true,
       'A wooden steering wheel on a short post, for the helm of a boat.',
-      'full box; drawn as a spoked wheel standing across the piece (its axle along the piece\'s direction) on a small post; looks the same turned twice')
+      'full box; drawn as a spoked wheel standing across the piece (its axle along the piece\'s direction) on a small post; looks the same turned twice'),
+    // version 11 (the little car): three new kinds
+    tyre: K('tyre', 'Wheel', 'Details', [[2,6,1]], 2, false, true,
+      'A round wheel with a rubber tyre and a hub, for a car. It stands on its edge.',
+      'full box; drawn as a round tyre 2 studs across standing in the piece\'s length and height (its axle across the piece), a light hub on the outside faces; looks the same turned twice'),
+    screen: K('screen', 'Windscreen', 'Arches and windows', [[1,6,4]], 4, false, true,
+      'A clear windscreen in a frame, leaning back, for the front of a car. Its front faces the way you turn it.',
+      'full box; drawn as a frame with clear glass that leans back from the side it faces (r) toward the other side'),
+    steer: K('steer', 'Steering wheel', 'Details', [[1,3,2]], 4, false, true,
+      'A small steering wheel on a short column, for a car. It looks back, toward the driver.',
+      'full box; drawn as a column on a foot and a round wheel at its top, tilted to face away from r (toward the driver)'),
+    // version 11 (the owner's addition): the car's number plate, printed
+    numplate: K('numplate', 'Number plate', 'Details', [[1,3,2]], 4, false, true,
+      'A 1 x 2 brick with a printed number plate, 06 BK 06, on the side it faces: one for the front of the car and one for the back.',
+      'full box; the face toward r carries a Turkish number plate print (white plate, black "06 BK 06", a blue strip with "TR" at its left)')
   };
   // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
   // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
@@ -206,7 +220,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel'];
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'screen', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel', 'steer', 'tyre', 'numplate'];   // version 11: screen, steer, tyre, numplate
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -2798,7 +2812,90 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat()];
+  /* ================= the little car (version 11): the second vehicle =================
+     An 18 x 20 plate: a grey garage floor (two 8 x 8 plates, z 5..12) with yellow corner marks for the parking bay, two dark stands under the
+     car, a workbench with a toolbox at the back and two traffic cones at the front. The car stands on the floor, 10 studs long (x 4..13, the front toward +x)
+     and 6 wide with its wheels (z 6..11); its body (z 7..10) is 4 wide. One bright yellow body, a black chassis and tyres.
+     Layers: floor 0; the wheels stand on it, 1..6 (a wheel is 2 studs across); the stands 1..3 carry the chassis plates on 4; the bumpers
+     (grey plates across the whole width) on 5 at both ends; the body (yellow sides z 7 and z 10, x 5..12) 5..7; headlights, grille and tail
+     lights on the bumpers 6..8 with the number plates (06 BK 06) between them, front and back; the hood (x 9..12) and the back deck (x 5..6), plates over the body, on 8 (flush with the lights; the wheels
+     stand free at the sides, like a buggy's);
+     the open cockpit x 7..8, z 8..9 with a seat cushion on 5 and the seat back (x 5..6) under the deck; on the hood the steering wheel (x 9)
+     and the windscreen (x 10) from 9; a roll bar behind the seat (two columns on the deck, a bar on top at 15).
+     building.vehicle says which pieces are the car (from `from` on; the floor, the marks, the stands, the bench and the cones stay). */
+  function makeCar(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_FLOOR = 2, C_STAND = 3, C_WOODc = 7, C_YELc = 11, C_BLK = 8, C_GREYc = 2, C_WHITEc = 0, C_REDc = 6;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('car: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c) { r = r | 0; var s = orientSize(k, base, r); return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: 0, c: c }; }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) { var idx = list.map(function (p) { P.push(p); return P.length - 1; }); cur.steps.push({ title: title, pieces: idx }); }
+
+    /* ---- 1: the garage (it stays on the plot when the car drives away) ---- */
+    chapter('The garage');
+    step('The garage floor', [box('plate', 1, 0, 5, 8, 1, 8, C_FLOOR), box('plate', 9, 0, 5, 8, 1, 8, C_FLOOR)]);
+    step('Marks for the parking bay', [box('tile', 1, 1, 5, 2, 1, 1, C_YELc), box('tile', 15, 1, 5, 2, 1, 1, C_YELc), box('tile', 1, 1, 12, 2, 1, 1, C_YELc), box('tile', 15, 1, 12, 2, 1, 1, C_YELc)]);
+    step('Two stands for the car', [box('brick', 7, 1, 7, 4, 3, 2, C_STAND), box('brick', 7, 1, 9, 4, 3, 2, C_STAND)]);
+    step('A workbench and a toolbox', [box('brick', 12, 0, 1, 1, 3, 2, C_WOODc), box('brick', 15, 0, 1, 1, 3, 2, C_WOODc), box('plate', 12, 3, 1, 4, 1, 2, C_WOODc), box('brick', 13, 4, 1, 2, 3, 1, C_REDc)]);
+    step('Two traffic cones', [box('cone', 1, 0, 15, 2, 6, 2, C_REDc), box('cone', 15, 0, 15, 2, 6, 2, C_REDc)]);
+    var FROM = P.length;
+
+    /* ---- 2: the wheels and the body ---- */
+    chapter('Wheels and body');
+    step('Four wheels', [pc('tyre', 5, 1, 6, [2, 6, 1], 0, C_BLK), pc('tyre', 11, 1, 6, [2, 6, 1], 0, C_BLK), pc('tyre', 5, 1, 11, [2, 6, 1], 0, C_BLK), pc('tyre', 11, 1, 11, [2, 6, 1], 0, C_BLK)]);
+    step('The chassis', [box('plate', 4, 4, 7, 10, 1, 2, C_BLK), box('plate', 4, 4, 9, 10, 1, 2, C_BLK)]);
+    step('Bumpers and the seat', [box('plate', 4, 5, 6, 1, 1, 6, C_GREYc), box('plate', 13, 5, 6, 1, 1, 6, C_GREYc), box('plate', 7, 5, 8, 2, 1, 2, C_WOODc)]);
+    step('The yellow sides', [box('brick', 5, 5, 7, 4, 3, 1, C_YELc), box('brick', 9, 5, 7, 4, 3, 1, C_YELc), box('brick', 5, 5, 10, 4, 3, 1, C_YELc), box('brick', 9, 5, 10, 4, 3, 1, C_YELc)]);
+    step('The seat back, the headlights and the number plate', [box('brick', 5, 5, 8, 2, 3, 2, C_WOODc), box('brick', 13, 6, 7, 1, 3, 1, C_WHITEc), box('brick', 13, 6, 10, 1, 3, 1, C_WHITEc), pc('numplate', 13, 6, 8, [1, 3, 2], 0, C_YELc)]);
+    step('The tail lights and the rear number plate', [box('brick', 4, 6, 7, 1, 3, 1, C_REDc), box('brick', 4, 6, 10, 1, 3, 1, C_REDc), pc('numplate', 4, 6, 8, [1, 3, 2], 2, C_YELc)]);
+
+    /* ---- 3: the hood, the windscreen and the steering wheel ---- */
+    chapter('Hood and windscreen');
+    step('The hood and the back deck', [box('plate', 11, 8, 7, 2, 1, 4, C_YELc), box('plate', 9, 8, 7, 2, 1, 4, C_YELc), box('plate', 5, 8, 7, 2, 1, 4, C_YELc)]);
+    step('The steering wheel and the windscreen', [pc('steer', 9, 9, 8, [1, 3, 2], 0, C_BLK), pc('screen', 10, 9, 7, [1, 6, 4], 0, C_BLK)]);
+    step('A roll bar behind the seat', [box('column', 6, 9, 7, 1, 6, 1, C_BLK), box('column', 6, 9, 10, 1, 6, 1, C_BLK), box('plate', 6, 15, 7, 1, 1, 4, C_YELc)]);
+    if (opt.stage) return { P: P, chapters: chapters };
+
+    var maxy = 0; P.forEach(function (p) { maxy = Math.max(maxy, p.y + p.sy); });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    // the car's plan outline (set studs) for the driving collision: the rectangle x 4..14, z 6..12 less 0.2 on every side (the rounded
+    // ends of the bumpers and the tyres; with the field's gap the drawn car then just touches what it meets), a point every stud or less
+    var X0 = 4.2, X1 = 13.8, Z0 = 6.2, Z1 = 11.8, outline = [], i, n = 10, m = 6;
+    for (i = 0; i <= n; i++) outline.push([X0 + (X1 - X0) * i / n, Z0], [X0 + (X1 - X0) * i / n, Z1]);
+    for (i = 1; i < m; i++) outline.push([X0, Z0 + (Z1 - Z0) * i / m], [X1, Z0 + (Z1 - Z0) * i / m]);
+    var wheels = []; P.forEach(function (p, n) { if (p.k === 'tyre') wheels.push({ i: n, x: p.x + p.sx / 2, y: p.y + p.sy / 2, z: p.z + p.sz / 2, front: p.x >= 9 }); });
+    return {
+      id: 'car', name: 'Little car',
+      blurb: 'A friendly little yellow car with an open top, a roll bar and big black wheels: build it in the garage, then drive it round the city.',
+      size: { x: 10, z: 6, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: 4, y: 0, z: 6 },
+      // a walk starts on the grass beside the driveway, just off the plate's south edge, looking north into the garage
+      gate: { x0: 6, x1: 9, z0: 19, z1: 19, side: 'south', spawnX: 2, spawnZ: 22, spawnY: 0, spawnYaw: 0 },
+      stepCount: nSteps,
+      plate: { w: 18, d: 20 }, icon: 'tyre', difficulty: 1,
+      /* version 11: a vehicle (type 'car'). As the boat: when the set is finished, the pieces from `from` on are the car and leave the plot
+         to stand on the driveway. centre: the car's plan centre (set studs); ground: the layer that touches the ground (the wheels' feet);
+         seat: where the figure sits (studs; y = the layer the figure sits on), facing the front (+x); eye: the driver's eye layer; outline:
+         the car's plan (studs) for the collision; wheels: the wheel pieces (centres, front ones steer); lights: the headlights (x, y layer, z);
+         speeds in studs a second (walking is 5.2): road on the streets, grass elsewhere, back when reversing; accel, brake (studs/s^2);
+         rmin: the tightest turn (radius in studs at the centre), turn: the fastest turn (radians a second). */
+      vehicle: { type: 'car', from: FROM, centre: { x: 9, z: 9 }, ground: 1, bottom: 1, length: 10, width: 6,
+        seat: { x: 7.9, y: 6, z: 9 }, eye: 13, wheel: { x: 9.3, y: 10, z: 9 }, outline: outline, wheels: wheels,
+        lights: [[14, 7.5, 7.5], [14, 7.5, 10.5]],
+        speed: 13, grass: 6.8, back: 5.2, accel: 6.5, brake: 16, coast: 4, rmin: 3.2, turn: 2.0 }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat(), makeCar()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -3022,17 +3119,25 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return L;
   }
   function plotOfSet(id) { for (var i = 0; i < CITY.plots.length; i++) if (CITY.plots[i].set === id) return CITY.plots[i]; return null; }
-  function vehicleHome(b) { var L = homeOf(b); return L ? { x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false }; }
+  function vehicleHome(b) {
+    if (b.vehicle && b.vehicle.type === 'car') {   // version 11: a car's home is its parking place on its plot's driveway
+      var pl = plotOfSet(b.id), P = null; (CITY.parking || []).forEach(function (q) { if (!P && pl && q.plot === pl.id) P = q; });
+      return P ? { x: P.x, z: P.z, yaw: P.yaw, dock: null, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false };
+    }
+    var L = homeOf(b); return L ? { x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false };
+  }
   function defaultVehicles() { var o = {}; BUILDINGS.forEach(function (b) { if (b.vehicle) o[b.id] = vehicleHome(b); }); return o; }
   function cleanVehicles(v) {
     var o = defaultVehicles();
     if (!v || typeof v !== 'object' || Array.isArray(v)) return o;
     Object.keys(o).forEach(function (id) {
       var q = v[id]; if (!q || typeof q !== 'object') return;
-      var x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = CITY.sea;
-      if (!isFinite(x) || !isFinite(z) || !isFinite(yaw) || x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
+      var x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = CITY.sea, b = buildingById(id), car = b && b.vehicle.type === 'car';
+      if (!isFinite(x) || !isFinite(z) || !isFinite(yaw)) return;
+      if (car) { if (x < 0 || z < 0 || x > CITY.size.w || z > CITY.size.d) return; }   // version 11: a car stays in the city (walk.js checks the ground)
+      else if (x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
       var dock = typeof q.dock === 'string' && (CITY.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
-      o[id] = { x: x, z: z, yaw: yaw % (2 * Math.PI), dock: dock, aboard: q.aboard === true };
+      o[id] = { x: x, z: z, yaw: yaw % (2 * Math.PI), dock: car ? null : dock, aboard: q.aboard === true };
     });
     return o;
   }
@@ -3103,7 +3208,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       // version 9: the Leaning Tower of Pisa on open grass south of the main street, east of the fortress hill; its path runs south to the south street
       plot('pisa', 'pisa', 'Leaning Tower of Pisa', 172, 164, 32, 32, 16, { added: 9, was: 'grass' }),
       // version 10: the boatyard on the shore between the causeway and Belém Tower's path; its gate faces west, toward the cross street
-      plot('boatyard', 'boat', 'Boatyard', 224, 136, 24, 24, 0, { gate: { x: 224, z: 140, side: 'west' }, added: 10, was: 'grass' })
+      plot('boatyard', 'boat', 'Boatyard', 224, 136, 24, 24, 0, { gate: { x: 224, z: 140, side: 'west' }, added: 10, was: 'grass' }),
+      // version 11: the garage on the grass north of the main street, between Galata Kulesi's plot and the shore; its driveway runs south to the street
+      plot('garage', 'car', 'Garage', 196, 88, 18, 20, 8, { added: 11, was: 'grass' })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -3112,7 +3219,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       { x: 0, z: 204, w: 216, d: 8 }                                      // south street
     ];
     plots.forEach(function (p) {   // a 6-stud path from each plot's gate to its street
-      if (p.gate.side === 'west' || p.added === 9) return;
+      if (p.gate.side === 'west' || p.added === 9 || p.added === 11) return;
       var zs = p.z + p.d, ze = p.id === 'plot4' || p.id === 'fortress' ? 204 : 124;
       road.push({ x: p.gate.x - 3, z: zs, w: 6, d: ze - zs, plot: p.id });
     });
@@ -3125,6 +3232,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 10: the boatyard's path from the cross street, and its pier: a wooden landing stage on posts reaching east into the sea
     road.push({ x: 216, z: 138, w: 8, d: 4, plot: 'boatyard', added: 10, was: 'grass' });
     road.push({ x: 248, z: 138, w: 20, d: 4, plot: 'boatyard', pier: true, added: 10, was: 'water' });
+    // version 11: the garage's driveway, 8 studs wide, from its gate south to the main street (the car parks on it)
+    road.push({ x: 200, z: 108, w: 8, d: 16, plot: 'garage', drive: true, added: 11, was: 'grass' });
     return {
       size: { w: 320, d: 232 },
       road: road,
@@ -3153,7 +3262,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         { id: 'city', plot: 'boatyard', land: { x: 248, z: 138, w: 20, d: 4 }, berth: { x: 259, z: 146.8, yaw: -Math.PI / 2 }, steps: null },
         { id: 'kizkulesi', plot: 'kizkulesi', land: { x: 306, z: 95, w: 6, d: 10 }, berth: { x: 316.8, z: 100, yaw: 0 }, steps: { x: 309, z: 96, w: 3, d: 8, side: 'east' } },
         { id: 'belem', plot: 'belem', land: { x: 300, z: 171, w: 6, d: 10 }, berth: { x: 310.8, z: 176, yaw: Math.PI }, steps: { x: 304, z: 172, w: 2, d: 8, side: 'east' } }
-      ]
+      ],
+      /* version 11: where a car parks at home: on its plot's driveway, its centre (studs) and heading (walk.js yaw: PI looks south, toward
+         the main street) */
+      parking: [{ id: 'garage', plot: 'garage', x: 204, z: 116, yaw: Math.PI }]
     };
   })();
   /* ---------------- Turkish (version 6) ----------------
@@ -3171,7 +3283,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     dome: ['Kubbe', 'Kubbeler'], spire: ['Alem', 'Alemler'], curve: ['Kavisli parça', 'Kavisli parçalar'], roofsec: ['Koni halkası', 'Koni halkaları'],
     rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
     thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları'],
-    arcade: ['Kemer dizisi', 'Kemer dizileri'], bow: ['Pruva parçası', 'Pruva parçaları'], wheel: ['Dümen', 'Dümenler']
+    arcade: ['Kemer dizisi', 'Kemer dizileri'], bow: ['Pruva parçası', 'Pruva parçaları'], wheel: ['Dümen', 'Dümenler'],
+    tyre: ['Tekerlek', 'Tekerlekler'], screen: ['Ön cam', 'Ön camlar'], steer: ['Direksiyon', 'Direksiyonlar'], numplate: ['Araba plakası', 'Araba plakaları']   // not just 'Plaka': that is already the name of the plate kind
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -3303,7 +3416,13 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The first course: blue sides': 'İlk sıra: mavi yanlar', 'The deck and the stern bench': 'Güverte ve kıçtaki oturak', 'The red stripe': 'Kırmızı şerit',
     'The second course: white sides': 'İkinci sıra: beyaz yanlar', 'The top of the bow and two bollards': 'Pruvanın üstü ve iki baba',
     'The steering wheel': 'Dümen', 'Four posts for the wheelhouse': 'Kaptan köşkü için dört direk', 'The roof, the mast and the flag': 'Çatı, direk ve bayrak',
-    'A lantern and two bollards at the stern': 'Bir fener ve kıçta iki baba', 'Fish crates': 'Balık kasaları', 'Nets and railings': 'Ağlar ve korkuluklar'
+    'A lantern and two bollards at the stern': 'Bir fener ve kıçta iki baba', 'Fish crates': 'Balık kasaları', 'Nets and railings': 'Ağlar ve korkuluklar',
+    // version 11: the little car
+    'The garage floor': 'Garajın zemini', 'Marks for the parking bay': 'Park yerinin işaretleri', 'Two stands for the car': 'Araba için iki sehpa',
+    'A workbench and a toolbox': 'Bir tezgâh ve bir alet kutusu', 'Two traffic cones': 'İki trafik konisi', 'Four wheels': 'Dört tekerlek', 'The chassis': 'Şasi',
+    'Bumpers and the seat': 'Tamponlar ve koltuk', 'The yellow sides': 'Sarı yanlar', 'The seat back, the headlights and the number plate': 'Koltuğun sırtı, farlar ve plaka',
+    'The tail lights and the rear number plate': 'Arka lambalar ve arka plaka', 'The hood and the back deck': 'Kaput ve arka kapak', 'The steering wheel and the windscreen': 'Direksiyon ve ön cam',
+    'A roll bar behind the seat': 'Koltuğun arkasına bir koruma demiri'
   };
   // the storeys of Galata Kulesi share their step titles
   [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
@@ -3339,7 +3458,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The cap and the sails': 'Başlık ve kanatlar', 'Bridge and reeds': 'Köprü ve sazlar',
     'The Field of Miracles': 'Mucizeler Meydanı', 'The first and second galleries': 'Birinci ve ikinci galeriler', 'The third gallery': 'Üçüncü galeri',
     'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası',
-    'The slipway': 'Kızak', 'The hull': 'Gövde', 'Wheelhouse and details': 'Kaptan köşkü ve detaylar'
+    'The slipway': 'Kızak', 'The hull': 'Gövde', 'Wheelhouse and details': 'Kaptan köşkü ve detaylar',
+    'The garage': 'Garaj', 'Wheels and body': 'Tekerlekler ve gövde', 'Hood and windscreen': 'Kaput ve ön cam'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -3400,6 +3520,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           'Kinderdijk 1997’den beri UNESCO Dünya Mirası Listesi’nde. Adı “çocuk seddi” anlamına gelir.'
         ]
       } },
+    car: { name: 'Küçük araba', nameAcc: 'Küçük arabayı',
+      blurb: 'Üstü açık, koruma demirli, kocaman siyah tekerlekli sevimli, sarı küçük bir araba: önce garajda kur, sonra onunla şehirde dolaş.' },
     boat: { name: 'Balıkçı teknesi', nameAcc: 'Balıkçı teknesini',
       blurb: 'Mavi gövdeli, kırmızı şeritli ve açık kaptan köşklü küçük bir balıkçı teknesi: önce kızakta kur, sonra onunla şehrin çevresinde denize açıl.' },
     pisa: { name: 'Pisa Kulesi', nameAcc: 'Pisa Kulesi’ni',
@@ -3427,7 +3549,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane' };
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -3634,37 +3756,238 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       var push = 1.6 * clamp(1 - q[0] / (SOFT * 0.5), 0, 1); vx += q[1] * push; vz += q[2] * push;
       var nu = vx * fx + vz * fz; if (Math.abs(nu) < Math.abs(u)) u = nu;   // held back: the boat really slows (its wake and motor too)
     });
+    return moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, BOAT_GROUND);
+  }
+  /* version 11: the part of a step both vehicles share (the boat's code of version 10, unchanged): try the move; against an obstacle slide
+     along it (the part of the motion into it dropped), else only turn, else stay (the old place fits); then the last guard. G is the ground
+     of the vehicle's type: fits(v, pose), contacts(v, pose) -> [{x, z, d}], grad(x, z) (away from the obstacle), gap, guard(v, cand, st). */
+  function moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, G) {
     var res = { hit: false, slide: false };
     var cand = { x: st.x + vx * dt, z: st.z + vz * dt, yaw: yaw };
-    if (!boatFits(v, cand)) {
+    if (!G.fits(v, cand)) {
       res.hit = true;
-      var cs = boatContacts(v, cand), F = seaField(), nx = 0, nz = 0;
-      cs.forEach(function (c) { var g = F.grad(c.x, c.z); nx += g[0] * (HULL_GAP - c.d + 0.05); nz += g[1] * (HULL_GAP - c.d + 0.05); });
+      var cs = G.contacts(v, cand), nx = 0, nz = 0, gap = G.gap;
+      cs.forEach(function (c) { var g = G.grad(c.x, c.z); nx += g[0] * (gap - c.d + 0.05); nz += g[1] * (gap - c.d + 0.05); });
       var nl = Math.hypot(nx, nz) || 1; nx /= nl; nz /= nl;
       var vn = vx * nx + vz * nz, tx = vx - (vn < 0 ? vn * nx : 0), tz = vz - (vn < 0 ? vn * nz : 0);
       var tries = [
         { x: st.x + tx * dt, z: st.z + tz * dt, yaw: yaw },                          // slide, turning
-        { x: st.x + tx * dt + nx * 0.06, z: st.z + tz * dt + nz * 0.06, yaw: yaw },  // slide, eased off the shore
+        { x: st.x + tx * dt + nx * 0.06, z: st.z + tz * dt + nz * 0.06, yaw: yaw },  // slide, eased off the obstacle
         { x: st.x + tx * dt, z: st.z + tz * dt, yaw: st.yaw },                       // slide without the turn
         { x: st.x, z: st.z, yaw: yaw },                                              // only the turn
-        { x: st.x + nx * 0.06, z: st.z + nz * 0.06, yaw: yaw }                      // the turn, eased off the shore
+        { x: st.x + nx * 0.06, z: st.z + nz * 0.06, yaw: yaw }                      // the turn, eased off the obstacle
       ];
       cand = null;
-      for (var t = 0; t < tries.length; t++) if (boatFits(v, tries[t])) { cand = tries[t]; break; }
+      for (var t = 0; t < tries.length; t++) if (G.fits(v, tries[t])) { cand = tries[t]; break; }
       if (!cand) cand = { x: st.x, z: st.z, yaw: st.yaw };
       if (cand.yaw === st.yaw) w = 0;
-      // the motion that was left: across the boat it is what happened; along it the throttle keeps pushing, less a scrape of friction
-      // (so the boat slides on along the shore, and a boat wedged in a corner works itself free when backed out)
+      // the motion that was left: across the vehicle it is what happened; along it the throttle keeps pushing, less a scrape of friction
+      // (so it slides on along the obstacle, and a vehicle wedged in a corner works itself free when backed out)
       var mvx = (cand.x - st.x) / dt, mvz = (cand.z - st.z) / dt, cfx = -Math.sin(cand.yaw), cfz = -Math.cos(cand.yaw);
       u *= Math.exp(-dt * 4); s = (mvx * -cfz + mvz * cfx) * 0.5;
       res.slide = Math.hypot(mvx, mvz) > 0.2;
     }
-    // last guard: the sea's north, east and south edges (the soft border keeps the boat well inside them); never onto land
-    var S = CITY.sea, hl = v.length / 2, gx = Math.min(cand.x, S.x + S.w - hl), gz = clamp(cand.z, S.z + hl, S.z + S.d - hl);
-    if (gx !== cand.x || gz !== cand.z) { var g2 = { x: gx, z: gz, yaw: cand.yaw }; cand = boatFits(v, g2) ? g2 : { x: st.x, z: st.z, yaw: st.yaw }; }
+    cand = G.guard(v, cand, st);
     st.x = cand.x; st.z = cand.z; st.yaw = cand.yaw; st.u = u; st.s = s; st.w = w;
     return res;
   }
+  var BOAT_GROUND = {
+    fits: function (v, p) { return boatFits(v, p); }, contacts: function (v, p) { return boatContacts(v, p); },
+    grad: function (x, z) { return seaField().grad(x, z); }, gap: HULL_GAP,
+    // last guard: the sea's north, east and south edges (the soft border keeps the boat well inside them); never onto land
+    guard: function (v, cand, st) {
+      var S = CITY.sea, hl = v.length / 2, gx = Math.min(cand.x, S.x + S.w - hl), gz = clamp(cand.z, S.z + hl, S.z + S.d - hl);
+      if (gx !== cand.x || gz !== cand.z) { var g2 = { x: gx, z: gz, yaw: cand.yaw }; cand = boatFits(v, g2) ? g2 : { x: st.x, z: st.z, yaw: st.yaw }; }
+      return cand;
+    }
+  };
+
+  /* ---------------- version 11: the car's ground ----------------
+     Where a car may go: streets, paths, the causeway and open grass or sand. Not into the sea or onto its rocky shore (the land within a
+     stud of the water, unless it is a street), not onto a plot or its hedges (a stud round every plot), the fortress hill, a pier, the
+     footbridge or a landing stage, and not into a tree, a lamp post or an information board. The trees and lamp posts are placed by
+     render.js (makeCity's `trees` and `lamps`); walk.js hands them over with setCityProps, the tests read the same list from a file.
+     driveField() is a distance field like the sea's: at(x, z) = how far (studs) the nearest sample a car may not cover is. */
+  var props = { trees: [], lamps: [] }, propsKey = '', driveCache = null, CAR_GAP = 0.3, CAR_FLOOR = 0.25;
+  function setCityProps(o) {
+    o = o || {};
+    var trees = (o.trees || []).filter(function (t) { return t && t.shown !== false && isFinite(t.x) && isFinite(t.z); }).map(function (t) { return { x: +t.x, z: +t.z, r: (t.pine ? 2.1 : 1.9) * (isFinite(t.s) ? +t.s : 1) }; });
+    var lamps = (o.lamps || []).map(function (l) { return Array.isArray(l) ? { x: +l[0], z: +l[1] } : { x: +l.x, z: +l.z }; }).filter(function (l) { return isFinite(l.x) && isFinite(l.z); });
+    var key = JSON.stringify([trees, lamps]);
+    if (key === propsKey) return false;
+    props = { trees: trees, lamps: lamps }; propsKey = key; driveCache = null;
+    return true;
+  }
+  // the information boards that stand in the city (city studs, their turn): drawn 9.2 studs wide (render.js makeInfoBoard)
+  function cityBoards() {
+    var out = [];
+    BUILDINGS.forEach(function (b) { var bd = b.board; if (bd && bd.city) out.push({ x: bd.x, z: bd.z, yaw: bd.yaw || 0, hw: 4.7, z0: -0.65, z1: 0.45 }); });
+    return out;
+  }
+  function inRect(r, x, z, m) { m = m || 0; return x >= r.x - m && x < r.x + r.w + m && z >= r.z - m && z < r.z + r.d + m; }
+  function roadAt(x, z) {   // a street, a path, the causeway or a driveway (not a pier or the footbridge)
+    for (var i = 0; i < CITY.road.length; i++) { var r = CITY.road[i]; if (!r.pier && !r.bridge && inRect(r, x, z)) return true; }
+    return false;
+  }
+  function driveField() {
+    if (driveCache) return driveCache;
+    var RS = 2, M = 8, x0 = -M, z0 = -M, W = (CITY.size.w + 2 * M) * RS, D = (CITY.size.d + 2 * M) * RS, INF = 1e9, i, x, z;
+    var ok = new Uint8Array(W * D), f = new Float64Array(W * D), road = new Uint8Array(W * D), boards = cityBoards();
+    var bad = [].concat(CITY.hills, CITY.road.filter(function (r) { return r.pier || r.bridge; }), (CITY.landings || []).filter(function (l) { return l.steps; }).map(function (l) { return l.steps; }));
+    // rasterised: the samples (centres at x0 + (i + 0.5) / RS) inside a rect, a disc, a turned board
+    function fillRect(arr, r, m, val) {
+      var ax = Math.max(0, Math.ceil((r.x - m - x0) * RS - 0.5)), bx = Math.min(W - 1, Math.floor((r.x + r.w + m - x0) * RS - 0.5 - 1e-9));
+      var az = Math.max(0, Math.ceil((r.z - m - z0) * RS - 0.5)), bz = Math.min(D - 1, Math.floor((r.z + r.d + m - z0) * RS - 0.5 - 1e-9));
+      for (var zz = az; zz <= bz; zz++) for (var xx = ax; xx <= bx; xx++) arr[xx + W * zz] = val;
+    }
+    function each(cx, cz, R, fn) {
+      var ax = Math.max(0, Math.floor((cx - R - x0) * RS)), bx = Math.min(W - 1, Math.ceil((cx + R - x0) * RS)), az = Math.max(0, Math.floor((cz - R - z0) * RS)), bz = Math.min(D - 1, Math.ceil((cz + R - z0) * RS));
+      for (var zz = az; zz <= bz; zz++) for (var xx = ax; xx <= bx; xx++) fn(xx + W * zz, x0 + (xx + 0.5) / RS - cx, z0 + (zz + 0.5) / RS - cz);
+    }
+    var wet = new Uint8Array(W * D);
+    CITY.water.forEach(function (r) { fillRect(wet, r, 0, 1); });
+    fillRect(wet, { x: CITY.size.w, z: -M, w: M, d: CITY.size.d + 2 * M }, 0, 1);
+    CITY.road.forEach(function (r) { if (!r.pier && !r.bridge) fillRect(road, r, 0, 1); });
+    for (i = 0; i < W * D; i++) {
+      x = i % W; z = (i - x) / W;
+      var px = x0 + (x + 0.5) / RS, pz = z0 + (z + 0.5) / RS;
+      ok[i] = px >= 0 && pz >= 0 && px < CITY.size.w && pz < CITY.size.d && !wet[i] ? 1 : 0;
+    }
+    // the rocky shore: land within a stud of the sea (a street there keeps its full width, its kerb is at the water)
+    for (z = 0; z < D; z++) for (x = 0; x < W; x++) {
+      i = x + W * z; if (!ok[i] || road[i]) continue;
+      for (var dz = -2; dz <= 2 && ok[i]; dz++) for (var dx = -2; dx <= 2; dx++) {
+        if (dx * dx + dz * dz > 4.5) continue;
+        var xx = x + dx, zz = z + dz; if (xx >= 0 && zz >= 0 && xx < W && zz < D && wet[xx + W * zz]) { ok[i] = 0; break; }
+      }
+    }
+    CITY.plots.forEach(function (p) { fillRect(ok, p, p.water ? 0 : 1, 0); });     // a plot and its hedges (a plot in the sea has none)
+    bad.forEach(function (r) { fillRect(ok, r, 0, 0); });                           // the hill, the piers, the footbridge, the landing stages
+    props.trees.forEach(function (t) { each(t.x, t.z, t.r, function (j, dx, dz) { if (dx * dx + dz * dz < t.r * t.r) ok[j] = 0; }); });
+    props.lamps.forEach(function (l) { each(l.x, l.z, 0.6, function (j, dx, dz) { if (dx * dx + dz * dz < 0.36) ok[j] = 0; }); });
+    boards.forEach(function (b) {
+      var c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+      each(b.x, b.z, 5.5, function (j, dx, dz) { var lx = dx * c - dz * sn, lz = dx * sn + dz * c; if (Math.abs(lx) <= b.hw && lz >= b.z0 && lz <= b.z1) ok[j] = 0; });
+    });
+    for (i = 0; i < W * D; i++) f[i] = ok[i] ? INF : 0;
+    function edt1(get, set, n) {
+      var v = new Int32Array(n), zz = new Float64Array(n + 1), fq = new Float64Array(n), k = 0, q, sv;
+      for (q = 0; q < n; q++) fq[q] = get(q);
+      v[0] = 0; zz[0] = -INF; zz[1] = INF;
+      for (q = 1; q < n; q++) {
+        sv = ((fq[q] + q * q) - (fq[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]);
+        while (sv <= zz[k]) { k--; sv = ((fq[q] + q * q) - (fq[v[k]] + v[k] * v[k])) / (2 * q - 2 * v[k]); }
+        k++; v[k] = q; zz[k] = sv; zz[k + 1] = INF;
+      }
+      k = 0;
+      for (q = 0; q < n; q++) { while (zz[k + 1] < q) k++; set(q, (q - v[k]) * (q - v[k]) + fq[v[k]]); }
+    }
+    for (z = 0; z < D; z++) edt1(function (q) { return f[q + W * z]; }, function (q, val) { f[q + W * z] = val; }, W);
+    for (x = 0; x < W; x++) edt1(function (q) { return f[x + W * q]; }, function (q, val) { f[x + W * q] = val; }, D);
+    var dist = new Float32Array(W * D);
+    for (i = 0; i < W * D; i++) dist[i] = Math.sqrt(f[i]) / RS;
+    function at(px, pz) {
+      var gx = (px - x0) * RS - 0.5, gz = (pz - z0) * RS - 0.5, ix = Math.floor(gx), iz = Math.floor(gz);
+      if (ix < 0 || iz < 0 || ix >= W - 1 || iz >= D - 1) return 0;
+      var fx = gx - ix, fz = gz - iz, j = ix + W * iz;
+      return (dist[j] * (1 - fx) + dist[j + 1] * fx) * (1 - fz) + (dist[j + W] * (1 - fx) + dist[j + W + 1] * fx) * fz;
+    }
+    function grad(px, pz) { var e = 0.3, gx = at(px + e, pz) - at(px - e, pz), gz = at(px, pz + e) - at(px, pz - e), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
+    function sample(px, pz, arr) { var ix = Math.floor((px - x0) * RS), iz = Math.floor((pz - z0) * RS); return ix < 0 || iz < 0 || ix >= W || iz >= D ? 0 : arr[ix + W * iz]; }
+    driveCache = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, ok: ok, at: at, grad: grad,
+      allowed: function (px, pz) { return sample(px, pz, ok) === 1; }, road: function (px, pz) { return sample(px, pz, road) === 1; }, wet: function (px, pz) { return sample(px, pz, wet) === 1; } };
+    return driveCache;
+  }
+  function carContacts(v, pose) {
+    var F = driveField(), out = [];
+    for (var k = 0; k < v.outline.length; k++) {
+      var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
+      if (d < CAR_GAP) out.push({ x: q[0], z: q[1], d: d });
+    }
+    return out;
+  }
+  // the car stands somewhere: every outline point at least CAR_FLOOR from ground it may not cover (it drives to keep CAR_GAP)
+  function carFits(v, pose) {
+    var F = driveField();
+    for (var k = 0; k < v.outline.length; k++) { var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]); if (F.at(q[0], q[1]) < CAR_FLOOR) return false; }
+    return true;
+  }
+  /* While driving, a move is allowed when every outline point keeps CAR_GAP, or, for a point already nearer than that (touching), when it
+     comes no nearer (the field is interpolated: tiny wiggles of a few thousandths are let through) and stays outside CAR_FLOOR. So the car
+     can always move away from what it touches, and never gets closer than CAR_FLOOR. */
+  var carNow = null;
+  function carMoveFits(v, pose) {
+    var F = driveField();
+    for (var k = 0; k < v.outline.length; k++) {
+      var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
+      if (d < CAR_GAP && (d < CAR_FLOOR || !carNow || d < carNow[k] - 0.004)) return false;
+    }
+    return true;
+  }
+  var CAR_GROUND = {
+    fits: carMoveFits, contacts: carContacts, grad: function (x, z) { return driveField().grad(x, z); }, gap: CAR_GAP,
+    guard: function (v, cand) { return cand; }   // the city's edge is in the field (no ground beyond it)
+  };
+  // how far the car's centre is inside the city's soft border (west, north and south edges; the east is the sea), less half its length
+  var CAR_SOFT = 6;
+  /* One physics step of a car. st = { x, z, yaw, u (forward speed), s (sideways speed: only while sliding along something), w (turn rate) },
+     input = { f (-1..1 forward/back), r (-1..1 right/left) }. Car-like but forgiving: the speed eases toward f times the top speed of the
+     ground under it (a street, or the slower grass), reversing is slower; it turns only while rolling, like a car (the turn rate is the
+     speed over the tightest radius, at most v.turn; backing up turns the other way), and never drifts. Obstacles as the boat's.
+     -> { hit, slide, road (the ground under its centre is a street) } */
+  function carStep(v, st, input, dt) {
+    var f = clamp(num(input && input.f, 0), -1, 1), r = clamp(num(input && input.r, 0), -1, 1);
+    var road = driveField().road(st.x, st.z), top = road ? v.speed : v.grass;
+    var target = f >= 0 ? f * top : f * v.back, u = st.u || 0, a;
+    if (target > u) a = u < -0.05 ? v.brake : v.accel;
+    else a = u > 0.05 ? (f < 0 ? v.brake : f > 0 ? v.coast * 1.5 : v.coast) : u < -0.05 && f === 0 ? v.coast : v.accel;
+    u = target > u ? Math.min(target, u + a * dt) : Math.max(target, u - a * dt);
+    var wT = -r * clamp(u / v.rmin, -v.turn, v.turn);
+    var w = (st.w || 0) + (wT - (st.w || 0)) * (1 - Math.exp(-dt * 10));
+    var s = (st.s || 0) * Math.exp(-dt * 8);
+    var yaw = st.yaw + w * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx;
+    var vx = fx * u + rx * s, vz = fz * u + rz * s;
+    // the soft border: near the west, north and south edges the motion outward fades and a gentle push turns the car back
+    var h = v.length / 2, S = CITY.size;
+    [[st.x - h, 1, 0], [st.z - h, 0, 1], [S.d - st.z - h, 0, -1]].forEach(function (q) {
+      if (q[0] >= CAR_SOFT) return;
+      var k = clamp(q[0] / CAR_SOFT, 0, 1), vin = vx * q[1] + vz * q[2];
+      if (vin < 0) { vx -= vin * q[1] * (1 - k * k); vz -= vin * q[2] * (1 - k * k); }
+      var push = 1.2 * clamp(1 - q[0] / (CAR_SOFT * 0.5), 0, 1); vx += q[1] * push; vz += q[2] * push;
+      var nu = vx * fx + vz * fz; if (Math.abs(nu) < Math.abs(u)) u = nu;
+    });
+    var F = driveField(); carNow = v.outline.map(function (o) { var q = vehiclePoint(v, st, o[0], o[1]); return F.at(q[0], q[1]); });
+    var res = moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, CAR_GROUND);
+    carNow = null;
+    res.road = road;
+    return res;
+  }
+  /* Getting out of a car: the spots where the figure may stand, in the order they are tried: beside the seat on the left, on the right,
+     behind the car, in front of it (each a little further out if the nearer spot is taken). walk.js takes the first where the figure's body
+     is free (not in the water, not in anything solid, not in the car). -> [[x, z, side], ...] */
+  var EXIT_D = [1.7, 2.1, 2.6], NEAR_CAR = 3.6;
+  function carExits(v, pose) {
+    var L = v.outline.reduce(function (a, q) { return [Math.min(a[0], q[0]), Math.max(a[1], q[0]), Math.min(a[2], q[1]), Math.max(a[3], q[1])]; }, [1e9, -1e9, 1e9, -1e9]);
+    var out = [];
+    EXIT_D.forEach(function (d) {
+      [['left', v.seat.x, L[2] - d], ['right', v.seat.x, L[3] + d], ['behind', L[0] - d, v.centre.z], ['front', L[1] + d, v.centre.z]].forEach(function (q) {
+        var p = vehiclePoint(v, pose, q[1], q[2]); out.push([p[0], p[1], q[0]]);
+      });
+    });
+    return out;
+  }
+  // how far a point (city studs) is from the car's plan rectangle (0 inside)
+  function carDist(v, pose, px, pz) {
+    var fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw), dx = px - pose.x, dz = pz - pose.z, a = dx * fx + dz * fz, b = -dx * fz + dz * fx;
+    var L = v.outline.reduce(function (o, q) { return [Math.min(o[0], q[0]), Math.max(o[1], q[0]), Math.min(o[2], q[1]), Math.max(o[3], q[1])]; }, [1e9, -1e9, 1e9, -1e9]);
+    var a0 = L[0] - v.centre.x, a1 = L[1] - v.centre.x, b0 = L[2] - v.centre.z, b1 = L[3] - v.centre.z;
+    return Math.hypot(a - clamp(a, a0, a1), b - clamp(b, b0, b1));
+  }
+  // "Get in" is offered within NEAR_CAR studs of the car (every spot carExits gives is nearer than that)
+  function carNear(v, pose, px, pz) { return carDist(v, pose, px, pz) <= NEAR_CAR; }
+  // the parked car is a solid box for the walker: is the stud cell (x, z) taken by it (its centre within 0.15 of the car's plan)?
+  function carBlocks(v, pose, x, z) { return carDist(v, pose, Math.floor(x) + 0.5, Math.floor(z) + 0.5) <= 0.15; }
+
   /* the landing the boat is at: some part of the hull within `reach` studs (default 3) of a landing's land
      -> { landing, out: [x, z] (where the figure steps ashore: the point of that land nearest the helm), d } or null */
   function landingNear(v, pose, reach) {
@@ -3705,7 +4028,13 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 10: vehicles (the fishing boat): finished sets, the vehicle's pieces, the sea and the boat's physics
     finished: finished, vehicleParts: vehicleParts, plotPieces: plotPieces, vehicleState: vehicleState, vehicleHome: function (id) { var b = buildingById(id); return b ? vehicleHome(b) : null; },
     seaField: seaField, vehiclePoint: vehiclePoint, boatFits: boatFits, boatContacts: boatContacts, boatStep: boatStep, landingNear: landingNear, bowHalf: bowHalf,
-    SEA_SOFT: SOFT, HULL_GAP: HULL_GAP, _makeBoat: makeBoat
+    SEA_SOFT: SOFT, HULL_GAP: HULL_GAP, _makeBoat: makeBoat,
+    // version 11: the car: its ground (with the trees and lamp posts render.js placed), physics, getting out and in, the walker's box
+    setCityProps: setCityProps, driveField: driveField, carFits: carFits, carContacts: carContacts, carStep: carStep, carExits: carExits,
+    carNear: carNear, carDist: carDist, carBlocks: carBlocks, roadAt: roadAt, cityBoards: cityBoards, CAR_GAP: CAR_GAP, CAR_FLOOR: CAR_FLOOR, CAR_SOFT: CAR_SOFT, NEAR_CAR: NEAR_CAR,
+    _makeCar: makeCar,
+    // one step of either vehicle (by its type)
+    vehicleStep: function (v, st, input, dt) { return v && v.type === 'car' ? carStep(v, st, input, dt) : boatStep(v, st, input, dt); }
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

@@ -2805,7 +2805,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       /* version 10: a vehicle. When the set is finished, the pieces from `from` on are the boat: they leave the plot and float in the sea
          (the slipway and the cradle stay). centre: the hull's plan centre (set studs); water: the layer at the water's surface; seat: where the
          figure stands at the helm (studs; y = the deck's layer), facing the bow (+x); outline: the hull's plan (studs) for the collision;
-         speeds in studs a second (walking is 5.2), turn in radians a second at full speed. */
+         speeds in studs a second (walking is 5.2, running 8.6 and up to 10.3 in the open: the owner wants the car faster than running everywhere), turn in radians a second at full speed. */
       vehicle: { type: 'boat', from: FROM, centre: { x: 12, z: 12 }, water: 5, bottom: 4, length: 20, width: 8,
         seat: { x: 7.6, y: 6, z: 12 }, wheel: { x: 10, y: 12, z: 12 }, outline: outline,
         speed: 10.4, back: 4.2, accel: 4.2, brake: 7, turn: 0.95 }
@@ -2886,12 +2886,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
          to stand on the driveway. centre: the car's plan centre (set studs); ground: the layer that touches the ground (the wheels' feet);
          seat: where the figure sits (studs; y = the layer the figure sits on), facing the front (+x); eye: the driver's eye layer; outline:
          the car's plan (studs) for the collision; wheels: the wheel pieces (centres, front ones steer); lights: the headlights (x, y layer, z);
-         speeds in studs a second (walking is 5.2): road on the streets, grass elsewhere, back when reversing; accel, brake (studs/s^2);
+         speeds in studs a second (walking is 5.2, running 8.6 and up to 10.3 in the open: the owner wants the car faster than running everywhere): road on the streets, grass elsewhere, back when reversing; accel, brake (studs/s^2);
          rmin: the tightest turn (radius in studs at the centre), turn: the fastest turn (radians a second). */
       vehicle: { type: 'car', from: FROM, centre: { x: 9, z: 9 }, ground: 1, bottom: 1, length: 10, width: 6,
         seat: { x: 7.9, y: 6, z: 9 }, eye: 13, wheel: { x: 9.3, y: 10, z: 9 }, outline: outline, wheels: wheels,
         lights: [[14, 7.5, 7.5], [14, 7.5, 10.5]],
-        speed: 13, grass: 6.8, back: 5.2, accel: 6.5, brake: 16, coast: 4, rmin: 3.2, turn: 2.0 }
+        speed: 20, grass: 12, back: 7, accel: 11, brake: 24, coast: 5, rmin: 3.2, turn: 2.0 }
     };
   }
 

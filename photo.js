@@ -137,7 +137,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // name tag
     P.tagB = button(bar, 'ph-tog', 'tag', T('photo.tag'), T('photo.tagTitle')); on(P.tagB, 'click', function (e) { P.tag = !P.tag; sync(); layout(); done(e); });
     // save, message, close
-    P.saveB = button(bar, 'ph-save', 'cam', T('photo.save'), T('photo.saveTitle')); on(P.saveB, 'click', function (e) { save(); done(e); });
+    P.saveB = button(bar, 'ph-save', 'cam', T('photo.save'), T('photo.saveTitle')); on(P.saveB, 'click', function (e) { save(); done(e, true); });
     P.msg = el('span', 'ph-msg', bar); P.msg.setAttribute('role', 'status'); P.msg.setAttribute('aria-live', 'polite');
     P.closeB = button(bar, 'ph-close', 'x', T('photo.close'), T('photo.closeTitle')); on(P.closeB, 'click', function () { close(); });
     // the bar's own pointer and wheel events never reach the 3D view below it
@@ -154,7 +154,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return true;
   }
   // after a mouse click the focus leaves the button, so Space moves the camera instead of pressing it again
-  function done(e) { if (e && e.detail > 0 && e.currentTarget && e.currentTarget.blur) { e.currentTarget.blur(); } snd('click'); }
+  function done(e, quiet) { if (e && e.detail > 0 && e.currentTarget && e.currentTarget.blur) { e.currentTarget.blur(); } if (!quiet) snd('click'); }   // quiet: Save has its own sound, the shutter
   function close(quiet) {
     var P = cur; if (!P) return;
     cur = null; api.keys = {};
@@ -197,6 +197,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function save() {
     var P = cur; if (!P || P.busy) return;
     P.busy = true; P.saveB.disabled = true; say(T('photo.saving'), 20000);
+    snd('shutter');   // the camera's click, at the press (the sound setting decides whether it is heard)
     // a touch device gets the picture in a new tab (a download link does nothing on some of them); the tab must open in the tap itself
     var tab = null;
     if (isTouch()) { try { tab = window.open('', '_blank'); } catch (e) { tab = null; } }

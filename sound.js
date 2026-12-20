@@ -85,6 +85,13 @@ window.BF = window.BF || {};
 
   var RECIPES = {
     click: function (v, out, t) { tone(v, out, t, 'sine', 1700, 900, 0.1, 0.045, 0.002); return 0.07; },
+    shutter: function (v, out, t) {   // a camera: the shutter snaps open, a tiny pause, it snaps shut, with a soft mechanical body
+      tick(v, out, t, 4200, 3, 0.26, 0.022); tick(v, out, t + 0.004, 1500, 1.5, 0.16, 0.04);
+      tone(v, out, t, 'triangle', 240, 150, 0.08, 0.05, 0.002);
+      tick(v, out, t + 0.085, 3600, 3, 0.2, 0.03); tick(v, out, t + 0.09, 1200, 1.5, 0.14, 0.05);
+      tone(v, out, t + 0.085, 'triangle', 200, 120, 0.07, 0.06, 0.002);
+      return 0.2;
+    },
     place: function (v, out, t) {   // a soft plastic click: two clacks as the studs press in, and a little body
       tick(v, out, t, 2300, 4, 0.2, 0.035); tick(v, out, t + 0.03, 3200, 5, 0.12, 0.03);
       tone(v, out, t, 'triangle', 560, 380, 0.09, 0.06);

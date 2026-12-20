@@ -83,3 +83,13 @@
 .bw-lang:last-child { border-radius: 0 12px 12px 0; border-left-width: 1px; }
 .bw-lang[aria-pressed="true"] { background: var(--ink, #1d2430); color: #fff; }
 html[lang="tr"] .bw-btn, html[lang="tr"] .bw-hint b, html[lang="tr"] .bw-place, html[lang="tr"] .bw-tx h2 { font-weight: 800; }
+
+/* version 12: photo mode (photo.js; the bar's look is in style.css). The Photo button sits with the other small buttons; in photo mode
+   everything but the 3D view and the photo layer goes away. */
+.bw-photobtn { display: inline-flex; align-items: center; gap: 7px; }
+.bw-photobtn svg { width: 19px; height: 19px; flex: none; margin: -3px 0; }
+.bw-photobtn[hidden] { display: none; }
+.bw-photo > :not(.bw-stage):not(.ph-layer) { display: none !important; }
+.bw-photo .bw-stage { cursor: grab; }
+.bw-photo .bw-stage.bw-dragging { cursor: grabbing; }
+@media (max-width: 520px) { .bw-photobtn span { display: none; } .bw-photobtn { padding: 9px 10px; } }

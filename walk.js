@@ -121,6 +121,11 @@ window.BF = window.BF || {};
     var dayBtn = el('button', 'bw-btn bw-day', right, T('walk.night')); dayBtn.type = 'button';
     var viewBtn = el('button', 'bw-btn bw-viewbtn', right, T('walk.first')); viewBtn.type = 'button';
     var capBtn = el('button', 'bw-btn bw-capture', right, T('walk.capture')); capBtn.type = 'button';
+    // version 12: photo mode (photo.js), with the other small buttons
+    var photoBtn = el('button', 'bw-btn bw-photobtn', right); photoBtn.type = 'button';
+    if (BF.photo && BF.photo.ICON) photoBtn.insertAdjacentHTML('beforeend', BF.photo.ICON);
+    el('span', null, photoBtn, T('photo.btn'));
+    if (!BF.photo || !BF.photo.open) photoBtn.hidden = true;
     var hint = el('div', 'bw-hint', root);
     var lockNote = el('div', 'bw-locknote', root, ''); lockNote.hidden = true;
     var place = el('div', 'bw-place', root); place.hidden = true;
@@ -137,13 +142,14 @@ window.BF = window.BF || {};
     var tbtns = el('div', 'bw-tbtns', touch);
     var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, ''); jumpBtn.type = 'button';
     var tview = el('button', 'bw-btn bw-tview', tbtns, ''); tview.type = 'button';
-    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, rideBtn: rideBtn, note: note, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, photoBtn: photoBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, rideBtn: rideBtn, note: note, infoBox: infoBox, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
     staticTexts(d);
     return d;
   }
   // the texts that do not depend on the walk's state (again on a language switch)
   function staticTexts(d) {
     d.capBtn.title = T('walk.captureTitle');
+    d.photoBtn.title = T('photo.title'); d.photoBtn.lastChild.textContent = T('photo.btn');
     d.lockNote.textContent = T('walk.locked');
     if (!d.readBtn.lastChild || d.readBtn.lastChild.nodeType !== 3) d.readBtn.appendChild(document.createTextNode(''));
     d.readBtn.lastChild.textContent = T('walk.read');
@@ -171,8 +177,8 @@ window.BF = window.BF || {};
     var t = s.touchMode;
     s.dom.hint.innerHTML = '';
     var items = s.ride ? (t ? [[T('walk.k.stick'), T(s.ride.type === 'car' ? 'walk.h.driveTouch' : 'walk.h.sailTouch')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.viewBtn'), T('walk.h.person')]]
-      : [['W S', T('walk.h.sail')], ['A D', T('walk.h.steer')], ['E', T('walk.h.getOut')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['Esc', T('walk.h.back')]]) : t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
-      : [['W A S D', T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.space'), T('walk.h.jump')], ['Shift', T('walk.h.run')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['Esc', T('walk.h.back')]];
+      : [['W S', T('walk.h.sail')], ['A D', T('walk.h.steer')], ['E', T('walk.h.getOut')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['P', T('walk.h.photo')], ['Esc', T('walk.h.back')]]) : t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+      : [['W A S D', T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.space'), T('walk.h.jump')], ['Shift', T('walk.h.run')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['P', T('walk.h.photo')], ['Esc', T('walk.h.back')]];
     items.forEach(function (it) { var sp = el('span', 'bw-hk', s.dom.hint); el('b', null, sp, it[0]); sp.appendChild(document.createTextNode(' ' + it[1])); });
     s.dom.hint.classList.remove('bw-fade');
     s.hintAt = now();
@@ -359,6 +365,7 @@ window.BF = window.BF || {};
     on(s.dom.viewBtn, 'click', function () { snd('click'); toggleView(s); });
     on(s.dom.tview, 'click', function () { snd('click'); toggleView(s); });
     on(s.dom.jumpBtn, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (!s.ride) s.jumpReq = true; s.firstInput = s.firstInput || now(); });
+    on(s.dom.photoBtn, 'click', function (e) { e.stopPropagation(); enterPhoto(s); });
     on(s.dom.capBtn, 'click', function () {
       snd('click');
       try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); else if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {}
@@ -373,7 +380,7 @@ window.BF = window.BF || {};
     });
     // a click gives the mouse back, as Esc does
     on(document, 'mousedown', function () { if (s.locked && now() - (s.lockedAt || 0) > 400) { try { document.exitPointerLock(); } catch (e) {} } });
-    on(s.dom.stage, 'wheel', function (e) { e.preventDefault(); s.wantDist = clamp(s.wantDist * (e.deltaY > 0 ? 1.12 : 0.89), 3.5, 16); }, { passive: false });
+    on(s.dom.stage, 'wheel', function (e) { e.preventDefault(); if (s.photo) return; s.wantDist = clamp(s.wantDist * (e.deltaY > 0 ? 1.12 : 0.89), 3.5, 16); }, { passive: false });
     on(s.dom.root, 'contextmenu', function (e) { e.preventDefault(); });
     // first touch anywhere switches to the touch layout (and a mouse move back)
     on(s.dom.root, 'pointerdown', function (e) { var t = e.pointerType === 'touch'; if (t !== s.touchMode && (t || e.pointerType === 'mouse')) { s.touchMode = t; s.dom.root.classList.toggle('bw-is-touch', t); setHint(s); } });
@@ -408,6 +415,7 @@ window.BF = window.BF || {};
   function stop() {
     var s = S; if (!s) return;
     s.alive = false; S = null;
+    if (s.photo) { s.photo = null; try { if (BF.photo) BF.photo.close(true); } catch (e) {} }
     try { if (BF.sound && BF.sound.engine) BF.sound.engine(0); } catch (e) {}
     try { if (s.offLang) s.offLang(); } catch (e) {}
     try { cancelAnimationFrame(s.raf); } catch (e) {}
@@ -455,6 +463,7 @@ window.BF = window.BF || {};
     else if (code === 'KeyV') { if (down && !e.repeat) toggleView(s); }
     else if (code === 'KeyN') { if (down && !e.repeat) toggleDay(s); }
     else if (code === 'KeyE') { if (down && !e.repeat) { if (s.ride || s.rideText) rideAction(s); else if (s.nearB) openInfo(s, s.nearB); } }
+    else if (code === 'KeyP') { if (down && !e.repeat) enterPhoto(s); }
     else handled = false;
     if (handled) e.preventDefault();
   }
@@ -464,7 +473,7 @@ window.BF = window.BF || {};
   function lookInput(s) {
     var st = s.dom.stage, id = null, lx = 0, ly = 0, kind = 'mouse';
     on(st, 'pointerdown', function (e) {
-      if (id !== null || s.locked) return;
+      if (id !== null || s.locked || s.photo) return;
       id = e.pointerId; lx = e.clientX; ly = e.clientY; kind = e.pointerType;
       try { st.setPointerCapture(e.pointerId); } catch (er) {}
       st.classList.add('bw-dragging');
@@ -472,6 +481,7 @@ window.BF = window.BF || {};
     });
     on(st, 'pointermove', function (e) {
       if (e.pointerId !== id) return;
+      if (s.photo) { id = null; return; }
       var dx = e.clientX - lx, dy = e.clientY - ly; lx = e.clientX; ly = e.clientY;
       var k = kind === 'touch' ? 0.0068 : 0.0048;
       turn(s, dx * k, dy * k * 0.85);
@@ -641,6 +651,7 @@ window.BF = window.BF || {};
     s.spinT = (s.spinT || 0) + Math.min(0.25, Math.max(0, (tn - s.lastFrame) / 1000));
     s.frames.push(tn - s.lastFrame); if (s.frames.length > 120) s.frames.shift();
     s.lastFrame = tn;
+    if (s.photo) { photoFrame(s, dt, tn); s.cpu.push(now() - t0); if (s.cpu.length > 120) s.cpu.shift(); return; }
     var bo = s.ride, aboard = !!bo, p = s.p, F = s.fig;
     if (aboard) drive(s, dt);
     else { var n = Math.ceil(dt / (1 / 150)), h = dt / n; for (var i = 0; i < n; i++) physics(s, h); }
@@ -712,7 +723,7 @@ window.BF = window.BF || {};
     s.renderer.render(s.scene, s.cam);
     s.cpu.push(now() - t0); if (s.cpu.length > 120) s.cpu.shift();
     // 'auto' graphics: after a few seconds of slow frames, drop shadows and pixel ratio
-    if (!s.autoChecked && tn - s.started > 4000 && s.frames.length >= 30) {
+    if (!s.autoChecked && !s.photo && tn - s.started > 4000 && s.frames.length >= 30) {
       s.autoChecked = true;
       var avg = s.frames.reduce(function (a, b) { return a + b; }, 0) / s.frames.length;
       var q = BF.render.quality();
@@ -916,6 +927,97 @@ window.BF = window.BF || {};
     if (txt !== s.rideText) { s.rideText = txt; s.dom.rideBtn.hidden = !txt; if (txt) s.dom.rideBtn.lastChild.textContent = txt; if (txt) s.dom.readBtn.hidden = true; }
   }
 
+  /* ---------- version 12: photo mode ----------
+     P or the Photo button: the buttons, labels, prompts, hints and the card go away (walk.css .bw-photo) and photo.js lays its frame and bar
+     over the view. A free camera starts exactly at the current view (its place and direction); W A S D / arrows move it, E / Space up,
+     Q / Shift down, drag looks, the wheel zooms (field of view). The figure, the car and the boat stay where they are (no physics, no driving:
+     the keys go to the camera), the world keeps living (sails, water, torches). Leaving puts back the day setting, the view, the figure, the
+     captured mouse; nothing of it is saved. The picture is rendered by the same renderer at the frame's fixed size and read in the same task. */
+  function enterPhoto(s) {
+    if (s.photo || !s.alive || !s.sky || !s.renderer || s.infoOpen || !BF.photo || typeof BF.photo.open !== 'function') return;
+    var cam = s.cam, F = s.fig; cam.updateMatrixWorld(); cam.getWorldDirection(_lt);
+    var ph = { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: Math.atan2(-_lt.x, -_lt.z), pitch: Math.asin(clamp(_lt.y, -1, 1)), vx: 0, vy: 0, vz: 0,
+      zoom: 1, night: !s.day, fig: !!(F.group.visible && (s.figFade == null || s.figFade > 0.5)), wasLocked: !!s.locked, start: cam.position.toArray(), startDir: _lt.toArray() };
+    try { if (s.locked && document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
+    s.keys = {}; s.touch.x = s.touch.y = 0; s.jumpReq = false;
+    s.photo = ph;
+    try { if (BF.sound && BF.sound.engine) BF.sound.engine(0); } catch (e) {}
+    s.dom.root.classList.add('bw-photo');
+    var ok = BF.photo.open({
+      container: s.dom.root, gestures: s.dom.stage, help: 'photo.helpWalk',
+      size: function () { return { w: s.w, h: s.h }; },
+      night: ph.night, setNight: function (b) { ph.night = !!b; s.sky.setDay(!ph.night, true); },
+      figure: ph.fig, setFigure: function (b) { ph.fig = !!b; },
+      zoom: 1, setZoom: function (z) { ph.zoom = z; },
+      look: function (dx, dy) { ph.yaw -= dx; ph.pitch = clamp(ph.pitch - dy, -1.5, 1.5); },
+      shoot: function (W, H, rect, full) { return photoShoot(s, W, H, rect, full); },
+      onClose: function () { leavePhoto(s); }
+    });
+    if (!ok) leavePhoto(s);
+  }
+  function leavePhoto(s) {
+    var ph = s.photo; if (!ph) return;
+    s.photo = null;
+    s.dom.root.classList.remove('bw-photo');
+    if (!s.alive) return;
+    s.sky.setDay(s.day, true);                       // the day setting as it was (and the sky's own haze)
+    s.cam.fov = s.w < s.h ? 70 : 60; s.cam.updateProjectionMatrix();
+    s.figFade = null;                                // the figure's fade is worked out again on the next frame
+    s.keys = {}; s.touch.x = s.touch.y = 0; s.jumpReq = false; s.lastFrame = now();
+    s.placeText = null; s.placeAt = 0; s.rideText = undefined;
+    if (ph.wasLocked) { try { if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {} }
+    try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {}
+  }
+  function photoLimits(s) {
+    if (s.photoLim) return s.photoLim;
+    var B = s.bounds, ly = LY(), top = BF.render && BF.render._cityTop;
+    return (s.photoLim = { x0: B.x0, z0: B.z0, x1: B.x1, z1: B.z1, top: 320,
+      floor: function (x, z) { var t = s.cityMode && top ? top(x, z) * ly : 0; return Math.max(0, t) + 0.3; } });
+  }
+  function photoFrame(s, dt, tn) {
+    var ph = s.photo, cam = s.cam, F = s.fig;
+    BF.photo.stepCam(ph, BF.photo.keys, dt, photoLimits(s));
+    var cp = Math.cos(ph.pitch);
+    cam.position.set(ph.x, ph.y, ph.z);
+    cam.lookAt(ph.x - Math.sin(ph.yaw) * cp, ph.y + Math.sin(ph.pitch), ph.z - Math.cos(ph.yaw) * cp);
+    var fov = BF.photo.zoomFov(s.w < s.h ? 70 : 60, ph.zoom);
+    if (Math.abs(cam.fov - fov) > 1e-9) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    // the figure stands as it was: shown whole (also after first person) or hidden
+    if (ph.fig && s.figFade !== 1) { F.mats.forEach(function (m) { if (m.transparent) { m.transparent = false; m.needsUpdate = true; } m.opacity = 1; m.depthWrite = true; }); s.figFade = 1; }
+    F.group.visible = !!ph.fig; F.blob.visible = !!ph.fig && !s.ride;
+    // the sun's shadow box, the near studs and the nearest lights go where the camera looks: the ground it points at, 8 to 45 studs ahead
+    var hd = ph.pitch < -0.05 ? clamp(ph.y / Math.tan(-ph.pitch), 8, 45) : 30;
+    var t = (tn - s.started) / 1000, fx = ph.x - Math.sin(ph.yaw) * hd, fz = ph.z - Math.cos(ph.yaw) * hd;
+    s.sky.update(t);
+    if (s.sky.follow) s.sky.follow(fx, fz);
+    s.world.update(t, { night: s.sky.night(), camera: cam, focus: { x: fx, z: fz }, spin: s.spinT });
+    // high above the city the haze starts further out (the sky puts its own values back on leaving)
+    var fog = s.scene.fog;
+    if (fog && fog.isFog) {
+      var fs = ph.fogS || (ph.fogS = {});
+      if (fog.near !== fs.setN || fog.far !== fs.setF) { fs.n = fog.near; fs.f = fog.far; }
+      var extra = Math.max(0, ph.y - 15) * 1.6;
+      fog.near = fs.n + extra; fog.far = fs.f + extra * 1.3; fs.setN = fog.near; fs.setF = fog.far;
+    }
+    s.renderer.render(s.scene, cam);
+  }
+  // the framed part of the view at W x H: the same camera, its view cut to the frame (setViewOffset), drawn and copied in this task
+  function photoShoot(s, W, H, rect, full) {
+    var rd = s.renderer, cam = s.cam, pr = rd.getPixelRatio(), cv = null;
+    cam.aspect = full.w / full.h;
+    cam.setViewOffset(full.w, full.h, rect.x, rect.y, rect.w, rect.h);
+    try {
+      rd.setPixelRatio(1); rd.setSize(W, H, false);
+      rd.render(s.scene, cam);
+      cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      cv.getContext('2d').drawImage(rd.domElement, 0, 0, W, H);
+    } finally {
+      cam.clearViewOffset(); rd.setSize(s.w, s.h, false); rd.setPixelRatio(pr);
+      rd.render(s.scene, cam);
+    }
+    return cv;
+  }
+
   /* ---------- information boards of real places ---------- */
   function nearBoard(s) {
     var B = s.world && s.world.boards || [], best = null, bd = 9 * 9;
@@ -992,6 +1094,9 @@ window.BF = window.BF || {};
         near: !s.car.aboard && nearVehicle(s, s.car), prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent, out: s.car.outSide || null, wheels: s.car.api.wheels ? s.car.api.wheels.map(function (w) { return [w.spin.rotation.z, w.steer.rotation.y]; }) : null,
         fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist, fits: C().carFits(s.car.v, s.car.st) } : null,
       ride: s.ride ? s.ride.id : null,
+      photo: s.photo ? { x: s.photo.x, y: s.photo.y, z: s.photo.z, yaw: s.photo.yaw, pitch: s.photo.pitch, zoom: s.photo.zoom, night: s.photo.night, fig: s.photo.fig, fov: s.cam.fov,
+        figVisible: s.fig.group.visible, figPos: new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray(), skyNight: s.sky.night(), fog: s.scene.fog ? [s.scene.fog.near, s.scene.fog.far] : null } : null,
+      fov: s.cam ? s.cam.fov : null, locked: !!s.locked, figShown: s.fig ? s.fig.group.visible : null, keysDown: Object.keys(s.keys).filter(function (k) { return s.keys[k]; }),
       lean: s.leanNow ? { plot: s.leanNow.plot, deg: s.leanNow.deg, k: s.leanNow.k, a: s.leanNow.a, c: s.leanNow.c, shift: Math.hypot(s.leanNow.a, s.leanNow.c) * (s.p.y * LY() - s.leanNow.y0),
         fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null } : null };
   }
@@ -1008,5 +1113,7 @@ window.BF = window.BF || {};
     var s = S, c = C(); if (!s || !s.car || !c.carFits(s.car.v, { x: x, z: z, yaw: yaw })) return false;
     var b = s.car; b.st.x = x; b.st.z = z; b.st.yaw = yaw; b.st.u = b.st.s = b.st.w = 0; b.prevYaw = yaw; b.api.drive(x, z, yaw, 0, 0, 0); return true;
   }
-  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose };
+  // test hook (version 12): place the photo camera (x, y, z world units, yaw, pitch), only while photo mode is on
+  function photoCam(x, y, z, yaw, pitch) { var s = S; if (!s || !s.photo) return false; var ph = s.photo; ph.x = x; ph.y = y; ph.z = z; ph.yaw = yaw; ph.pitch = pitch; ph.vx = ph.vy = ph.vz = 0; return true; }
+  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _photoCam: photoCam, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose };
 })();

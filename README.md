@@ -6,6 +6,8 @@ A 3D browser game: build brick buildings from a picture-only instruction booklet
 - **How it plays:** look at the booklet page, find the brick in the box, put it in place. The box holds exactly the bricks the set needs.
 - **City:** every finished building stands on its plot, and walk mode lets you stroll between them.
 
+Photo mode (the camera button, or P) hides the interface, lets you move the camera freely and saves a picture in a tall, square or wide frame.
+
 ## Run it
 
 No build step. Open `index.html` in a browser, or serve the folder with any static server.

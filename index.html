@@ -39,6 +39,7 @@
     <span class="prog" id="progChip" title="Bricks out of the box" data-i18n-title="top.progTitle"><span class="num" id="progBricks">0 of 0</span><span class="pbar" aria-hidden="true"><i id="progBar"></i></span></span>
     <span class="sp"></span>
     <button class="btn go walkbtn" id="walkBtn" type="button" title="Walk around your building as a small brick figure" data-i18n-title="top.walkTitle" data-i18n="top.walk">Walk inside</button>
+    <button class="tbtn" id="photoBtn" type="button" title="Photo mode: hide the buttons and save a picture (P)" data-i18n-title="photo.title"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M3 8.5A1.5 1.5 0 0 1 4.5 7h3l1.6-2.2h5.8L16.5 7h3A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5zM12 8.5a4.3 4.3 0 1 0 0 8.6a4.3 4.3 0 1 0 0-8.6zM12 10.6a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z"/></svg><span class="vh" data-i18n="photo.btn">Photo</span></button>
     <button class="tbtn" id="soundBtn" type="button" aria-pressed="true" title="Sound on or off" data-i18n-title="sound.toggle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="mute" d="M16 9l6 6M22 9l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span class="vh" data-i18n="sound">Sound</span></button>
     <span class="menuwrap">
       <button class="tbtn" id="menuBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu" data-i18n="top.menu">Menu</button>
@@ -159,6 +160,7 @@
 <script src="core.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>
+<script src="photo.js"></script>
 <script src="walk.js"></script>
 <script src="builder.js"></script>
 </body>

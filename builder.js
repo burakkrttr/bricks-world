@@ -27,6 +27,7 @@ window.BF = window.BF || {};
   var hover = null;
   var note = null;
   var walking = false;
+  var photo = null;   // version 12: photo mode in the building screen ({ cam, fov, night } while it is open)
   var rafId = 0, saveTimer = 0, camRestTimer = 0, armTimer = 0;
   var bakedPos = null, occOff = 0;
   var hiddenOutlines = 0, glowUntil = 0;
@@ -288,6 +289,7 @@ window.BF = window.BF || {};
     if (I) I.setLang(state.lang === 'tr' || state.lang === 'en' ? state.lang : I.browserLang(), true);
     var u = raw && raw.ui && typeof raw.ui === 'object' ? raw.ui : {};
     ui.help = !!u.help; ui.compare = !!u.compare;
+    if (BF.photo && u.photo) BF.photo.setFrame(u.photo);   // version 12: the last frame chosen in photo mode
     savedUI = { sets: u.sets && typeof u.sets === 'object' ? u.sets : {} };
     // a version 1 save kept the brick in hand and the finish page at the top: they belong to the gatehouse
     if (!u.sets && (u.sel || u.lastOri || u.finish)) savedUI.sets.gatehouse = { sel: u.sel, lastOri: u.lastOri, finish: u.finish };
@@ -307,6 +309,7 @@ window.BF = window.BF || {};
         var g = state.sets.gatehouse; o.building = 'gatehouse'; o.step = g.step; o.pieces = g.pieces; o.cam = g.cam;
       }
       o.ui = { help: ui.help, compare: ui.compare, screen: screen, from: walkFrom, sets: savedUI.sets };
+      if (BF.photo && BF.photo.frame && BF.photo.frame !== 'tall') o.ui.photo = BF.photo.frame;
       localStorage.setItem(KEY, JSON.stringify(o));
     } catch (e) {}
   }
@@ -659,14 +662,16 @@ window.BF = window.BF || {};
   function camMoved() {
     camVer++;
     clearTimeout(camRestTimer);
+    if (photo) return;
     camRestTimer = setTimeout(function () {
+      camRestTimer = 0;
       sub.cam = { yaw: +cam.yaw.toFixed(4), pitch: +cam.pitch.toFixed(4), dist: +cam.dist.toFixed(3), tx: +cam.tx.toFixed(3), ty: +cam.ty.toFixed(3), tz: +cam.tz.toFixed(3) };
       saveSoon(); checkHidden();
     }, 260);
   }
   function applyCamera() {
     var c = gl.camera, cp = Math.cos(cam.pitch);
-    c.fov = FOV;
+    c.fov = photo ? photo.fov : FOV;
     c.position.set(cam.tx + cam.dist * cp * Math.cos(cam.yaw), cam.ty + cam.dist * Math.sin(cam.pitch), cam.tz + cam.dist * cp * Math.sin(cam.yaw));
     c.up.set(0, 1, 0);
     c.lookAt(cam.tx, cam.ty, cam.tz);
@@ -776,7 +781,7 @@ window.BF = window.BF || {};
     gl.renderer.setSize(w, h, false);
     gl.camera.aspect = w / h;
     gl.camera.updateProjectionMatrix();
-    if (cam.name && !cam.anim) setView(cam.name, true);
+    if (cam.name && !cam.anim && !photo) setView(cam.name, true);
     dirty.render = true; frame(performance.now());
   }
   function schedule() { if (!rafId && !walking && screen === 'build') rafId = requestAnimationFrame(frame); }
@@ -793,7 +798,7 @@ window.BF = window.BF || {};
       if (dirty.hover && !moving && !(gesture && (gesture.kind === 'orbit' || gesture.kind === 'pan' || gesture.kind === 'two'))) {
         dirty.hover = false; applyCamera(); updateHover(); dirty.render = true;
       }
-      var night = state.day === false;
+      var night = photo ? photo.night : state.day === false;
       if (dirty.render || night || now < glowUntil) {
         dirty.render = false;
         applyCamera();
@@ -1146,6 +1151,7 @@ window.BF = window.BF || {};
   }
   function updateHover() {
     if (!gl) return;
+    if (photo) { if (hover || gl.ghostG.children.length || gl.rmBox.visible) hideHover(); return; }
     if (!pointer.inside || walking || (gesture && gesture.kind !== 'press')) { if (!(gesture && gesture.kind === 'press')) hideHover(); return; }
     var erasing = ui.tool === 'erase' || pointer.alt;
     if (erasing) {
@@ -1961,10 +1967,11 @@ window.BF = window.BF || {};
     gesture = null;
     el.view.classList.remove('orbiting');
     if (g.kind === 'press') act(g.H, g.alt);
-    else if (g.kind === 'rclick') { var i = pieceUnder(e.clientX, e.clientY); if (i >= 0) eraseIdx(i); }
+    else if (g.kind === 'rclick' && !photo) { var i = pieceUnder(e.clientX, e.clientY); if (i >= 0) eraseIdx(i); }
     dirty.hover = true; schedule();
   }
   function act(H, alt) {
+    if (photo) return;
     if (alt) { if (H && H.idx != null && H.idx >= 0) pickFrom(sub.pieces[H.idx]); else setNote(L('note.alt'), 'info'); return; }
     if (ui.tool === 'erase') { if (H && H.mode === 'erase') eraseIdx(H.idx); return; }
     if (H) placeFromHover(H);
@@ -2116,6 +2123,63 @@ window.BF = window.BF || {};
   }
   function lbWheel(e) { if (!lb) return; e.preventDefault(); lbZoomAt(e.deltaY < 0 ? 1.25 : 0.8, e.clientX, e.clientY); }
 
+  // ---- version 12: photo mode. P or the Photo button: the 3D view fills the window (style.css body.photo-on), the booklet, the box,
+  // the buttons, the brick in hand and every hover helper go away, and photo.js lays its frame and bar over the view. Orbit, pan and zoom
+  // work as usual; a click never places or removes a brick. Leaving puts the camera, the field of view and the day setting back; nothing is saved.
+  function enterPhoto() {
+    if (photo || !gl || walking || screen !== 'build' || !BF.photo || typeof BF.photo.open !== 'function') return;
+    if (lb || bkOv || !el.start.hidden) return;
+    closeMenu(); closeChapters(); hideHover();
+    if (camRestTimer) { clearTimeout(camRestTimer); camRestTimer = 0; sub.cam = camNow(); saveSoon(); }   // the camera as it rests now (what the timer would have kept)
+    photo = { cam: { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, tx: cam.tx, ty: cam.ty, tz: cam.tz, name: cam.name }, fov: FOV, night: state.day === false, glow: glowUntil };
+    if (cam.anim) { var to = cam.anim.to; ['yaw', 'pitch', 'dist', 'tx', 'ty', 'tz'].forEach(function (k) { cam[k] = to[k]; photo.cam[k] = to[k]; }); cam.anim = null; }
+    [gl.ghostG, gl.outG, gl.cmpG, gl.rmBox].forEach(function (g) { g.visible = false; });
+    glowUntil = 0;
+    document.body.classList.add('photo-on');
+    gl.w = 0; resize();
+    var ok = BF.photo.open({
+      container: el.view, help: 'photo.helpBuild',
+      size: function () { return { w: gl.w, h: gl.h }; },
+      night: photo.night, setNight: function (b) { if (!photo) return; photo.night = !!b; try { if (gl.sky && gl.sky.setDay) gl.sky.setDay(!photo.night, true); } catch (e) {} dirty.render = true; schedule(); },
+      zoom: 1, setZoom: function (z) { if (!photo) return; photo.fov = BF.photo.zoomFov(FOV, z); dirty.render = true; schedule(); },
+      shoot: photoShoot,
+      onClose: leavePhoto
+    });
+    if (!ok) { leavePhoto(); return; }
+    dirty.render = true; schedule();
+  }
+  function leavePhoto() {
+    var ph = photo; if (!ph) return;
+    photo = null;
+    document.body.classList.remove('photo-on');
+    if (!gl) return;
+    var c = ph.cam; cam.yaw = c.yaw; cam.pitch = c.pitch; cam.dist = c.dist; cam.tx = c.tx; cam.ty = c.ty; cam.tz = c.tz; cam.name = c.name; cam.anim = null;
+    setViewBtns(cam.name || null);
+    [gl.ghostG, gl.outG, gl.cmpG].forEach(function (g) { g.visible = true; });
+    try { if (gl.sky && gl.sky.setDay) gl.sky.setDay(state.day !== false, true); } catch (e) {}
+    gl.w = 0; resize();
+    dirty.render = dirty.hover = true; schedule();
+    try { el.view.focus({ preventScroll: true }); } catch (e) {}
+  }
+  // the framed part of the view at W x H: the same camera, cut to the frame (setViewOffset), drawn and copied in this task
+  function photoShoot(W, H, rect, full) {
+    var r = gl.renderer, c = gl.camera, pr = r.getPixelRatio(), night = photo ? photo.night : state.day === false, cv = null;
+    applyCamera();
+    c.aspect = full.w / full.h;
+    c.setViewOffset(full.w, full.h, rect.x, rect.y, rect.w, rect.h);
+    try {
+      r.setPixelRatio(1); r.setSize(W, H, false);
+      try { if (gl.world && gl.world.update) gl.world.update(performance.now() / 1000, { day: !night, camera: c }); } catch (e) {}
+      r.render(gl.scene, c);
+      cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      cv.getContext('2d').drawImage(r.domElement, 0, 0, W, H);
+    } finally {
+      c.clearViewOffset(); r.setSize(gl.w, gl.h, false); r.setPixelRatio(pr);
+      r.render(gl.scene, c);
+    }
+    return cv;
+  }
+
   // ---- keyboard
   function onKey(e) {
     if (walking || !state) return;
@@ -2138,6 +2202,7 @@ window.BF = window.BF || {};
     if (ctrl && (k === 'z' || k === 'Z')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
     if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); redo(); return; }
     if (ctrl || e.altKey) return;
+    if (k === 'p' || k === 'P') { if (!e.repeat) enterPhoto(); e.preventDefault(); return; }
     if (k === 'r' || k === 'R') { turn(); e.preventDefault(); }
     else if (k === 'f' || k === 'F') { flip(); e.preventDefault(); }
     else if (k === 'e' || k === 'E') { setTool(ui.tool === 'erase' ? 'place' : 'erase'); e.preventDefault(); }
@@ -2622,7 +2687,7 @@ window.BF = window.BF || {};
   // ================================================================ init
   function grab() {
     ['build', 'walkView', 'home', 'plots', 'cityPic', 'cityCanvas', 'cityWalkBtn', 'homeHow', 'homeSound', 'cityBtn', 'setName',
-      'progBricks', 'progBar', 'walkBtn', 'soundBtn', 'menuBtn', 'menu', 'mHow', 'mReset', 'mResetT', 'mResetS', 'mSave', 'mLoad', 'mCopy', 'mPaste', 'mUndoLoad', 'gfxAuto', 'gfxLow', 'gfxHigh',
+      'progBricks', 'progBar', 'walkBtn', 'soundBtn', 'photoBtn', 'menuBtn', 'menu', 'mHow', 'mReset', 'mResetT', 'mResetS', 'mSave', 'mLoad', 'mCopy', 'mPaste', 'mUndoLoad', 'gfxAuto', 'gfxLow', 'gfxHigh',
       'guide', 'page', 'chStrip', 'rows', 'pagePrev', 'pageNext', 'pageNo', 'chBtn', 'chPop', 'chList',
       'finish', 'finTitle', 'finPic', 'finPct', 'finBar', 'finList', 'finWalk', 'helpFind',
       'view', 'gl', 'labels', 'undoBtn', 'redoBtn', 'eraseBtn', 'compareBtn', 'v3d', 'vTop', 'vFront', 'vSide', 'showStepBtn', 'vhelp', 'vnote', 'nogl', 'slidePad',
@@ -2639,6 +2704,7 @@ window.BF = window.BF || {};
     el.homeHow.addEventListener('click', function () { showStart(true); snd('click'); });
     function toggleSound() { state.sound = !state.sound; soundUnlock(); soundApply(); saveSoon(); snd('click'); }
     el.soundBtn.addEventListener('click', toggleSound);
+    if (el.photoBtn) { if (!BF.photo || !BF.photo.open) el.photoBtn.hidden = true; el.photoBtn.addEventListener('click', function (e) { e.stopPropagation(); soundUnlock(); enterPhoto(); }); }
     el.homeSound.addEventListener('click', toggleSound);
     el.menuBtn.addEventListener('click', function (e) { e.stopPropagation(); if (el.menu.hidden) openMenu(); else closeMenu(); });
     document.addEventListener('click', function (e) {
@@ -2769,6 +2835,9 @@ window.BF = window.BF || {};
       prog: function () { return clone(prog()); },
       hidden: function () { return hiddenOutlines; },
       cam: function () { return { yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, tx: cam.tx, ty: cam.ty, tz: cam.tz, anim: !!cam.anim }; },
+      // version 12: photo mode in the building screen
+      photo: function () { return photo ? { night: photo.night, fov: photo.fov, ghost: gl.ghostG.visible, hover: !!hover, label: !el.vlabel.hidden, camFov: gl.camera.fov, w: gl.w, h: gl.h } : null; },
+      enterPhoto: function () { enterPhoto(); },
       // screen point (client px) of a view-space point, for tests that then use the real mouse
       project: function (x, y, z) {
         if (!gl) return null; applyCamera();

@@ -2946,7 +2946,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       board: { city: true, x: 217.3, z: 122.7, yaw: 0, textW: 440 },   // city studs: on the grass at the edge of the main street, just west of the path (a tree stands behind its west end)
       info: {
         title: 'Big Ben', subtitle: 'London · England, United Kingdom',
-        photo: null, photoCredit: '',
+        photo: 'img/bigben.jpg', photoCredit: '',
         facts: [['Where', 'At the north end of the Palace of Westminster, by the River Thames'], ['Built', '1843 to 1859'], ['Height', 'About 96 m']],
         text: [
           'Big Ben is the name most people give to the great clock tower of the Palace of Westminster, where the British Parliament meets. Strictly, Big Ben is the nickname of the largest bell inside it. The tower itself was called the Clock Tower until 2012, when it was renamed the Elizabeth Tower for the Diamond Jubilee of Queen Elizabeth II.',

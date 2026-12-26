@@ -124,9 +124,19 @@ window.BF = window.BF || {};
     return g;
   }
   // chamfered box [0,w]x[0,h]x[0,d], bevel b: the bevels catch light and outline every brick
+  /* version 14: every basic shape can name a cheaper twin (userData.low, made on first use) for sets seen from far away:
+     a box without bevels, a round shape with fewer sides. lowOf(g) returns it, or g itself when there is none. */
+  function withLow(g, fn) { if (!g.userData.low) g.userData.low = fn; return g; }
+  function lowOf(g) { var f = g.userData && g.userData.low; if (!f) return g; if (typeof f === 'function') { f = f(); g.userData.low = f; } return f; }
+  function plainBox(w, h, d) {
+    return cached('pb' + w.toFixed(3) + ',' + h.toFixed(3) + ',' + d.toFixed(3), function () { var g = nonIdx(new THREE.BoxGeometry(w, h, d)); g.translate(w / 2, h / 2, d / 2); return g; });
+  }
   function chamferBox(w, h, d, b) {
     b = Math.max(0.002, Math.min(b, w * 0.3, h * 0.3, d * 0.3));
     var key = 'cb' + w.toFixed(3) + ',' + h.toFixed(3) + ',' + d.toFixed(3) + ',' + b.toFixed(3);
+    return withLow(chamferBoxFull(key, w, h, d, b), function () { return plainBox(w, h, d); });
+  }
+  function chamferBoxFull(key, w, h, d, b) {
     return cached(key, function () {
       var hs = [w / 2, h / 2, d / 2];
       function P(s, ax) { var p = [0, 0, 0]; for (var i = 0; i < 3; i++) p[i] = hs[i] + s[i] * (i === ax ? hs[i] : hs[i] - b); return p; }
@@ -149,6 +159,10 @@ window.BF = window.BF || {};
   }
   // convex polygon in the X-Y plane extruded along z from z0 to z1, with a small chamfer b on the two caps' rims
   function prism(poly, z0, z1, b) {
+    var g = prismFull(poly, z0, z1, b);
+    return b > 0 ? withLow(g, function () { return prismFull(poly, z0, z1, 0); }) : g;
+  }
+  function prismFull(poly, z0, z1, b) {
     var key = 'pr' + poly.map(function (q) { return q[0].toFixed(3) + ':' + q[1].toFixed(3); }).join(';') + '|' + z0.toFixed(3) + ',' + z1.toFixed(3) + ',' + (b || 0);
     return cached(key, function () {
       var tris = [], n = poly.length, i, cx = 0, cy = 0;
@@ -182,11 +196,12 @@ window.BF = window.BF || {};
     return out;
   }
   function nonIdx(g) { var n = g.index ? g.toNonIndexed() : g; if (!n.getAttribute('normal')) n.computeVertexNormals(); n.deleteAttribute('uv'); return n; }
-  function cylY(seg) { return cached('cyl' + seg, function () { return nonIdx(new THREE.CylinderGeometry(1, 1, 1, seg, 1, false)); }); }
-  function coneY(seg, open) { return cached('cone' + seg + (open ? 'o' : ''), function () { return nonIdx(new THREE.CylinderGeometry(0, 1, 1, seg, 1, !!open)); }); }
-  function frustY(seg, k) { return cached('fr' + seg + '_' + k, function () { return nonIdx(new THREE.CylinderGeometry(k, 1, 1, seg, 1, false)); }); }
-  function sphere(ws, hs) { return cached('sph' + ws + '_' + hs, function () { return nonIdx(new THREE.SphereGeometry(1, ws, hs)); }); }
-  function torus(tube, rs, ts) { return cached('tor' + tube + '_' + rs + '_' + ts, function () { return nonIdx(new THREE.TorusGeometry(1, tube, rs, ts)); }); }
+  var LOW_SEG = 8;
+  function cylY(seg) { var g = cached('cyl' + seg, function () { return nonIdx(new THREE.CylinderGeometry(1, 1, 1, seg, 1, false)); }); return seg > LOW_SEG ? withLow(g, function () { return cylY(LOW_SEG); }) : g; }
+  function coneY(seg, open) { var g = cached('cone' + seg + (open ? 'o' : ''), function () { return nonIdx(new THREE.CylinderGeometry(0, 1, 1, seg, 1, !!open)); }); return seg > LOW_SEG ? withLow(g, function () { return coneY(LOW_SEG, open); }) : g; }
+  function frustY(seg, k) { var g = cached('fr' + seg + '_' + k, function () { return nonIdx(new THREE.CylinderGeometry(k, 1, 1, seg, 1, false)); }); return seg > LOW_SEG ? withLow(g, function () { return frustY(LOW_SEG, k); }) : g; }
+  function sphere(ws, hs) { var g = cached('sph' + ws + '_' + hs, function () { return nonIdx(new THREE.SphereGeometry(1, ws, hs)); }); return ws > LOW_SEG ? withLow(g, function () { return sphere(LOW_SEG, Math.min(hs, 5)); }) : g; }
+  function torus(tube, rs, ts) { var g = cached('tor' + tube + '_' + rs + '_' + ts, function () { return nonIdx(new THREE.TorusGeometry(1, tube, rs, ts)); }); return (rs > 4 || ts > 12) ? withLow(g, function () { return torus(tube, Math.min(rs, 4), Math.min(ts, 12)); }) : g; }
   function mergeGeos(list) {
     var n = 0, i;
     for (i = 0; i < list.length; i++) n += list[i].getAttribute('position').count;
@@ -325,7 +340,13 @@ window.BF = window.BF || {};
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   function lathe(pts, seg) {
     var key = 'la' + seg + ':' + pts.map(function (q) { return q[0].toFixed(3) + ',' + q[1].toFixed(3); }).join(';');
-    return cached(key, function () { return nonIdx(new THREE.LatheGeometry(pts.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), seg)); });
+    var g = cached(key, function () { return nonIdx(new THREE.LatheGeometry(pts.map(function (q) { return new THREE.Vector2(q[0], q[1]); }), seg)); });
+    if (seg <= LOW_SEG && pts.length <= 6) return g;
+    return withLow(g, function () {   // fewer sides, and a long profile thinned to at most 6 points (both ends kept)
+      var q = pts;
+      if (pts.length > 6) { q = []; for (var i = 0; i < 6; i++) q.push(pts[Math.round(i * (pts.length - 1) / 5)]); }
+      return lathe(q, Math.min(seg, LOW_SEG));
+    });
   }
   K.dome = function (L, H, W, hex) {
     var parts = [], k = L / (L >= 10 ? 10 : 8), cx = L / 2, cz = W / 2, seg = 32;
@@ -380,9 +401,10 @@ window.BF = window.BF || {};
     return g;
   };
   var DEG = PI / 180;
+  var soupLow = false;   // version 14: while true, curved faces are cut three times coarser (kindParts makes each curved kind's far-away twin this way)
   // an annular sector round (cx, cz): radii r0..r1, angles a0..a1 (radians, from +x toward +z), heights y0..y1; smooth curved faces
   function sector(T, cx, cz, r0, r1, a0, a1, y0, y1, caps, step) {
-    var n = Math.max(step ? 1 : 2, Math.ceil(Math.abs(a1 - a0) / ((step || 5) * DEG))), i;
+    var n = Math.max(step ? 1 : 2, Math.ceil(Math.abs(a1 - a0) / ((step || 5) * (soupLow ? 3 : 1) * DEG))), i;
     function P(r, a, y) { return [cx + r * Math.cos(a), y, cz + r * Math.sin(a)]; }
     for (i = 0; i < n; i++) {
       var aa = a0 + (a1 - a0) * i / n, ab = a0 + (a1 - a0) * (i + 1) / n, oa = [Math.cos(aa), 0, Math.sin(aa)], ob = [Math.cos(ab), 0, Math.sin(ab)];
@@ -1084,6 +1106,15 @@ window.BF = window.BF || {};
         ctx.local = (cells || cellsOf(p)).map(function (c) { v.set(c.x + 0.5, (c.y + 0.5) * ly, c.z + 0.5).applyMatrix4(inv); return [v.x, v.y, v.z]; });
       }
       d = fn(o.L, o.H, o.W, hex, p.u ? 1 : 0, ctx);
+      // version 14: the same kind made once more with coarse curves; a part whose own geometry came out smaller gets it as its far-away twin
+      var d2 = null; soupLow = true;
+      try { d2 = fn(o.L, o.H, o.W, hex, p.u ? 1 : 0, ctx); } catch (e) { d2 = null; }
+      soupLow = false;
+      if (d2 && d2.parts && d2.parts.length === d.parts.length) for (var i = 0; i < d.parts.length; i++) {
+        var g1 = d.parts[i].g, g2 = d2.parts[i].g;
+        if (g1 === g2 || (g1.userData && (g1.userData.shared || g1.userData.low))) continue;
+        if (g2.getAttribute('position').count < g1.getAttribute('position').count) { g1.userData = g1.userData || {}; g1.userData.low = g2; }
+      }
       partCache[key] = d;
     }
     return { parts: d.parts, studs: d.studs, dyn: d.dyn, o: o, hex: hex };
@@ -1110,11 +1141,19 @@ window.BF = window.BF || {};
     studLowGeo.userData = { shared: true };
     return studLowGeo;
   }
+  var studCapGeo = null;
+  function studCapGeometry() {   // version 14: far away a stud is only its top, a flat six-sided disc
+    if (studCapGeo) return studCapGeo;
+    var cap = new THREE.CircleGeometry(0.95, 6); cap.rotateX(-PI / 2); cap.translate(0, 1, 0);
+    studCapGeo = nonIdx(cap); studCapGeo.userData = { shared: true };
+    return studCapGeo;
+  }
   var NONE = {};
   function build(pieces, opts) {
     opts = opts || NONE;
     var m = mats(), group = new THREE.Group(), ly = LYv(), GX = GXv(), GY = GYv(), GZ = GZv();
     var batches = {}, studs = [], dyns = [], i, j, k;
+    var lowB = opts.far ? {} : null;   // version 14: the same bricks from cheap shapes, shown when the whole set is far away
     var occ = opts.cover === false ? null : new Int32Array(GX * GY * GZ).fill(-1), cellList = new Array(pieces.length);
     for (i = 0; i < pieces.length; i++) {
       var q = pieces[i];
@@ -1138,6 +1177,7 @@ window.BF = window.BF || {};
         var bt = into[pt.mat] || (into[pt.mat] = new Batch());
         _mm.multiplyMatrices(pm, pt.m);
         bt.add(pt.g, _mm, pt.c);
+        if (lowB && into === batches) (lowB[pt.mat] || (lowB[pt.mat] = new Batch())).add(lowOf(pt.g), _mm, pt.c);
       }
       for (j = 0; j < d.studs.length; j++) {
         _p.fromArray(d.studs[j]).applyMatrix4(pm);
@@ -1175,6 +1215,15 @@ window.BF = window.BF || {};
       if (mk === 'plastic') { mesh.castShadow = !!opts.shadows; mesh.receiveShadow = !!opts.shadows; }
       group.add(mesh); meshes.push(mesh);
     });
+    var lowMeshes = [];
+    if (lowB) ['plastic', 'glow', 'glass'].forEach(function (mk) {
+      var bt = lowB[mk];
+      if (!bt || !bt.n) return;
+      var mesh = new THREE.Mesh(bt.geometry(), opts.matFor ? opts.matFor(mk) : m[mk]);
+      mesh.userData.mk = mk; mesh.userData.low = true; mesh.visible = false;
+      if (mk === 'plastic') { mesh.castShadow = !!opts.shadows; mesh.receiveShadow = !!opts.shadows; }
+      group.add(mesh); lowMeshes.push(mesh);
+    });
     // the turning pieces: one mesh round a pivot at the turning axis (the geometry moved so the axis is its origin)
     var spin = null;
     if (spinSet && spinB.plastic && spinB.plastic.n) {
@@ -1189,7 +1238,7 @@ window.BF = window.BF || {};
     var studMesh = null, ns = studs.length / 4, chunks = null;
     if (ns && opts.chunk) {
       chunks = studChunks(studs, opts.chunk, opts.matFor ? opts.matFor('stud') : m.stud, !!opts.shadows);
-      chunks.forEach(function (c) { group.add(c.full); group.add(c.low); });
+      chunks.forEach(function (c) { group.add(c.full); group.add(c.low); group.add(c.cap); });
     } else if (ns) {
       studMesh = new THREE.InstancedMesh(studGeometry(), opts.matFor ? opts.matFor('stud') : m.stud, ns);
       var mm = new THREE.Matrix4();
@@ -1203,7 +1252,7 @@ window.BF = window.BF || {};
       studMesh.frustumCulled = false;   // r128 culls an InstancedMesh by its one-stud geometry at the origin: never right for a field of studs
       group.add(studMesh);
     }
-    return { group: group, meshes: meshes, studMesh: studMesh, chunks: chunks, dyns: dyns, studCount: ns, spin: spin };
+    return { group: group, meshes: meshes, lowMeshes: lowMeshes, studMesh: studMesh, chunks: chunks, dyns: dyns, studCount: ns, spin: spin };
   }
   // studs split into square chunks, each with a full and a cheap (6-sided) version; buildWorld's update picks one per chunk by distance
   function studChunks(studs, size, mat, shadows) {
@@ -1216,16 +1265,16 @@ window.BF = window.BF || {};
     var mm = new THREE.Matrix4();
     return keys.map(function (key) {
       var list = by[key], box = new THREE.Box3(), v = new THREE.Vector3();
-      var full = new THREE.InstancedMesh(studGeometry(), mat, list.length), low = new THREE.InstancedMesh(studLowGeometry(), mat, list.length);
+      var full = new THREE.InstancedMesh(studGeometry(), mat, list.length), low = new THREE.InstancedMesh(studLowGeometry(), mat, list.length), cap = new THREE.InstancedMesh(studCapGeometry(), mat, list.length);
       list.forEach(function (si, j) {
         var x = studs[si * 4], y = studs[si * 4 + 1], z = studs[si * 4 + 2], c = col(studs[si * 4 + 3]);
         mm.makeScale(STUD_R, STUD_H, STUD_R); mm.setPosition(x, y, z);
-        full.setMatrixAt(j, mm); low.setMatrixAt(j, mm); full.setColorAt(j, c); low.setColorAt(j, c);
+        full.setMatrixAt(j, mm); low.setMatrixAt(j, mm); cap.setMatrixAt(j, mm); full.setColorAt(j, c); low.setColorAt(j, c); cap.setColorAt(j, c);
         box.expandByPoint(v.set(x - 0.4, y, z - 0.4)); box.expandByPoint(v.set(x + 0.4, y + STUD_H, z + 0.4));
       });
-      [full, low].forEach(function (o) { o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; o.frustumCulled = false; o.castShadow = false; o.receiveShadow = shadows; });
-      low.visible = false;
-      return { full: full, low: low, box: box, n: list.length };
+      [full, low, cap].forEach(function (o) { o.instanceMatrix.needsUpdate = true; if (o.instanceColor) o.instanceColor.needsUpdate = true; o.frustumCulled = false; o.castShadow = false; o.receiveShadow = shadows; });
+      low.visible = false; cap.visible = false;
+      return { full: full, low: low, cap: cap, box: box, n: list.length };
     });
   }
   var dynGeoCache = {};
@@ -1243,8 +1292,11 @@ window.BF = window.BF || {};
   /* ---------- public: buildWorld ---------- */
   // opts: { shadows (default: quality), tint: {pieceIndex: '#hex' | true} (e.g. amber for "differs from the guide"),
   //         lod: true -> studs in 24-stud chunks, full near the camera, 6-sided further, none far away (pass env.camera to update),
+  //         far: true (with lod) -> version 14, the city: beyond 64 studs the whole set is drawn from cheap shapes (no bevels, 8-sided rounds, coarse curves)
+  //                   and studs beyond 80 are flat discs. Not used where bricks are placed.
   //         lights: false -> no torch point lights (the city keeps one small pool of lights for every plot) }
-  var LOD_FULL = 36, LOD_LOW = 170, SPIN_S = 14;
+  var LOD_FULL = 36, LOD_MID = 80, LOD_LOW = 170, SPIN_S = 14;
+  var BODY_FAR = 64, BODY_NEAR = 56;   // version 14: beyond BODY_FAR studs a whole set is drawn from the cheap shapes, back to full under BODY_NEAR
   var _frus = new THREE.Frustum(), _pm = new THREE.Matrix4(), _wb = new THREE.Box3(), _cp = new THREE.Vector3();
   function buildWorld(pieces, opts) {
     opts = opts || {};
@@ -1253,7 +1305,7 @@ window.BF = window.BF || {};
     var sh = opts.shadows !== undefined ? !!opts.shadows : quality().shadows;
     var tint = null;
     if (opts.tint) { tint = {}; if (Array.isArray(opts.tint)) opts.tint.forEach(function (i) { tint[i] = true; }); else for (var k in opts.tint) if (opts.tint[k]) tint[k] = opts.tint[k]; }
-    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0, spin: opts.spin || null, noHands: opts.noHands || null });
+    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0, far: !!(opts.lod && opts.far), spin: opts.spin || null, noHands: opts.noHands || null });
     B.group.name = 'brickWorld';
     // torch light: halos (one point cloud) + up to 4 point lights placed at the first torches
     var torches = B.dyns.filter(function (d) { return d.type === 'flame'; }), halo = null, lights = [];
@@ -1276,22 +1328,28 @@ window.BF = window.BF || {};
     if (B.chunks) B.chunks.forEach(function (c) { box.union(c.box); });
     if (B.spin) { var sp0 = B.spin.pivot.position, rr = B.spin.radius; box.union(new THREE.Box3(new THREE.Vector3(sp0.x - rr, sp0.y - rr, sp0.z - 1), new THREE.Vector3(sp0.x + rr, sp0.y + rr, sp0.z + 1))); }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
-    var far = false, lodCounts = { full: 0, low: 0, off: 0 };
+    var far = false, lodCounts = { full: 0, low: 0, off: 0 }, bodyLow = false, bodyLod = !!opts.far, MID = opts.far ? LOD_MID : LOD_LOW;   // far-away versions only where asked for (the city)
     function lod(cam) {
       B.group.updateMatrixWorld();
       cam.updateMatrixWorld();
       _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _frus.setFromProjectionMatrix(_pm);
       _cp.setFromMatrixPosition(cam.matrixWorld);
       _wb.copy(box).applyMatrix4(B.group.matrixWorld);
-      far = _wb.isEmpty() ? true : _wb.distanceToPoint(_cp) > 150;
-      lodCounts = { full: 0, low: 0, off: 0 };
+      var dW = _wb.isEmpty() ? Infinity : _wb.distanceToPoint(_cp);
+      far = dW > 150;
+      if (B.lowMeshes.length && bodyLod) {
+        if (!bodyLow && dW > BODY_FAR) bodyLow = true; else if (bodyLow && dW < BODY_NEAR) bodyLow = false;
+        for (var q = 0; q < B.meshes.length; q++) B.meshes[q].visible = !bodyLow;
+        for (q = 0; q < B.lowMeshes.length; q++) B.lowMeshes[q].visible = bodyLow;
+      }
+      lodCounts = { full: 0, low: 0, off: 0, body: bodyLow ? 'low' : 'full' };
       if (!B.chunks) return;
       for (var i = 0; i < B.chunks.length; i++) {
         var c = B.chunks[i];
         _wb.copy(c.box).applyMatrix4(B.group.matrixWorld);
         var d = _wb.distanceToPoint(_cp), vis = _frus.intersectsBox(_wb);
-        c.full.visible = vis && d < LOD_FULL; c.low.visible = vis && d >= LOD_FULL && d < LOD_LOW;
-        if (c.full.visible) lodCounts.full++; else if (c.low.visible) lodCounts.low++; else lodCounts.off++;
+        c.full.visible = vis && d < LOD_FULL; c.low.visible = vis && d >= LOD_FULL && d < MID; c.cap.visible = vis && d >= MID && d < LOD_LOW;
+        if (c.full.visible) lodCounts.full++; else if (c.low.visible || c.cap.visible) lodCounts.low++; else lodCounts.off++;
       }
     }
     // version 8: the sails turn with the walk's own clock (env.spin, seconds; it stops when walk mode stops): one turn in SPIN_S seconds,
@@ -1320,9 +1378,10 @@ window.BF = window.BF || {};
     }
     function dispose() {
       B.meshes.forEach(function (ms) { ms.geometry.dispose(); });
+      B.lowMeshes.forEach(function (ms) { ms.geometry.dispose(); });
       if (B.spin) B.spin.mesh.geometry.dispose();
       if (B.studMesh && B.studMesh.dispose) B.studMesh.dispose();
-      if (B.chunks) B.chunks.forEach(function (c) { c.full.dispose(); c.low.dispose(); });
+      if (B.chunks) B.chunks.forEach(function (c) { c.full.dispose(); c.low.dispose(); c.cap.dispose(); });
       if (halo) halo.geometry.dispose();
       if (B.group.parent) B.group.parent.remove(B.group);
     }
@@ -2361,7 +2420,7 @@ window.BF = window.BF || {};
             var dials = [], noH = null;   // version 13: a clock's placed dials
             if (bS && bS.clock && C3 && C3.clockDials) { try { dials = C3.clockDials(bS, pcs); } catch (e4) { dials = []; } }
             if (dials.length) { noH = {}; dials.forEach(function (d) { noH[d.i] = 1; }); }
-            cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null, noHands: noH });
+            cur.world = buildWorld(pcs, { lod: true, far: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null, noHands: noH });
             if (dials.length) { cur.hands = makeHands(bS, pcs, dials); cur.world.group.add(cur.hands.mesh); }
             cur.world.group.position.set(numOr(e.ox, p.x), (numOr(e.oy, raise)) * ly, numOr(e.oz, p.z));
             setLean(cur.world.group, bS);   // version 9: a leaning set is drawn sheared (the Leaning Tower of Pisa)

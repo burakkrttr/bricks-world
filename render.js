@@ -843,6 +843,45 @@ window.BF = window.BF || {};
     return { parts: parts, studs: topStuds(L, W, H - 0.004) };
   };
 
+  /* --- the clock dial (version 13, Big Ben): a dark square frame with a gold edge that fills its place in the wall, and on both faces the
+     same round white dial: a gold rim, a dark ring, twelve hour marks (twelve o'clock is a double one) and two hands at ten past ten.
+     The hands are marked `hand`: build() leaves them out where the city draws moving ones (makeCity, building.clock).
+     Seen from the front of a face, `right` is +x on the face toward +z and -x on the face toward -z, so both read clockwise. */
+  var DIAL = { face: '#fbf9f0', gold: '#e2b43c', frame: '#262a35', mark: '#23262e', hand: '#1d2a4a', in: 0.2, hourZ: 0.2, minZ: 0.24 };   // in: how deep the frame's face lies in the wall; hourZ, minZ: the hands, out from that face
+  function discZ(cx, cy, z, r, t, hex) { return part(cylY(40), M(cx, cy, z, r, t, r, PI / 2, 0, 0), hex); }
+  // a hand on the face at z (looking toward sd * z): from `tail` behind the centre to `len`, turned `a` clockwise from twelve
+  function handMatrix(cx, cy, z, sd, a, len, tail, w, t) {
+    var mm = new THREE.Matrix4().makeTranslation(cx, cy, z);
+    mm.multiply(new THREE.Matrix4().makeRotationZ(-sd * a));
+    return mm.multiply(new THREE.Matrix4().makeTranslation(0, (len - tail) / 2, 0)).multiply(new THREE.Matrix4().makeScale(w, len + tail, t));
+  }
+  function ringXY() { return cached('ringXY', function () { return nonIdx(new THREE.RingGeometry(0.965, 1, 48)); }); }   // a thin ring of radius 1 facing +z
+  function unitBox() { return cached('unitBox', function () { return nonIdx(new THREE.BoxGeometry(1, 1, 1)); }); }
+  K.dial = function (L, H, W, hex) {
+    var parts = [box(G, 0.004, DIAL.in, L - G, H - 0.004, W - DIAL.in, 0.04, DIAL.frame)], cx = L / 2, cy = H / 2, R = Math.min(L, H) / 2 - 0.2, b = 0.16;
+    [1, -1].forEach(function (sd) {
+      var zf = sd > 0 ? W - DIAL.in : DIAL.in;   // the frame's face; everything else is laid on it, each time far enough out to stay clean from across the city
+      function at(k) { return zf + sd * k; }
+      function bar(x0, y0, x1, y1, hexB) { var za = at(-0.05), zb = at(0.05); parts.push(box(x0, y0, Math.min(za, zb), x1, y1, Math.max(za, zb), 0.02, hexB)); }
+      bar(G + 0.02, G, L - G - 0.02, G + b, DIAL.gold); bar(G + 0.02, H - G - b, L - G - 0.02, H - G, DIAL.gold);   // the square gold edge
+      bar(G + 0.02, G + b, G + 0.02 + b, H - G - b, DIAL.gold); bar(L - G - 0.02 - b, G + b, L - G - 0.02, H - G - b, DIAL.gold);
+      parts.push(discZ(cx, cy, at(0), R, 0.1, DIAL.gold), discZ(cx, cy, at(0.05), R - 0.17, 0.1, DIAL.face),
+        part(ringXY(), M(cx, cy, at(0.145), R * 0.71, R * 0.71, 1, 0, sd > 0 ? 0 : PI, 0), DIAL.mark));
+      for (var i = 0; i < 12; i++) {
+        var a = i * PI / 6, big = i % 3 === 0, r0 = R * 0.75, r1 = R - 0.25, w = big ? 0.2 : 0.12;
+        (i === 0 ? [-0.13, 0.13] : [0]).forEach(function (dx) {
+          var mm = new THREE.Matrix4().makeTranslation(cx, cy, at(0.135)).multiply(new THREE.Matrix4().makeRotationZ(-sd * a)).multiply(new THREE.Matrix4().makeTranslation(dx, (r0 + r1) / 2, 0));
+          parts.push(part(unitBox(), mm.multiply(new THREE.Matrix4().makeScale(i === 0 ? 0.14 : w, r1 - r0, 0.03)), DIAL.mark));
+        });
+      }
+      [[(10 + 10 / 60) / 12 * 2 * PI, 1.45, 0.35, 0.3, DIAL.hourZ], [10 / 60 * 2 * PI, 2.25, 0.5, 0.19, DIAL.minZ]].forEach(function (h) {   // ten past ten
+        var q = part(unitBox(), handMatrix(cx, cy, at(h[4]), sd, h[0], h[1], h[2], h[3], 0.03), DIAL.hand); q.hand = true; parts.push(q);
+      });
+      parts.push(discZ(cx, cy, at(0.14), 0.2, 0.28, DIAL.gold));
+    });
+    return { parts: parts, studs: topStuds(L, W, H - 0.004) };
+  };
+
   /* --- kinds drawn from their real cells (openings, merlons, steps) --- */
   // grid of filled cells in the canonical frame: span along x (length A), thickness along z (T), layers j (n = H in layers)
   function canonGrid(ctx, L, W) {
@@ -1095,7 +1134,8 @@ window.BF = window.BF || {};
       if (tint && tint[i]) { pp = {}; for (var kk in p) pp[kk] = p[kk]; pp.hex = typeof tint[i] === 'string' ? tint[i] : '#f0a020'; }
       var d = kindParts(pp, cellList[i]), pm = d.o.m, into = spinSet && spinSet[i] ? spinB : batches;
       for (j = 0; j < d.parts.length; j++) {
-        var pt = d.parts[j], bt = into[pt.mat] || (into[pt.mat] = new Batch());
+        var pt = d.parts[j]; if (pt.hand && opts.noHands && opts.noHands[i]) continue;   // version 13: the city draws a dial's hands itself (they move)
+        var bt = into[pt.mat] || (into[pt.mat] = new Batch());
         _mm.multiplyMatrices(pm, pt.m);
         bt.add(pt.g, _mm, pt.c);
       }
@@ -1213,7 +1253,7 @@ window.BF = window.BF || {};
     var sh = opts.shadows !== undefined ? !!opts.shadows : quality().shadows;
     var tint = null;
     if (opts.tint) { tint = {}; if (Array.isArray(opts.tint)) opts.tint.forEach(function (i) { tint[i] = true; }); else for (var k in opts.tint) if (opts.tint[k]) tint[k] = opts.tint[k]; }
-    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0, spin: opts.spin || null });
+    var B = build(pieces, { shadows: sh, tint: tint, chunk: opts.lod ? 24 : 0, spin: opts.spin || null, noHands: opts.noHands || null });
     B.group.name = 'brickWorld';
     // torch light: halos (one point cloud) + up to 4 point lights placed at the first torches
     var torches = B.dyns.filter(function (d) { return d.type === 'flame'; }), halo = null, lights = [];
@@ -1926,7 +1966,7 @@ window.BF = window.BF || {};
     var pc = document.createElement('canvas'); pc.width = 430; pc.height = 520; infoPicture(b, pc, img);
     g.drawImage(pc, 40, 60); g.strokeStyle = '#1d2430'; g.lineWidth = 4; g.strokeRect(40, 60, 430, 520);
     // the text column is centred between the picture and the frame, and the title shrinks until it fits
-    var cx = 742, cw = 470;
+    var cx = 742, cw = (b.board && b.board.textW) || 470;   // version 13: a board with long lines may keep them a little further from the post
     g.fillStyle = '#1d2430'; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
     var ts = 78, tt = DL(I, 'title') || DL(b, 'name'); g.font = FW + ts + 'px ' + F;
     while (ts > 40 && g.measureText(tt).width > cw) { ts -= 2; g.font = FW + ts + 'px ' + F; }
@@ -1971,6 +2011,50 @@ window.BF = window.BF || {};
     group.matrix.set(1, a, 0, o.x - a * ln.y0, 0, 1, 0, o.y, 0, c, 1, o.z - c * ln.y0, 0, 0, 0, 1);
     group.matrixWorldNeedsUpdate = true;
     group.userData.lean = { deg: ln.deg, t: ln.t, top: ln.t * (38 - ln.y0) };
+  }
+  /* version 13: the clock. A building with `clock` (Big Ben) shows the player's local time on its placed dials (core.clockDials), in the city
+     only: those dials are built without their fixed hands (build's noHands) and every hand is one instance of one small mesh, turned about
+     its dial's centre at most once a second. One draw call for all of them, nothing is rebuilt; no other set is touched. */
+  var clockFixed = null;   // a fixed time { h, m, s } for tests and pictures, null: the real time
+  function clockAt(h, m, s) { clockFixed = h === null || h === undefined ? null : { h: +h || 0, m: +m || 0, s: +s || 0 }; }
+  function clockNow() { if (clockFixed) return clockFixed; var d = new Date(); return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() }; }
+  function makeHands(b, pieces, dials) {
+    var ck = b.clock, n = dials.length * 2, geo = new THREE.BoxGeometry(1, 1, 1), c = new THREE.Vector3(), i;
+    var mat = new THREE.MeshPhongMaterial({ color: DIAL.hand, shininess: 40, specular: 0x222222 });
+    var mesh = new THREE.InstancedMesh(geo, mat, n), last = '', angles = null, mm = new THREE.Matrix4();
+    // one sphere round all the dials, so the hands are left out when the clock is out of sight (r128 culls by the geometry's own sphere)
+    var box = new THREE.Box3(), ly = LYv();
+    dials.forEach(function (d) { box.expandByPoint(c.set(d.x, d.y * ly, d.z)); });
+    geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); geo.boundingSphere.radius += 3.5;
+    mesh.name = 'clockHands'; mesh.castShadow = false; mesh.receiveShadow = false;
+    var frames = dials.map(function (d) {   // the dial's own frame, and which of its two faces looks outward
+      var o = orient(pieces[d.i]), e = o.m.elements;
+      return { o: o, sd: e[8] * d.nx + e[10] * d.nz > 0 ? 1 : -1 };
+    });
+    function update() {
+      var t = clockNow(), key = t.h + ':' + t.m + ':' + t.s; if (key === last) return false;
+      last = key; angles = core().clockAngles(t.h, t.m, t.s);
+      frames.forEach(function (f, k) {
+        [['hour', DIAL.hourZ], ['minute', DIAL.minZ]].forEach(function (q, j) {
+          var H = ck[q[0]], z = f.sd > 0 ? f.o.W - DIAL.in + q[1] : DIAL.in - q[1];
+          mm.multiplyMatrices(f.o.m, handMatrix(f.o.L / 2, f.o.H / 2, z, f.sd, angles[q[0]], H.len, H.tail, H.w, 0.03));
+          mesh.setMatrixAt(k * 2 + j, mm);
+        });
+      });
+      mesh.instanceMatrix.needsUpdate = true; return true;
+    }
+    update();
+    return { mesh: mesh, update: update, dispose: function () { geo.dispose(); mat.dispose(); if (mesh.dispose) mesh.dispose(); if (mesh.parent) mesh.parent.remove(mesh); },
+      // for tests: the time shown, the angles, and per dial the way it faces and where the tip of each hand really is (city studs / units)
+      info: function () {
+        mesh.updateMatrixWorld(true); var out = [];
+        dials.forEach(function (d, k) {
+          function tip(j) { mesh.getMatrixAt(k * 2 + j, mm); var v = new THREE.Vector3(0, 0.5, 0).applyMatrix4(mm).applyMatrix4(mesh.matrixWorld); return [v.x, v.y, v.z]; }
+          var v0 = new THREE.Vector3(d.x, d.y * ly, d.z).applyMatrix4(mesh.matrixWorld);
+          out.push({ n: [d.nx, d.nz], centre: [v0.x, v0.y, v0.z], hour: tip(0), minute: tip(1) });
+        });
+        return { time: last, angles: angles, dials: out };
+      } };
   }
   function makeCity(state, opts) {
     opts = opts || {};
@@ -2267,13 +2351,18 @@ window.BF = window.BF || {};
         var pcs = e && Array.isArray(e.pieces) ? e.pieces : [], hsh = pcs.length ? pieceHash(pcs) : 0;
         if (hsh !== cur.hash) {
           changed = true;
+          if (cur.hands) { cur.hands.dispose(); cur.hands = null; }
           if (cur.world) { cur.world.dispose(); cur.world = null; }
           cur.cover = null;
           if (pcs.length) {
             var raise = plotRaise(p);
             var bS = buildingFor(p.set), spn = null, C3 = core();
             if (bS && bS.spin && C3 && C3.spinPieces) { try { spn = C3.spinPieces(bS, pcs); } catch (e3) { spn = null; } }
-            cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null });
+            var dials = [], noH = null;   // version 13: a clock's placed dials
+            if (bS && bS.clock && C3 && C3.clockDials) { try { dials = C3.clockDials(bS, pcs); } catch (e4) { dials = []; } }
+            if (dials.length) { noH = {}; dials.forEach(function (d) { noH[d.i] = 1; }); }
+            cur.world = buildWorld(pcs, { lod: true, lights: false, shadows: sh, spin: spn ? { idx: spn.idx, pivot: [spn.x, spn.y * ly, spn.z] } : null, noHands: noH });
+            if (dials.length) { cur.hands = makeHands(bS, pcs, dials); cur.world.group.add(cur.hands.mesh); }
             cur.world.group.position.set(numOr(e.ox, p.x), (numOr(e.oy, raise)) * ly, numOr(e.oz, p.z));
             setLean(cur.world.group, bS);   // version 9: a leaning set is drawn sheared (the Leaning Tower of Pisa)
             cur.world.group.name = 'plot:' + p.id;
@@ -2551,7 +2640,7 @@ window.BF = window.BF || {};
       var night = envNight(env), cam = env.camera || null;
       var fx, fz;
       if (env.focus) { fx = env.focus.x; fz = env.focus.z; } else if (cam) { cam.updateMatrixWorld(); _c.setFromMatrixPosition(cam.matrixWorld); fx = _c.x; fz = _c.z; }
-      for (var id in plots) if (plots[id].world) plots[id].world.update(t, { night: night, camera: cam, spin: env.spin });
+      for (var id in plots) if (plots[id].world) { plots[id].world.update(t, { night: night, camera: cam, spin: env.spin }); if (plots[id].hands) plots[id].hands.update(); }
       updateVehicles(t, night, cam);
       if (fx !== undefined && (!lastFocus || Math.hypot(fx - lastFocus[0], fz - lastFocus[1]) > 3)) { refillStuds(fx, fz); lastFocus = [fx, fz]; }
       if (water) { tex.water.offset.set((t * 0.012) % 1, (Math.sin(t * 0.3) * 0.02) % 1); }
@@ -2578,7 +2667,7 @@ window.BF = window.BF || {};
       }
     }
     function dispose() {
-      for (var id in plots) { if (plots[id].world) plots[id].world.dispose(); if (plots[id].sign) disposeSign(plots[id].sign); }
+      for (var id in plots) { if (plots[id].hands) plots[id].hands.dispose(); if (plots[id].world) plots[id].world.dispose(); if (plots[id].sign) disposeSign(plots[id].sign); }
       for (var vid in vehicles) disposeVehicle(vehicles[vid]);
       pools.forEach(function (q) { if (q) q.dispose(); });
       own.forEach(function (o) { try { o.dispose(); } catch (e) {} });
@@ -2586,8 +2675,9 @@ window.BF = window.BF || {};
     }
     function stats() {
       var n = 0, b = 0, sp = null; for (var id in plots) if (plots[id].world) { n++; b += plots[id].world.studCount; var s2 = plots[id].world.spinning && plots[id].world.spinning(); if (s2) sp = { plot: id, angle: s2.angle, pieces: s2.pieces }; }
+      var ckI = null; for (var id5 in plots) if (plots[id5].hands) { ckI = plots[id5].hands.info(); ckI.plot = id5; }
       var ln = null; for (var id2 in plots) if (plots[id2].world && plots[id2].world.group.userData.lean) ln = { plot: id2, deg: plots[id2].world.group.userData.lean.deg, shear: plots[id2].world.group.userData.lean.t, top: plots[id2].world.group.userData.lean.top };
-      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees, spin: sp, lean: ln };
+      return { plotsWithBricks: n, buildMs: buildMs, lamps: lamps.length, trees: trees, spin: sp, lean: ln, clock: ckI };
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
@@ -2886,6 +2976,11 @@ window.BF = window.BF || {};
      A bird's-eye picture of the whole city for the home screen, drawn with the shared offscreen renderer. One canvas per size, kept and returned
      again; it is redrawn (in place) only when some set's pieces or the day/night setting changed. */
   var cpic = { city: null, byKey: {} };
+  // does any set of the city have a clock dial in its place (so its picture changes with the time)?
+  function clockShown(state) {
+    var C = core(); if (!C || !C.clockDials || !C.cityPieces) return false;
+    try { return C.cityPieces(state).some(function (e) { return e.building.clock && C.clockDials(e.building, e.pieces).length > 0; }); } catch (e) { return false; }
+  }
   function cityPicture(state, w, h) {
     w = Math.max(16, w | 0 || 640); h = Math.max(16, h | 0 || 400);
     var CY = cityDef(), sizeKey = w + 'x' + h;
@@ -2897,6 +2992,7 @@ window.BF = window.BF || {};
     sig += night ? 'n' : 'd';
     sig += langNow();
     try { sig += JSON.stringify(state && state.vehicles || null); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere
+    if (clockShown(state)) { var ct = clockNow(); sig += 'c' + ct.h + ':' + ct.m; }   // version 13: a placed clock dial shows the time
     if (entry.sig === sig) return entry.cv;
     var rig = modelRig(), ctx = entry.cv.getContext('2d');
     if (!CY || !rig.ok) {
@@ -2943,7 +3039,7 @@ window.BF = window.BF || {};
     infoPicture: infoPicture,
     buildWorld: buildWorld, makePiece: makePiece, drawIcon: drawIcon, makeGround: makeGround, makeSky: makeSky,
     setQuality: setQuality, quality: quality, modelPicture: modelPicture,
-    makeCity: makeCity, cityPicture: cityPicture, leanOf: leanOf, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
+    makeCity: makeCity, cityPicture: cityPicture, clockShown: clockShown, _clockAt: clockAt, leanOf: leanOf, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
     _autoDown: _autoDown, _cellsOf: cellsOf, _colorHex: colorHex, _studGeometry: studGeometry, _chamferBox: chamferBox, _mats: mats, _gateInfo: gateInfo
   };
 })();

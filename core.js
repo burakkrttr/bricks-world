@@ -138,7 +138,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 11 (the owner's addition): the car's number plate, printed
     numplate: K('numplate', 'Number plate', 'Details', [[1,3,2]], 4, false, true,
       'A 1 x 2 brick with a printed number plate, 06 BK 06, on the side it faces: one for the front of the car and one for the back.',
-      'full box; the face toward r carries a Turkish number plate print (white plate, black "06 BK 06", a blue strip with "TR" at its left)')
+      'full box; the face toward r carries a Turkish number plate print (white plate, black "06 BK 06", a blue strip with "TR" at its left)'),
+    // version 13 (Big Ben): one new kind
+    dial: K('dial', 'Clock dial', 'Arches and windows', [[6,18,1]], 2, false, false,
+      'A big round clock face in a dark frame with gold. It stands in a wall like a window.',
+      'full box; both big faces carry the same dial: a white disc with a gold rim and hour marks in a dark square frame with a gold edge; looks the same turned twice. Its two hands (ten past ten) are parts marked `hand`: the city leaves them out and draws moving ones (building.clock)')
   };
   // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
   // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
@@ -220,7 +224,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'screen', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel', 'steer', 'tyre', 'numplate'];   // version 11: screen, steer, tyre, numplate
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'dial', 'screen', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel', 'steer', 'tyre', 'numplate'];   // version 11: screen, steer, tyre, numplate
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -2732,6 +2736,230 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
+  /* ================= Big Ben, the Elizabeth Tower (version 13) =================
+     A 16 x 20 plate: a paved 16 x 16 square with the tower in its middle and a strip in front with the path (x 6..9) to the street.
+     The tower's axis is the stud corner (8, 8). Seen from above (ring cells, one stud thick):
+       the base     x, z 3..12 (10 wide): a low plinth and round buttresses under a string course
+       the shaft    x, z 4..11 (8 wide): between two bands of bricks, tall round columns and tall dark window strips, the same on all four sides
+       the head     x, z 3..12 (10 wide), on corbels (slopes upside down): the clock stage with a dial standing in each wall, and the belfry
+     Layers: square 0; base 1..15 (door 1x4x5), string course 16; band 17..19, windows 20..31, band 32..34, windows 35..46, a dark plate 47,
+     corbels 48..50; the clock room's floor 51, clock stage 52..69; the belfry's floor 70, belfry 71..85 (columns 9, arches 6); cornice 86;
+     the roof 87..113: two rings of steep roof with small spires on the corners, the lantern, the point and the gold finial (38 bricks).
+     Inside: a spiral stair round a 2 x 2 core in the 6 x 6 room (x, z 5..10): landings of 4 x 4 plates, one per quarter turn and six layers
+     apart, a brick step in every corner between them; a straight flight through the clock room's floor (level 52), and Galata's straight run
+     of two flights along the west wall up to the belfry (level 71).
+     building.clock: the city and walk mode draw moving hands on the placed dials (render.js); everywhere else the dials show ten past ten. */
+  function makeBigben(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_BODY = 4, C_TRIM = 13, C_DARKb = 3, C_IRON = 8, C_ROOFb = 8, C_GOLD = 11, C_PAVE = 2, C_PATHb = 1, C_STEP = 2, C_LEAF = 9;
+    var CX = 8, CZ = 8;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('bigben: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) {
+      r = r | 0; var s = orientSize(k, base, r);
+      return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u | 0, c: c };
+    }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) {
+      var idx = list.map(function (p) { P.push(p); return P.length - 1; });
+      cur.steps.push({ title: title, pieces: idx });
+    }
+    // the four sides one after the other: f(side) gives a side's pieces; the back half (north, west) and the front half (south, east)
+    function halves(title, list) {
+      var back = list.filter(function (q) { return half(q); }), front = list.filter(function (q) { return !half(q); });
+      step(title + ', back half', back); step(title + ', front half', front);
+    }
+    function half(q) { var dx = q.x + q.sx / 2 - CX, dz = q.z + q.sz / 2 - CZ; return dx + dz < -1e-9 || (Math.abs(dx + dz) < 1e-9 && dx < 0); }
+    // a ring of plates two studs wide whose outer square starts at o and is w wide
+    function ang(q) { return Math.atan2(q.z + q.sz / 2 - CZ, q.x + q.sx / 2 - CX); }
+    function steps(title, list, max) {   // a longer list in equal steps of at most `max` pieces
+      var n = Math.ceil(list.length / max), k = 0;
+      for (var i = 0; i < n; i++) { var m = Math.round(list.length * (i + 1) / n); step(title + ' (' + (i + 1) + ' of ' + n + ')', list.slice(k, m)); k = m; }
+    }
+    function ringPlates(o, w, y, c) { return [box('plate', o, y, o, w, 1, 2, c), box('plate', o, y, o + w - 2, w, 1, 2, c), box('plate', o, y, o + 2, 2, 1, w - 4, c), box('plate', o + w - 2, y, o + 2, 2, 1, w - 4, c)]; }
+    // one course of the shaft's wall (8 wide, one stud thick), bonded: the joints and the corners alternate from course to course.
+    // door: the ground floor's courses leave the doorway (x 6..9 of the south wall) open
+    function course(y, m, c, door) {
+      var a = m % 2 === 0, u = a ? 4 : 5, l = a ? 4 : 3, v = a ? 5 : 4, n = a ? 3 : 4, out = [];
+      out.push(box('brick', u, y, 4, l, 3, 1, c), box('brick', 8, y, 4, l, 3, 1, c));
+      [4, 11].forEach(function (x) { out.push(box('brick', x, y, v, 1, 3, n, c), box('brick', x, y, 8, 1, 3, n, c)); });
+      if (door) out.push(box('brick', u, y, 11, a ? 2 : 1, 3, 1, c), box('brick', 10, y, 11, a ? 2 : 1, 3, 1, c));
+      else out.push(box('brick', u, y, 11, l, 3, 1, c), box('brick', 8, y, 11, l, 3, 1, c));
+      return out;
+    }
+    // one storey (12 layers) of the shaft from layer y; each side: stone column, dark strip, stone column, window strip, stone column,
+    // dark strip, stone column (the corner columns are shared by two sides); a dark strip is two shorter dark columns
+    function storey(y, title) {
+      var win = [], st = [], dk = [];
+      win.push(box('window', 7, y, 4, 2, 12, 1, C_DARKb), box('window', 4, y, 7, 1, 12, 2, C_DARKb), box('window', 11, y, 7, 1, 12, 2, C_DARKb), box('window', 7, y, 11, 2, 12, 1, C_DARKb));
+      step(title + ': four window strips', win);
+      [4, 6, 9, 11].forEach(function (a) { [4, 6, 9, 11].forEach(function (b) { if (a === 4 || a === 11 || b === 4 || b === 11) st.push(box('column', a, y, b, 1, 12, 1, C_BODY)); }); });
+      [5, 10].forEach(function (a) { [y, y + 6].forEach(function (h) { dk.push(box('column', a, h, 4, 1, 6, 1, C_DARKb), box('column', 4, h, a, 1, 6, 1, C_DARKb), box('column', 11, h, a, 1, 6, 1, C_DARKb), box('column', a, h, 11, 1, 6, 1, C_DARKb)); }); });
+      halves(title + ': stone columns', st); halves(title + ': dark strips', dk);
+    }
+    /* ---- the spiral: landing n (a 4 x 4 plate whose top is at level t) over the quarter q (0 north-west, 1 north-east, 2 south-east,
+       3 south-west), carried by an arm of the core on the side where the walker arrives ---- */
+    var QP = [[5, 5], [7, 5], [7, 7], [5, 7]], QA = [[5, 7, 4, 2], [7, 5, 2, 4], [7, 7, 4, 2], [7, 7, 2, 4]], QC = [[5, 5], [9, 5], [9, 9], [5, 9]];
+    // two steps: the landing below with the first plate of the next arm; then the step in its corner, and the arm's brick and second plate
+    function spiral(n, title) {
+      var q = n % 4, t = 4 + 6 * n, a = QA[q], pq = (n + 3) % 4;
+      step(title, [box('plate', QP[pq][0], t - 7, QP[pq][1], 4, 1, 4, C_STEP), box('plate', a[0], t - 6, a[1], a[2], 1, a[3], C_STEP)]);
+      step(title + ': the corner step', [box('brick', QC[pq][0], t - 6, QC[pq][1], 2, 3, 2, C_STEP), box('brick', a[0], t - 5, a[1], a[2], 3, a[3], C_STEP), box('plate', a[0], t - 2, a[1], a[2], 1, a[3], C_STEP)]);
+    }
+
+    /* ================= 1: the square ================= */
+    chapter('The square');
+    step('Two big paving plates', [box('plate', 0, 0, 0, 16, 1, 8, C_PAVE), box('plate', 0, 0, 8, 16, 1, 8, C_PAVE)]);
+    step('The front strip and the path', [box('plate', 0, 0, 16, 6, 1, 2, C_PAVE), box('plate', 0, 0, 18, 6, 1, 2, C_PAVE), box('plate', 10, 0, 16, 6, 1, 2, C_PAVE), box('plate', 10, 0, 18, 6, 1, 2, C_PAVE), box('plate', 6, 0, 16, 4, 1, 4, C_PATHb)]);
+    step('Smooth tiles for the path', [14, 16, 18].reduce(function (l, z) { return l.concat([box('tile', 6, 1, z, 2, 1, 2, C_PATHb), box('tile', 8, 1, z, 2, 1, 2, C_PATHb)]); }, []));
+    function rail(x, z, dx) { return box('fence', x, 1, z, dx, 6, dx === 4 ? 1 : 4, C_IRON); }
+    step('Two gate posts of stone', [5, 10].reduce(function (l, x) { return l.concat([box('brick', x, 1, 19, 1, 3, 1, C_TRIM), box('brick', x, 4, 19, 1, 3, 1, C_TRIM), box('shield', x, 7, 19, 1, 3, 1, C_TRIM)]); }, []));
+    step('Railings at the front', [rail(1, 19, 4), rail(11, 19, 4), box('column', 0, 1, 19, 1, 6, 1, C_IRON), box('column', 15, 1, 19, 1, 6, 1, C_IRON)]);
+    step('Railings on the west side', [rail(0, 3, 1), rail(0, 7, 1), rail(0, 11, 1), rail(0, 15, 1)]);
+    step('Railings on the east side', [rail(15, 3, 1), rail(15, 7, 1), rail(15, 11, 1), rail(15, 15, 1)]);
+    step('Railings at the back', [rail(0, 0, 4), rail(4, 0, 4), rail(8, 0, 4), rail(12, 0, 4)]);
+
+    var lp = [[1, 1], [14, 1], [1, 17], [14, 17]];
+    step('Four lamp posts', lp.map(function (q) { return box('column', q[0], 1, q[1], 1, 9, 1, C_IRON); }));
+    step('Their lamps', lp.map(function (q) { return box('brick', q[0], 10, q[1], 1, 3, 1, C_GOLD); }).concat(lp.map(function (q) { return box('plate', q[0], 13, q[1], 1, 1, 1, C_IRON); })));
+    step('Six round bushes', [[1, 14], [3, 17], [11, 17], [13, 14], [1, 8], [13, 8]].map(function (q) { return box('cone', q[0], 1, q[1], 2, 6, 2, C_LEAF); }));
+
+    /* ================= 2: the stone base ================= */
+    chapter('The stone base');
+    step('The doorway and a first stair plate', [box('door', 6, 1, 11, 4, 15, 1, C_DARKb), box('plate', 5, 1, 7, 4, 1, 2, C_STEP)]);
+    step('The base, course 1', course(1, 0, C_BODY, true));
+    step('The plinth in front, and a second stair plate', [box('brick', 3, 1, 12, 3, 3, 1, C_TRIM), box('brick', 10, 1, 12, 3, 3, 1, C_TRIM), box('plate', 5, 2, 7, 4, 1, 2, C_STEP)]);
+    step('The plinth round the back', [box('brick', 3, 1, 3, 8, 3, 1, C_TRIM), box('brick', 11, 1, 3, 2, 3, 1, C_TRIM), box('brick', 3, 1, 4, 1, 3, 8, C_TRIM), box('brick', 12, 1, 4, 1, 3, 8, C_TRIM)]);
+    spiral(1, 'Spiral stair, first landing');
+    [1, 2].forEach(function (m) { step('The base, course ' + (m + 1), course(1 + 3 * m, m, C_BODY, true)); });
+    spiral(2, 'Spiral stair, second landing');
+    [3, 4].forEach(function (m) { step('The base, course ' + (m + 1), course(1 + 3 * m, m, C_BODY, true)); });
+    var bt = [];
+    [3, 5, 7, 8, 10, 12].forEach(function (a) {
+      bt.push(box('column', a, 4, 3, 1, 12, 1, C_TRIM)); if (a !== 7 && a !== 8) bt.push(box('column', a, 4, 12, 1, 12, 1, C_TRIM));
+      if (a !== 3 && a !== 12) bt.push(box('column', 3, 4, a, 1, 12, 1, C_TRIM), box('column', 12, 4, a, 1, 12, 1, C_TRIM));
+    });
+    steps('Round buttresses', bt.sort(function (p, q) { return ang(p) - ang(q); }), 6);
+    step('A string course over the base', ringPlates(3, 10, 16, C_TRIM));
+    step('Two lanterns beside the door', [pc('torch', 5, 10, 13, [1, 3, 1], 1, 0), pc('torch', 10, 10, 13, [1, 3, 1], 1, 0)]);
+
+    /* ================= 3, 4: the shaft ================= */
+    chapter('The lower shaft');
+    step('A band of bricks', course(17, 0, C_BODY));
+    var bm = [];
+    [3, 6, 9, 12].forEach(function (a) { bm.push(box('shield', a, 17, 3, 1, 3, 1, C_BODY), box('shield', a, 17, 12, 1, 3, 1, C_BODY)); });
+    [6, 9].forEach(function (a) { bm.push(box('shield', 3, 17, a, 1, 3, 1, C_BODY), box('shield', 12, 17, a, 1, 3, 1, C_BODY)); });
+    halves('Small battlements on the base', bm);
+    spiral(3, 'Spiral stair, third landing');
+    spiral(4, 'Spiral stair, fourth landing');
+    storey(20, 'The lower shaft');
+    chapter('The upper shaft');
+    spiral(5, 'Spiral stair, fifth landing');
+    step('Spiral stair: the last landing', [box('plate', 7, 33, 5, 4, 1, 4, C_STEP), box('plate', 9, 34, 5, 2, 1, 4, C_STEP)]);
+    var bd = course(32, 1, C_BODY);
+    step('A band over the windows, and a plate on the landing', bd.filter(half).concat([box('plate', 9, 35, 5, 2, 1, 4, C_STEP)]));
+    step('The rest of the band, and a long plate', bd.filter(function (q) { return !half(q); }).concat([box('plate', 9, 36, 5, 2, 1, 6, C_STEP)]));
+    step('The flight up to the clock room', [pc('stair', 9, 37, 7, [3, 9, 2], 1, C_STEP), box('column', 9, 37, 10, 1, 12, 1, C_STEP), box('column', 10, 37, 10, 1, 12, 1, C_STEP)]);
+    storey(35, 'The upper shaft');
+    step('A dark line round the top of the shaft', [box('plate', 4, 47, 4, 8, 1, 1, C_DARKb), box('plate', 4, 47, 5, 1, 1, 6, C_DARKb), box('plate', 11, 47, 5, 1, 1, 6, C_DARKb), box('plate', 4, 47, 11, 8, 1, 1, C_DARKb)]);
+    var cb = [];
+    [4, 6, 8, 10].forEach(function (a) { cb.push(pc('slope', a, 48, 3, [2, 3, 2], 3, C_BODY, 1), pc('slope', a, 48, 11, [2, 3, 2], 1, C_BODY, 1)); });
+    [5, 7, 9].forEach(function (a) { cb.push(pc('slope', 3, 48, a, [2, 3, 2], 2, C_BODY, 1), pc('slope', 11, 48, a, [2, 3, 2], 0, C_BODY, 1)); });
+    halves('Corbels under the clock', cb);
+
+    /* ================= 5: the clock ================= */
+    chapter('The clock');
+    step('The floor of the clock room', [box('plate', 3, 51, 3, 2, 1, 10, C_TRIM), box('plate', 5, 51, 3, 2, 1, 10, C_TRIM), box('plate', 7, 51, 3, 2, 1, 10, C_TRIM), box('plate', 11, 51, 3, 2, 1, 10, C_TRIM)]);
+    step('Two small plates beside the stairs', [box('plate', 9, 51, 3, 2, 1, 2, C_TRIM), box('plate', 9, 51, 11, 2, 1, 2, C_TRIM)]);
+    function brk(y) { return box('brick', 4, y, 9, 2, 3, 3, C_STEP); }
+    step('Stairs to the belfry: the first flight', [pc('stair', 4, 52, 6, [3, 9, 2], 1, C_STEP), brk(52), brk(55)]);
+    step('Stairs to the belfry: the second flight', [brk(58), pc('stair', 4, 61, 9, [3, 9, 2], 1, C_STEP)]);
+    step('The clock faces to the north and west', [box('dial', 5, 52, 3, 6, 18, 1, 0), box('dial', 3, 52, 5, 1, 18, 6, 0)]);
+    step('The clock faces to the south and east', [box('dial', 5, 52, 12, 6, 18, 1, 0), box('dial', 12, 52, 5, 1, 18, 6, 0)]);
+    [[3, 3, 4, 3, 3, 4, 'north-west'], [12, 3, 11, 3, 12, 4, 'north-east'], [3, 12, 4, 12, 3, 11, 'south-west'], [12, 12, 11, 12, 12, 11, 'south-east']].forEach(function (q) {
+      var l = []; [52, 61].forEach(function (y) { for (var i = 0; i < 6; i += 2) l.push(box('column', q[i], y, q[i + 1], 1, 9, 1, C_BODY)); });
+      step('Columns at the ' + q[6] + ' corner', l);
+    });
+
+    /* ================= 6: the belfry ================= */
+    chapter('The belfry');
+    // the opening over the stairs is x 4..6 (one stud wider than the flight, so nobody's shoulder catches on the floor's edge)
+    step('The edge of the belfry floor', [box('plate', 3, 70, 3, 1, 1, 8, C_TRIM), box('plate', 3, 70, 11, 1, 1, 2, C_TRIM)]);
+    step('The floor beside the stairs', [box('plate', 4, 70, 3, 3, 1, 2, C_TRIM), box('plate', 4, 70, 12, 3, 1, 1, C_TRIM)]);
+    step('The floor of the belfry', [box('plate', 7, 70, 3, 2, 1, 10, C_TRIM), box('plate', 9, 70, 3, 2, 1, 10, C_TRIM), box('plate', 11, 70, 3, 2, 1, 10, C_TRIM)]);
+    step('The great bell', [box('brick', 8, 71, 7, 2, 3, 2, C_DARKb), box('cone', 8, 74, 7, 2, 6, 2, C_GOLD)]);
+    var sides = [['north', function (a, k, y, h) { return box(k, a, y, 3, k === 'column' ? 1 : k === 'fence' ? 2 : 4, h, 1, k === 'fence' ? C_DARKb : C_BODY); }],
+      ['west', function (a, k, y, h) { return box(k, 3, y, a, 1, h, k === 'column' ? 1 : k === 'fence' ? 2 : 4, k === 'fence' ? C_DARKb : C_BODY); }],
+      ['east', function (a, k, y, h) { return box(k, 12, y, a, 1, h, k === 'column' ? 1 : k === 'fence' ? 2 : 4, k === 'fence' ? C_DARKb : C_BODY); }],
+      ['south', function (a, k, y, h) { return box(k, a, y, 12, k === 'column' ? 1 : k === 'fence' ? 2 : 4, h, 1, k === 'fence' ? C_DARKb : C_BODY); }]];
+    sides.forEach(function (S) { step('The belfry, ' + S[0] + ' side: columns and railings', [4, 7, 8, 11].map(function (a) { return S[1](a, 'column', 71, 9); }).concat([5, 9].map(function (a) { return S[1](a, 'fence', 71, 6); }))); });
+    step('The belfry: four corner posts', [[3, 3], [12, 3], [3, 12], [12, 12]].map(function (q) { return box('column', q[0], 71, q[1], 1, 15, 1, C_BODY); }));
+    var ar = []; sides.forEach(function (S) { ar.push(S[1](4, 'arch', 80, 6), S[1](8, 'arch', 80, 6)); });
+    halves('The arches of the belfry', ar);
+
+    /* ================= 7: the roof ================= */
+    chapter('The roof');
+    // the cornice: four plates of one part, each lying over one corner and running on along the next side
+    step('The golden cornice', [box('plate', 3, 86, 3, 8, 1, 2, C_GOLD), box('plate', 11, 86, 3, 2, 1, 8, C_GOLD), box('plate', 5, 86, 11, 8, 1, 2, C_GOLD), box('plate', 3, 86, 5, 2, 1, 8, C_GOLD)]);
+    // a square ring of steep roof pieces that lean outward, with a small spire on every corner
+    function corners(o, w, y) { return [[o, o], [o + w - 2, o], [o, o + w - 2], [o + w - 2, o + w - 2]].map(function (q) { return box('cone', q[0], y, q[1], 2, 6, 2, C_ROOFb); }); }
+    var r1 = [];
+    [5, 7, 9].forEach(function (a) { r1.push(pc('slope', a, 87, 3, [2, 3, 2], 3, C_ROOFb), pc('slope', 3, 87, a, [2, 3, 2], 2, C_ROOFb), pc('slope', 11, 87, a, [2, 3, 2], 0, C_ROOFb), pc('slope', a, 87, 11, [2, 3, 2], 1, C_ROOFb)); });
+    halves('The lower roof', r1);
+    step('Small spires on the corners', corners(3, 10, 87));
+    step('The floor of the lantern', [box('plate', 4, 90, 5, 1, 1, 6, C_GOLD), box('plate', 11, 90, 5, 1, 1, 6, C_GOLD), box('plate', 5, 90, 4, 6, 1, 8, C_GOLD)]);
+    var ln = [];
+    [5, 7, 8, 10].forEach(function (a) { [5, 7, 8, 10].forEach(function (b) { if (a === 5 || a === 10 || b === 5 || b === 10) ln.push(box('column', a, 91, b, 1, 3, 1, C_BODY)); }); });
+    halves('The lantern', ln);
+    step('The roof of the lantern', [box('plate', 5, 94, 5, 6, 1, 2, C_ROOFb), box('plate', 5, 94, 10, 6, 1, 1, C_ROOFb), box('plate', 5, 94, 7, 6, 1, 1, C_ROOFb), box('plate', 5, 94, 8, 6, 1, 2, C_ROOFb)]);
+    step('The upper roof', [pc('roof', 7, 95, 5, [2, 6, 2], 3, C_ROOFb), pc('roof', 5, 95, 7, [2, 6, 2], 2, C_ROOFb), pc('roof', 9, 95, 7, [2, 6, 2], 0, C_ROOFb), pc('roof', 7, 95, 9, [2, 6, 2], 1, C_ROOFb)]);
+    step('Four more small spires', corners(5, 6, 95));
+    step('The point of the roof and the gold finial', [box('cone', 6, 101, 6, 4, 9, 4, C_ROOFb), box('spire', 7, 107, 7, 2, 6, 2, C_GOLD)]);
+    if (opt.raw) return { P: P, chapters: chapters };
+
+    var minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9, maxy = 0;
+    P.forEach(function (p) {
+      maxy = Math.max(maxy, p.y + p.sy); if (p.y < 1 || p.k === 'tile' || p.z > 12 || p.y + p.sy < 4) return;
+      minx = Math.min(minx, p.x); maxx = Math.max(maxx, p.x + p.sx); minz = Math.min(minz, p.z); maxz = Math.max(maxz, p.z + p.sz);
+    });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    return {
+      id: 'bigben', name: 'Big Ben',
+      blurb: 'The clock tower of London: a slim stone shaft with tall window strips, four great white dials, an open belfry and a steep dark roof with a gold tip.',
+      size: { x: maxx - minx, z: maxz - minz, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: minx, y: 0, z: minz },
+      gate: { x0: 7, x1: 8, z0: 11, z1: 11, side: 'south', spawnZ: 18.5, spawnY: 2 },
+      stepCount: nSteps,
+      plate: { w: 16, d: 20 }, icon: 'dial', difficulty: 2, properName: true,
+      tower: { cx: CX, cz: CZ, ground: 1, clockRoom: 52, belfry: 71, landings: [4, 10, 16, 22, 28, 34], cornice: 86 },
+      // version 13: hands that show the player's local time on the placed dials, in the city and in walk mode only: the axis the dials face
+      // away from (studs), the dials' kind, and per hand: length from the centre, tail behind it, width (studs)
+      clock: { x: CX, z: CZ, kind: 'dial', hour: { len: 1.45, tail: 0.35, w: 0.3 }, minute: { len: 2.25, tail: 0.5, w: 0.19 } },
+      board: { city: true, x: 217.3, z: 122.7, yaw: 0, textW: 440 },   // city studs: on the grass at the edge of the main street, just west of the path (a tree stands behind its west end)
+      info: {
+        title: 'Big Ben', subtitle: 'London · England, United Kingdom',
+        photo: null, photoCredit: '',
+        facts: [['Where', 'At the north end of the Palace of Westminster, by the River Thames'], ['Built', '1843 to 1859'], ['Height', 'About 96 m']],
+        text: [
+          'Big Ben is the name most people give to the great clock tower of the Palace of Westminster, where the British Parliament meets. Strictly, Big Ben is the nickname of the largest bell inside it. The tower itself was called the Clock Tower until 2012, when it was renamed the Elizabeth Tower for the Diamond Jubilee of Queen Elizabeth II.',
+          'The old palace burned down in 1834. The new one was designed by Charles Barry, and the clock tower was drawn by Augustus Pugin in the Gothic Revival style. The clock started on 31 May 1859, and the great bell first struck the hours that July.',
+          'Each of the four dials is about seven metres across and made of hundreds of pieces of white glass. The minute hands are more than four metres long. The clock is famous for keeping good time: its pendulum is adjusted by adding or taking away old penny coins.',
+          'The great bell weighs more than thirteen tonnes. It cracked soon after it was first rung, so it was turned to be struck in another place and given a lighter hammer; it has sounded with a slightly different note ever since. Four smaller bells play the quarter chimes.',
+          'From 2017 to 2022 the tower had the biggest repair in its history, and the clock hands and dial frames were painted in their original Prussian blue again. The Palace of Westminster has been a UNESCO World Heritage Site since 1987.'
+        ],
+        sources: ['Wikipedia: Big Ben', 'UK Parliament: Elizabeth Tower and Big Ben', 'UNESCO World Heritage Centre: Palace of Westminster and Westminster Abbey']
+      }
+    };
+  }
+
   /* ================= the fishing boat (version 10): the first vehicle =================
      A 24 x 24 plate: a grey slipway (two plates across the middle, z 8..15) with a wooden cradle on it; the boat lies on the cradle,
      20 studs long (x 2..21, the bow toward +x, east, toward the sea in the city) and 8 wide (z 8..15).
@@ -2895,7 +3123,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat(), makeCar()];
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat(), makeCar(), makeBigben()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -2995,6 +3223,27 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     if (!gotHub || !sails) return null;
     var s = building.spin;
     return { x: s.x + d[0], y: s.y, z: s.z + d[1], axis: s.axis || 'z', idx: idx };
+  }
+  /* version 13: the dials that show the time in the city and in walk mode. A building with `clock` names the axis its dials face away from
+     (x, z in studs), the kind of its dials and the size of the hands. Only placed dials that are where the booklet puts them (the whole
+     build shifted as buildShift finds it) get hands. -> [{ i (index into pieces), x, y (layers), z: the dial's centre, nx, nz: the way its
+     outer face looks, half: from the centre to that face (studs) }] */
+  function clockDials(building, pieces) {
+    var ck = building && building.clock; if (!ck || !Array.isArray(pieces) || !pieces.length) return [];
+    if (!pieces.some(function (p) { return p && p.k === ck.kind; })) return [];
+    var d = buildShift(building, pieces), want = {}, out = [];
+    building.pieces.forEach(function (e) { if (e.k === ck.kind) want[keyOf(shifted(e, d))] = 1; });
+    pieces.forEach(function (p, i) {
+      if (!validPiece(p) || p.k !== ck.kind || !want[keyOf(p)]) return;
+      var x = p.x + p.sx / 2, z = p.z + p.sz / 2, alongX = p.sx > p.sz;   // a dial that runs along x looks to +z or -z
+      out.push({ i: i, x: x, y: p.y + p.sy / 2, z: z, nx: alongX ? 0 : (x > ck.x + d[0] ? 1 : -1), nz: alongX ? (z > ck.z + d[1] ? 1 : -1) : 0, half: (alongX ? p.sz : p.sx) / 2 });
+    });
+    return out;
+  }
+  // how far the hands have turned from twelve o'clock, in radians, clockwise as seen from in front of the dial
+  function clockAngles(h, m, s) {
+    s = s || 0; m = m || 0;
+    return { hour: ((((h % 12) + 12) % 12) + m / 60) / 12 * 2 * Math.PI, minute: ((m + s / 60) / 60) * 2 * Math.PI };
   }
   function progress(building, pieces) {
     var steps = stepList(building), m = matchAll(building, pieces), done = 0, colour = 0, total = building.pieces.length;
@@ -3210,7 +3459,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       // version 10: the boatyard on the shore between the causeway and Belém Tower's path; its gate faces west, toward the cross street
       plot('boatyard', 'boat', 'Boatyard', 224, 136, 24, 24, 0, { gate: { x: 224, z: 140, side: 'west' }, added: 10, was: 'grass' }),
       // version 11: the garage on the grass north of the main street, between Galata Kulesi's plot and the shore; its driveway runs south to the street
-      plot('garage', 'car', 'Garage', 196, 88, 18, 20, 8, { added: 11, was: 'grass' })
+      plot('garage', 'car', 'Garage', 196, 88, 18, 20, 8, { added: 11, was: 'grass' }),
+      // version 13: Big Ben on the grass north of the main street, between the garage and the shore; its path runs south to the street
+      plot('bigben', 'bigben', 'Big Ben', 216, 92, 16, 20, 8, { added: 13, was: 'grass' })
     ];
     var road = [
       { x: 0, z: 124, w: 248, d: 8 },                                     // main street (from the city entrance at the west edge)
@@ -3219,7 +3470,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       { x: 0, z: 204, w: 216, d: 8 }                                      // south street
     ];
     plots.forEach(function (p) {   // a 6-stud path from each plot's gate to its street
-      if (p.gate.side === 'west' || p.added === 9 || p.added === 11) return;
+      if (p.gate.side === 'west' || p.added === 9 || p.added === 11 || p.added === 13) return;
       var zs = p.z + p.d, ze = p.id === 'plot4' || p.id === 'fortress' ? 204 : 124;
       road.push({ x: p.gate.x - 3, z: zs, w: 6, d: ze - zs, plot: p.id });
     });
@@ -3234,6 +3485,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     road.push({ x: 248, z: 138, w: 20, d: 4, plot: 'boatyard', pier: true, added: 10, was: 'water' });
     // version 11: the garage's driveway, 8 studs wide, from its gate south to the main street (the car parks on it)
     road.push({ x: 200, z: 108, w: 8, d: 16, plot: 'garage', drive: true, added: 11, was: 'grass' });
+    // version 13: Big Ben's path, 4 studs wide, from its gate south to the main street
+    road.push({ x: 222, z: 112, w: 4, d: 12, plot: 'bigben', added: 13, was: 'grass' });
     return {
       size: { w: 320, d: 232 },
       road: road,
@@ -3284,7 +3537,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
     thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları'],
     arcade: ['Kemer dizisi', 'Kemer dizileri'], bow: ['Pruva parçası', 'Pruva parçaları'], wheel: ['Dümen', 'Dümenler'],
-    tyre: ['Tekerlek', 'Tekerlekler'], screen: ['Ön cam', 'Ön camlar'], steer: ['Direksiyon', 'Direksiyonlar'], numplate: ['Araba plakası', 'Araba plakaları']   // not just 'Plaka': that is already the name of the plate kind
+    tyre: ['Tekerlek', 'Tekerlekler'], screen: ['Ön cam', 'Ön camlar'], steer: ['Direksiyon', 'Direksiyonlar'], dial: ['Saat kadranı', 'Saat kadranları'],
+    numplate: ['Araba plakası', 'Araba plakaları']   // not just 'Plaka': that is already the name of the plate kind
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
   var GROUPS_TR = { 'Bricks': 'Tuğlalar', 'Plates': 'Plakalar', 'Slopes and roofs': 'Eğimler ve çatılar', 'Arches and windows': 'Kemerler ve pencereler', 'Details': 'Detaylar' };
@@ -3422,7 +3676,45 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'A workbench and a toolbox': 'Bir tezgâh ve bir alet kutusu', 'Two traffic cones': 'İki trafik konisi', 'Four wheels': 'Dört tekerlek', 'The chassis': 'Şasi',
     'Bumpers and the seat': 'Tamponlar ve koltuk', 'The yellow sides': 'Sarı yanlar', 'The seat back, the headlights and the number plate': 'Koltuğun sırtı, farlar ve plaka',
     'The tail lights and the rear number plate': 'Arka lambalar ve arka plaka', 'The hood and the back deck': 'Kaput ve arka kapak', 'The steering wheel and the windscreen': 'Direksiyon ve ön cam',
-    'A roll bar behind the seat': 'Koltuğun arkasına bir koruma demiri'
+    'A roll bar behind the seat': 'Koltuğun arkasına bir koruma demiri',
+    // version 13 (Big Ben)
+    'Two big paving plates': 'İki büyük taş döşeme plakası', 'The front strip and the path': 'Ön şerit ve yol', 'Smooth tiles for the path': 'Yol için düz karolar',
+    'Two gate posts of stone': 'Taştan iki kapı direği', 'Railings at the front': 'Öndeki korkuluklar', 'Railings on the west side': 'Batı tarafındaki korkuluklar',
+    'Railings on the east side': 'Doğu tarafındaki korkuluklar', 'Four lamp posts': 'Dört sokak lambası direği', 'Their lamps': 'Direklerin lambaları',
+    'Six round bushes': 'Altı yuvarlak çalı', 'The doorway and a first stair plate': 'Kapı ve merdivenin ilk plakası', 'The plinth in front, and a second stair plate': 'Öndeki kaide ve merdivenin ikinci plakası',
+    'The plinth round the back': 'Arkadan dolanan kaide', 'The base, course #': 'Taban, #. sıra',
+    'Spiral stair, first landing': 'Döner merdiven, birinci sahanlık', 'Spiral stair, first landing: the corner step': 'Döner merdiven, birinci sahanlık: köşedeki basamak',
+    'Spiral stair, second landing': 'Döner merdiven, ikinci sahanlık', 'Spiral stair, second landing: the corner step': 'Döner merdiven, ikinci sahanlık: köşedeki basamak',
+    'Spiral stair, third landing': 'Döner merdiven, üçüncü sahanlık', 'Spiral stair, third landing: the corner step': 'Döner merdiven, üçüncü sahanlık: köşedeki basamak',
+    'Spiral stair, fourth landing': 'Döner merdiven, dördüncü sahanlık', 'Spiral stair, fourth landing: the corner step': 'Döner merdiven, dördüncü sahanlık: köşedeki basamak',
+    'Spiral stair, fifth landing': 'Döner merdiven, beşinci sahanlık', 'Spiral stair, fifth landing: the corner step': 'Döner merdiven, beşinci sahanlık: köşedeki basamak',
+    'Spiral stair: the last landing': 'Döner merdiven: son sahanlık', 'Round buttresses': 'Yuvarlak payandalar', 'A string course over the base': 'Tabanın üstüne taş silme',
+    'Two lanterns beside the door': 'Kapının iki yanına fener', 'A band of bricks': 'Bir sıra tuğla kuşak',
+    'Small battlements on the base, back half': 'Tabanın üstündeki küçük mazgallar, arka yarı',
+    'Small battlements on the base, front half': 'Tabanın üstündeki küçük mazgallar, ön yarı', 'The lower shaft: four window strips': 'Alt gövde: dört pencere şeridi',
+    'The lower shaft: stone columns, back half': 'Alt gövde: taş sütunlar, arka yarı', 'The lower shaft: stone columns, front half': 'Alt gövde: taş sütunlar, ön yarı',
+    'The lower shaft: dark strips, back half': 'Alt gövde: koyu şeritler, arka yarı', 'The lower shaft: dark strips, front half': 'Alt gövde: koyu şeritler, ön yarı',
+    'The upper shaft: four window strips': 'Üst gövde: dört pencere şeridi', 'The upper shaft: stone columns, back half': 'Üst gövde: taş sütunlar, arka yarı',
+    'The upper shaft: stone columns, front half': 'Üst gövde: taş sütunlar, ön yarı', 'The upper shaft: dark strips, back half': 'Üst gövde: koyu şeritler, arka yarı',
+    'The upper shaft: dark strips, front half': 'Üst gövde: koyu şeritler, ön yarı',
+    'A band over the windows, and a plate on the landing': 'Pencerelerin üstüne kuşak ve sahanlığa bir plaka',
+    'The rest of the band, and a long plate': 'Kuşağın geri kalanı ve uzun bir plaka', 'The flight up to the clock room': 'Saat odasına çıkan merdiven kolu',
+    'A dark line round the top of the shaft': 'Gövdenin tepesine çepeçevre koyu bir çizgi', 'Corbels under the clock, back half': 'Saatin altındaki konsollar, arka yarı',
+    'Corbels under the clock, front half': 'Saatin altındaki konsollar, ön yarı', 'The floor of the clock room': 'Saat odasının zemini',
+    'Two small plates beside the stairs': 'Merdivenin yanına iki küçük plaka', 'Stairs to the belfry: the first flight': 'Çan katına çıkan merdiven: ilk kol',
+    'Stairs to the belfry: the second flight': 'Çan katına çıkan merdiven: ikinci kol', 'The clock faces to the north and west': 'Kuzey ve batı saat kadranları',
+    'The clock faces to the south and east': 'Güney ve doğu saat kadranları', 'Columns at the north-west corner': 'Kuzeybatı köşesindeki sütunlar',
+    'Columns at the north-east corner': 'Kuzeydoğu köşesindeki sütunlar', 'Columns at the south-west corner': 'Güneybatı köşesindeki sütunlar',
+    'Columns at the south-east corner': 'Güneydoğu köşesindeki sütunlar', 'The edge of the belfry floor': 'Çan katı zemininin kenarı',
+    'The floor of the belfry': 'Çan katının zemini', 'The great bell': 'Büyük çan', 'The belfry, north side: columns and railings': 'Çan katı, kuzey: sütunlar ve korkuluklar',
+    'The belfry, west side: columns and railings': 'Çan katı, batı: sütunlar ve korkuluklar',
+    'The belfry, east side: columns and railings': 'Çan katı, doğu: sütunlar ve korkuluklar',
+    'The belfry, south side: columns and railings': 'Çan katı, güney: sütunlar ve korkuluklar', 'The belfry: four corner posts': 'Çan katı: dört köşe direği',
+    'The arches of the belfry, back half': 'Çan katının kemerleri, arka yarı', 'The arches of the belfry, front half': 'Çan katının kemerleri, ön yarı',
+    'The golden cornice': 'Altın rengi korniş', 'The lower roof, back half': 'Alt çatı, arka yarı', 'The lower roof, front half': 'Alt çatı, ön yarı',
+    'Small spires on the corners': 'Köşelere küçük kuleler', 'The floor of the lantern': 'Fener bölümünün zemini', 'The lantern, back half': 'Fener bölümü, arka yarı',
+    'The lantern, front half': 'Fener bölümü, ön yarı', 'The roof of the lantern': 'Fener bölümünün çatısı', 'The upper roof': 'Üst çatı',
+    'Four more small spires': 'Dört küçük kule daha', 'The point of the roof and the gold finial': 'Çatının sivri ucu ve altın alem'
   };
   // the storeys of Galata Kulesi share their step titles
   [['Ground floor', 'Zemin kat'], ['First floor', 'Birinci kat'], ['Second floor', 'İkinci kat'], ['Arcade', 'Kemerli kat'], ['Third floor', 'Üçüncü kat']].forEach(function (f) {
@@ -3459,7 +3751,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The Field of Miracles': 'Mucizeler Meydanı', 'The first and second galleries': 'Birinci ve ikinci galeriler', 'The third gallery': 'Üçüncü galeri',
     'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası',
     'The slipway': 'Kızak', 'The hull': 'Gövde', 'Wheelhouse and details': 'Kaptan köşkü ve detaylar',
-    'The garage': 'Garaj', 'Wheels and body': 'Tekerlekler ve gövde', 'Hood and windscreen': 'Kaput ve ön cam'
+    'The garage': 'Garaj', 'Wheels and body': 'Tekerlekler ve gövde', 'Hood and windscreen': 'Kaput ve ön cam',
+    'The stone base': 'Taş taban', 'The lower shaft': 'Alt gövde', 'The upper shaft': 'Üst gövde', 'The clock': 'Saat', 'The belfry': 'Çan katı'   // version 13
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -3520,6 +3813,19 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
           'Kinderdijk 1997’den beri UNESCO Dünya Mirası Listesi’nde. Adı “çocuk seddi” anlamına gelir.'
         ]
       } },
+    bigben: { name: 'Big Ben', nameAcc: 'Big Ben’i',
+      blurb: 'Londra’nın saat kulesi: uzun pencere şeritli ince bir taş gövde, dört büyük beyaz kadran, dört yanı açık bir çan katı ve altın uçlu, dik, koyu bir çatı.',
+      info: {
+        title: 'Big Ben', subtitle: 'Londra · İngiltere, Birleşik Krallık',
+        facts: [['Nerede', 'Westminster Sarayı’nın kuzey ucunda, Thames Nehri kıyısında'], ['Yapım', '1843 – 1859'], ['Yükseklik', 'Yaklaşık 96\u00a0m']],
+        text: [
+          'Big Ben, Britanya Parlamentosu’nun toplandığı Westminster Sarayı’nın büyük saat kulesine çoğu insanın verdiği addır. Aslında Big Ben, kulenin içindeki en büyük çanın takma adıdır. Kulenin kendi adı 2012’ye kadar Saat Kulesi’ydi; o yıl, Kraliçe II. Elizabeth’in tahta çıkışının 60. yılı onuruna Elizabeth Kulesi oldu.',
+          'Eski saray 1834’te yandı. Yenisini Charles Barry tasarladı; saat kulesini ise Augustus Pugin, neogotik üslupta çizdi. Saat 31 Mayıs 1859’da çalışmaya başladı, büyük çan da saat başlarını ilk kez o yılın temmuz ayında çaldı.',
+          'Dört kadranın her biri yaklaşık yedi metre çapındadır ve yüzlerce parça beyaz camdan yapılmıştır. Yelkovanların uzunluğu dört metreyi geçer. Saat, dakikliğiyle ünlüdür: sarkacı, üzerine eski penny paraları eklenerek ya da alınarak ayarlanır.',
+          'Büyük çan on üç tondan ağırdır. İlk çalınışından kısa süre sonra çatladı; bu yüzden çekiç başka bir yerine vursun diye çevrildi ve ona daha hafif bir çekiç takıldı. O günden beri biraz farklı bir sesle çalar. Çeyrek saatleri dört küçük çan haber verir.',
+          'Kule 2017’den 2022’ye kadar tarihinin en büyük onarımından geçti; akreple yelkovan ve kadranların çerçeveleri yeniden özgün rengine, Prusya mavisine boyandı. Westminster Sarayı 1987’den beri UNESCO Dünya Mirası Listesi’nde.'
+        ]
+      } },
     car: { name: 'Küçük araba', nameAcc: 'Küçük arabayı',
       blurb: 'Üstü açık, koruma demirli, kocaman siyah tekerlekli sevimli, sarı küçük bir araba: önce garajda kur, sonra onunla şehirde dolaş.' },
     boat: { name: 'Balıkçı teknesi', nameAcc: 'Balıkçı teknesini',
@@ -3549,7 +3855,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj' };
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj', 'Big Ben': 'Big Ben' };
   CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
 
   function plotAt(x, z) {
@@ -4024,7 +4330,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 6: Turkish beside the English data (obj.tr, not enumerable); the box sections; the step-title translator (tests)
     GROUPS_TR: GROUPS_TR, _stepTitleTr: stepTitleTr,
     // version 9: the Pisa generator, the arcade's cells
-    _makePisa: makePisa, ARCADE: ARCADE,
+    _makePisa: makePisa, _makeBigben: makeBigben, clockDials: clockDials, clockAngles: clockAngles, ARCADE: ARCADE,
     // version 10: vehicles (the fishing boat): finished sets, the vehicle's pieces, the sea and the boat's physics
     finished: finished, vehicleParts: vehicleParts, plotPieces: plotPieces, vehicleState: vehicleState, vehicleHome: function (id) { var b = buildingById(id); return b ? vehicleHome(b) : null; },
     seaField: seaField, vehiclePoint: vehiclePoint, boatFits: boatFits, boatContacts: boatContacts, boatStep: boatStep, landingNear: landingNear, bowHalf: bowHalf,

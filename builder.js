@@ -2566,6 +2566,15 @@ window.BF = window.BF || {};
     });
     drawCity();
     if (homeQueue.length && !homeTimer) homeTimer = setTimeout(homePicTick, 60);
+    if (!clockTimer) clockTimer = setInterval(clockTick, 5000);
+  }
+  // version 13: the city picture shows the time on a placed clock dial (Big Ben): drawn again when the minute has changed, only while the
+  // home screen is open and only when there is such a dial
+  var clockTimer = 0, clockMin = -1;
+  function clockTick() {
+    if (screen !== 'home' || document.hidden) return;
+    var m = new Date().getMinutes(); if (m === clockMin) return;
+    if (has(R, 'clockShown') && R.clockShown(state)) drawCity(); else clockMin = m;
   }
   // the box picture of a set: the finished model, as on the lid of a real box
   function homePicTick() {
@@ -2586,6 +2595,7 @@ window.BF = window.BF || {};
   function drawCity() {
     var box = el.cityPic, cv = el.cityCanvas;
     if (!box || screen !== 'home') return;
+    clockMin = new Date().getMinutes();
     var w = Math.max(50, box.clientWidth), h = Math.max(50, box.clientHeight), k = Math.min(2, window.devicePixelRatio || 1);
     var W = Math.round(w * k), H = Math.round(h * k), src = null;
     if (has(R, 'cityPicture')) { try { src = R.cityPicture(state, W, H); } catch (e) { src = null; if (window.console) console.warn('Bricks World: cityPicture failed', e); } }

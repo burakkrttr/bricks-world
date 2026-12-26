@@ -1084,7 +1084,7 @@ window.BF = window.BF || {};
     var avg = function (a) { return a.length ? a.reduce(function (x, y) { return x + y; }, 0) / a.length : 0; };
     return { x: s.p.x, y: s.p.y, z: s.p.z, yaw: s.yaw, pitch: s.pitch, figYaw: s.figYaw, view: s.view, grounded: s.grounded, day: s.day, night: s.sky ? s.sky.night() : 0,
       camDist: s.curDist, cam: s.cam ? s.cam.position.toArray() : null, city: !!s.cityMode, place: s.placeText || '', open: s.openK, frameMs: avg(s.frames), cpuMs: avg(s.cpu), buildMs: s.buildMs, autoDown: !!s.autoDown, touch: s.touchMode,
-      studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null,
+      studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null, clock: s.world && s.world.stats ? s.world.stats().clock : null,
       // version 9: the shear applied to what is drawn of the walker here (null off a leaning tower) and how far its feet were moved (studs)
       boat: s.boat ? { id: s.boat.id, aboard: s.boat.aboard, x: s.boat.st.x, z: s.boat.st.z, yaw: s.boat.st.yaw, u: s.boat.st.u, s: s.boat.st.s, w: s.boat.st.w, dock: s.boat.dock, hits: s.boat.hits,
         near: (C().landingNear(s.boat.v, s.boat.st) || { landing: { id: null } }).landing.id, prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent,
@@ -1115,5 +1115,5 @@ window.BF = window.BF || {};
   }
   // test hook (version 12): place the photo camera (x, y, z world units, yaw, pitch), only while photo mode is on
   function photoCam(x, y, z, yaw, pitch) { var s = S; if (!s || !s.photo) return false; var ph = s.photo; ph.x = x; ph.y = y; ph.z = z; ph.yaw = yaw; ph.pitch = pitch; ph.vx = ph.vy = ph.vz = 0; return true; }
-  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _photoCam: photoCam, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose };
+  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _photoCam: photoCam, _clockAt: function (h, m, sec) { BF.render._clockAt(h, m, sec); }, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose };
 })();

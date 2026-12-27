@@ -826,6 +826,23 @@ window.BF = window.BF || {};
     return { parts: parts, studs: [] };
   };
 
+  /* --- the propeller (version 17, the little plane): two twisted blades with rounded, light tips, one up and one down, on a round metal hub whose
+     axle runs along the piece's direction (local x), rounded at both ends. The same turned twice. --- */
+  K.prop = function (L, H, W, hex) {
+    var parts = [], cx = L / 2, cy = H / 2, cz = W / 2, R = H / 2 - 0.04, tw = 0.5, tip = '#f2c230', t = 0.075;
+    var body = [[-0.17, 0.2], [0.17, 0.2], [0.4, R * 0.42], [0.4, R * 0.8], [-0.4, R * 0.8], [-0.4, R * 0.42]];
+    var end = [[-0.4, R * 0.8], [0.4, R * 0.8], [0.33, R * 0.93], [0.16, R], [-0.16, R], [-0.33, R * 0.93]];
+    [0, PI].forEach(function (a) {   // the blade, turned about its own length (its pitch), then up or down
+      [[body, hex], [end, tip]].forEach(function (q) {
+        var mm = new THREE.Matrix4().makeTranslation(cx, cy, cz).multiply(new THREE.Matrix4().makeRotationX(a)).multiply(new THREE.Matrix4().makeRotationY(PI / 2 + tw));
+        parts.push(part(prism(q[0], -t, t, 0.03), mm, q[1]));
+      });
+    });
+    parts.push(part(cylY(20), M(cx, cy, cz, 0.4, L * 0.62, 0.4, 0, 0, PI / 2), '#c9ccd1'));
+    [-1, 1].forEach(function (sd) { parts.push(part(sphere(14, 10), M(cx + sd * L * 0.3, cy, cz, L * 0.19, 0.4, 0.4), '#c9ccd1')); });
+    return { parts: parts, studs: [] };
+  };
+
   /* --- the number plate (version 11, the owner's addition): a 1 x 2 brick whose face toward r (local +x) carries a Turkish plate print:
      a white plate with a dark rim, a blue strip at its left with a small white "TR", and "06 BK 06" in black. The print is geometry (flat
      quads in the vertex colours, a hand-made pixel font), so it shows the same in the box, the booklet, the hand, the city and the car.
@@ -1329,6 +1346,7 @@ window.BF = window.BF || {};
     if (B.spin) { var sp0 = B.spin.pivot.position, rr = B.spin.radius; box.union(new THREE.Box3(new THREE.Vector3(sp0.x - rr, sp0.y - rr, sp0.z - 1), new THREE.Vector3(sp0.x + rr, sp0.y + rr, sp0.z + 1))); }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     var far = false, lodCounts = { full: 0, low: 0, off: 0 }, bodyLow = false, bodyLod = !!opts.far, MID = opts.far ? LOD_MID : LOD_LOW;   // far-away versions only where asked for (the city)
+    var reach = 1;   // version 17: from a plane high up the studs are drawn further away (env.reach), so none appear or go in view
     function lod(cam) {
       B.group.updateMatrixWorld();
       cam.updateMatrixWorld();
@@ -1348,7 +1366,7 @@ window.BF = window.BF || {};
         var c = B.chunks[i];
         _wb.copy(c.box).applyMatrix4(B.group.matrixWorld);
         var d = _wb.distanceToPoint(_cp), vis = _frus.intersectsBox(_wb);
-        c.full.visible = vis && d < LOD_FULL; c.low.visible = vis && d >= LOD_FULL && d < MID; c.cap.visible = vis && d >= MID && d < LOD_LOW;
+        c.full.visible = vis && d < LOD_FULL; c.low.visible = vis && d >= LOD_FULL && d < MID; c.cap.visible = vis && d >= MID && d < LOD_LOW * reach;
         if (c.full.visible) lodCounts.full++; else if (c.low.visible || c.cap.visible) lodCounts.low++; else lodCounts.off++;
       }
     }
@@ -1359,7 +1377,7 @@ window.BF = window.BF || {};
       t = +t || 0;
       var night = envNight(env);
       if (B.spin && env && typeof env.spin === 'number' && isFinite(env.spin)) { spinAngle = (env.spin % SPIN_S) / SPIN_S * PI * 2; B.spin.pivot.rotation.z = spinAngle; }
-      if (env && env.camera) lod(env.camera);
+      if (env && env.camera) { reach = env.reach || 1; lod(env.camera); }
       if (!far) for (var i = 0; i < B.dyns.length; i++) {
         var d = B.dyns[i];
         if (d.type === 'flame') {
@@ -1691,12 +1709,12 @@ window.BF = window.BF || {};
       [dome, sunM, moonM, stars, hemi, sun, sun.target, amb].forEach(function (o) { scene.add(o); });
       scene.fog = fog; scene.background = DAY.fog.clone();
     }
-    var night = 0, target = 0, tmp = new THREE.Color();
+    var night = 0, target = 0, tmp = new THREE.Color(), farK = 0;
     function apply() {
       var n = night, s = n * n * (3 - 2 * n);
       uni.top.value.copy(DAY.top).lerp(NIGHT.top, s); uni.hor.value.copy(DAY.hor).lerp(NIGHT.hor, s);
       tmp.copy(DAY.fog).lerp(NIGHT.fog, s); fog.color.copy(tmp); if (scene && scene.background && scene.background.isColor) scene.background.copy(tmp);
-      fog.near = 70 - 30 * s; fog.far = 300 - 120 * s;
+      fog.near = (70 - 30 * s) * (1 + 1.6 * farK); fog.far = (300 - 120 * s) * (1 + 1.1 * farK);
       hemi.intensity = 0.62 - 0.4 * s; hemi.color.set(0xeaf4ff).lerp(tmp.set(0x8aa2d8), s); hemi.groundColor.set(0x6a8a52).lerp(tmp.set(0x1c2436), s);
       // the directional light is the sun by day and the moon by night
       var d = s < 0.5 ? sunDir : moonDir;
@@ -1710,6 +1728,8 @@ window.BF = window.BF || {};
       stars.material.opacity = Math.max(0, s * 1.15 - 0.15);
       skyNight = n;
     }
+    // version 17: how far one sees, 0 on the ground .. 1 high up in a plane (the haze moves out, so the whole map is in view)
+    function reach(k) { if (Math.abs(k - farK) > 0.004 || (k !== farK && (k === 0 || k === 1))) { farK = k; apply(); } }
     var lastT = null;
     function setDay(day, instant) { target = day === false ? 1 : 0; if (instant) { night = target; apply(); } }
     function update(t) {
@@ -1735,7 +1755,7 @@ window.BF = window.BF || {};
     // version 15: the middle of another map (walk.js, a journey): the sky dome, the sun, the moon and the stars go there
     var c0 = ctr.clone();
     function center(x, z) { ctr.set(x, 0, z); dome.position.copy(ctr); stars.position.set(x - c0.x, 0, z - c0.z); apply(); }
-    return { setDay: setDay, update: update, follow: follow, center: center, night: function () { return night; }, isDay: function () { return target === 0; }, sun: sun, hemi: hemi, ambient: amb, fog: fog,
+    return { setDay: setDay, update: update, follow: follow, center: center, reach: reach, night: function () { return night; }, isDay: function () { return target === 0; }, sun: sun, hemi: hemi, ambient: amb, fog: fog,
       dispose: function () { [dome, sunM, moonM, stars, hemi, sun, sun.target, amb].forEach(function (o) { if (o.parent) o.parent.remove(o); }); } };
   }
 
@@ -1843,16 +1863,16 @@ window.BF = window.BF || {};
     return ss && Array.isArray(ss.pieces) ? ss.pieces : [];
   }
   // the cell map of the city: kind per stud (0 grass, 1 road, 2 plot, 3 water, 4 sand), plot index, ground height (layers) of the mound
-  var GK = { GRASS: 0, ROAD: 1, PLOT: 2, WATER: 3, SAND: 4, PIER: 5 };   // version 10: a pier (a road rect with pier: true) over the water
-  var gridCache = null, gridBefore = null;   // the grid of the map in use (one), and of the big city Home Town's trees come from
+  var GK = { GRASS: 0, ROAD: 1, PLOT: 2, WATER: 3, SAND: 4, PIER: 5, RUN: 6 };   // version 17: RUN, a runway and its apron   // version 10: a pier (a road rect with pier: true) over the water
+  var gridCache = null, gridOld = {};   // the grid of the map in use (one), and of the big city Home Town's trees come from
   function cityGrid(city) {
     var CY = cityDef(city); if (!CY) return null;
     if (gridCache && gridCache.src === CY) return gridCache;
     var g = buildGrid(CY);
-    if (CY.before) {   // version 15: Home Town keeps its trees, rocks and lamp posts where the big city had them
-      var b = gridBefore || (gridBefore = buildGrid(CY.before));
-      if (b.W === g.W && b.D === g.D) { g.kind0 = b.kind0; g.sea0 = b.sea0; g.hgt0 = b.hgt; g.kindL = b.kind; g.hgtL = b.hgt; }
-    }
+    // version 15: Home Town keeps its trees, rocks and lamp posts where the big city had them; version 17: every map where they were before it grew
+    // for its runway (CY.frame, a map with its own size). g.old: that map's grid; g.v16: Home Town just before version 17
+    if (CY.frame) g.old = g.v16 = gridOld[CY.id] || (gridOld[CY.id] = buildGrid(CY.frame));
+    if (CY.frame16) g.v16 = gridOld[CY.id + '16'] || (gridOld[CY.id + '16'] = buildGrid(CY.frame16));
     return (gridCache = g);
   }
   function buildGrid(CY) {
@@ -1863,7 +1883,7 @@ window.BF = window.BF || {};
     // sea that touches the city's edge goes on to the horizon (drawn) and fills the margin of the map
     var sea = (CY.water || []).map(function (r) {
       var a = numOr(r.x, 0), b = numOr(r.z, 0), c = a + numOr(r.w, 0), d = b + numOr(r.d, 0);
-      return { x0: a, z0: b, x1: c, z1: d, ex0: a <= bx0 ? a - 400 : a, ez0: b <= bz0 ? b - 400 : b, ex1: c >= bx1 ? c + 400 : c, ez1: d >= bz1 ? d + 400 : d };
+      return { x0: a, z0: b, x1: c, z1: d, ex0: a <= bx0 ? a - 900 : a, ez0: b <= bz0 ? b - 900 : b, ex1: c >= bx1 ? c + 900 : c, ez1: d >= bz1 ? d + 900 : d };
     });
     var W = x1 - x0, D = z1 - z0, kind = new Uint8Array(W * D), pidx = new Uint8Array(W * D), hgt = new Uint8Array(W * D);
     function fill(r, fn) {
@@ -1893,7 +1913,7 @@ window.BF = window.BF || {};
         fill({ x: p.x - m, z: p.z - m, w: p.w + 2 * m, d: p.d + 2 * m }, function (i) { if (kind[i] !== GK.WATER) hgt[i] = Math.max(hgt[i], top); });
       }
     });
-    (CY.road || []).concat(CY.stubs || []).forEach(function (r) { fill(r, function (i) { kind[i] = r.pier ? GK.PIER : GK.ROAD; }); });   // stubs: a street going on past the map's edge (version 15)
+    (CY.road || []).concat(CY.stubs || []).forEach(function (r) { fill(r, function (i) { kind[i] = r.pier ? GK.PIER : r.air === 'runway' || r.air === 'apron' ? GK.RUN : GK.ROAD; }); });   // stubs: a street going on past the map's edge (version 15)
     (CY.plots || []).forEach(function (p, n) { fill(p, function (i) { kind[i] = GK.PLOT; pidx[i] = n + 1; }); });
     // version 7: the city as it was before Belém Tower's rock, footbridge and path (rects marked added / was). The random trees, flowers,
     // shore rocks and far hills are placed from this older map, so they stay exactly where the owner knows them.
@@ -1903,8 +1923,9 @@ window.BF = window.BF || {};
       was.forEach(function (r) { fill(r, function (i) { kind0[i] = r.was === 'water' ? GK.WATER : GK.GRASS; }); });
       sea0 = sea.concat(was.filter(function (r) { return r.was === 'water'; }).map(function (r) { return { x0: r.x, z0: r.z, x1: r.x + r.w, z1: r.z + r.d, ex0: r.x, ez0: r.z, ex1: r.x + r.w, ez1: r.z + r.d }; }));
     }
-    // kind0, sea0, hgt0: the map the trees are chosen on; kindL, hgtL: the map the lamp posts are chosen on (the map itself, but for Home Town)
-    return { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt, kind0: kind0, sea0: sea0, hgt0: hgt, kindL: kind, hgtL: hgt };
+    // kind0, sea0, hgt: the map the trees are chosen on; kind, hgt: the one the lamp posts are chosen on (both of g.old where a map has one)
+    var out = { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt, kind0: kind0, sea0: sea0 };
+    out.old = out.v16 = out; return out;
   }
   // what is at city stud (x, z): { kind, plot, top (layers of raised ground: the walker stands on it), drop (visual surface offset in cells) }
   function cityGround(x, z, city) {
@@ -1912,7 +1933,7 @@ window.BF = window.BF || {};
     var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0;
     if (ix < 0 || iz < 0 || ix >= g.W || iz >= g.D) return { kind: 'grass', plot: null, top: 0, drop: -0.25 };
     var i = ix + g.W * iz, k = g.kind[i], CY = g.src;
-    var name = ['grass', 'road', 'plot', 'water', 'sand', 'pier'][k];
+    var name = ['grass', 'road', 'plot', 'water', 'sand', 'pier', 'runway'][k];
     return { kind: name, plot: g.pidx[i] ? CY.plots[g.pidx[i] - 1] : null, top: g.hgt[i], drop: (k === GK.GRASS && !g.hgt[i]) ? -0.25 : k === GK.SAND ? -0.13 : k === GK.WATER ? -0.3 : 0 };
   }
 
@@ -2165,6 +2186,7 @@ window.BF = window.BF || {};
       [120, 284].forEach(function (cx) { g.fillStyle = '#23713a'; g.beginPath(); g.arc(cx, ay + 62, 42, 0, PI * 2); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, ay + 62, 30, 0, PI * 2); g.fill(); g.fillStyle = '#23713a'; g.beginPath(); g.arc(cx, ay + 62, 11, 0, PI * 2); g.fill(); });
     }
   }
+  var planeTex = null;   // version 17: the plane's shadow on the ground, one texture for every map
   var foamTex = null;   // the wake's foam, one texture for every map built (version 15: it was made again with each city)
   function makeCity(state, opts) {
     opts = opts || {};
@@ -2178,9 +2200,11 @@ window.BF = window.BF || {};
     function cell(x, z) { var ix = x - g.x0, iz = z - g.z0; return ix < 0 || iz < 0 || ix >= g.W || iz >= g.D ? -1 : ix + g.W * iz; }
     function kindAt(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kind[i]; }
     function hAt(x, z) { var i = cell(x, z); return i < 0 ? 0 : g.hgt[i]; }
+    var O = g.old;   // version 17: the map as it was when its trees were placed (its own size)
+    function cellIn(q, x, z) { var ix = x - q.x0, iz = z - q.z0; return ix < 0 || iz < 0 || ix >= q.W || iz >= q.D ? -1 : ix + q.W * iz; }
 
     /* grass: one big plane under everything */
-    var gw = g.W + 700, gd = g.D + 700, cx0 = (g.x0 + g.x1) / 2, cz0 = (g.z0 + g.z1) / 2;
+    var gw = g.W + 1800, gd = g.D + 1800, cx0 = (g.x0 + g.x1) / 2, cz0 = (g.z0 + g.z1) / 2;
     var grassMat = keep(new THREE.MeshLambertMaterial({ map: tex.grass })), gt = tex.grass;
     gt.repeat.set(1, 1);
     var gq = new QuadBatch(); gq.add(cx0 - gw / 2, cz0 - gd / 2, cx0 + gw / 2, cz0 + gd / 2, -0.25, 11.7);
@@ -2213,7 +2237,7 @@ window.BF = window.BF || {};
       var y0 = hAt(x, z);
       [[1, 0], [-1, 0], [0, 1], [0, -1]].forEach(function (d) {
         var k2 = kindAt(x + d[0], z + d[1]);
-        if (k2 === GK.ROAD || k2 === GK.PLOT || hAt(x + d[0], z + d[1]) > y0) return;
+        if (k2 === GK.ROAD || k2 === GK.PLOT || k2 === GK.RUN || hAt(x + d[0], z + d[1]) > y0) return;
         kerbs.push([x, z, d[0], d[1], k2 === GK.WATER, y0]);
       });
     }
@@ -2308,16 +2332,31 @@ window.BF = window.BF || {};
     });
     // rocks: chosen on the older map (same random numbers, same rocks), drawn only where the ground is still open shore; then the new
     // shores (round Belém Tower's rock and beside the footbridge) get rocks of their own from a second random stream
-    function kindAt0(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kind0[i]; }
+    function kindAt0(x, z) { var i = cellIn(O, x, z); return i < 0 ? GK.GRASS : O.kind0[i]; }
     function shore(kf, x, z) { var k0 = kf(x, z); if (k0 === GK.WATER || k0 === GK.ROAD || k0 === GK.PIER) return 0; return kf(x + 1, z) === GK.WATER || kf(x - 1, z) === GK.WATER || kf(x, z + 1) === GK.WATER || kf(x, z - 1) === GK.WATER ? (k0 === GK.SAND ? 2 : 1) : 0; }
     function rock(rn, x, z) { var rs = 0.5 + rn() * 0.9, ry = rn() * PI, rc = rn() < 0.5 ? '#9a9c9e' : '#868a8c'; return function () { deco.add(chamferBox(rs * 1.5, rs * 0.8, rs * 1.2, 0.15 * rs), M(x + 0.5, -0.5, z + 0.5, 1, 1, 1, 0, ry, 0), rc); }; }
     var rnd7 = seeded(917);
     function onStage(x, z) { return (CY.landings || []).some(function (L) { var r = L.steps; return r && x >= r.x - 2 && x < r.x + r.w + 2 && z >= r.z - 2 && z < r.z + r.d + 2; }); }
     for (z = g.z0; z < g.z1; z++) for (x = g.x0; x < g.x1; x++) {
-      var s0 = shore(kindAt0, x, z), s1 = g.kind0 === g.kind ? s0 : shore(kindAt, x, z);
+      var s0 = cellIn(O, x, z) < 0 ? 0 : shore(kindAt0, x, z), s1 = shore(kindAt, x, z);
       if (s0 && rnd() <= (s0 === 2 ? 0.35 : 0.55)) { var dr = rock(rnd, x, z); if (s1 && kindAt(x, z) !== GK.PLOT && !onStage(x, z)) dr(); }   // version 10: none on the boatyard's plate or a landing
       else if (s1 && !s0 && rnd7() <= (s1 === 2 ? 0.35 : 0.55)) { var dr7 = rock(rnd7, x, z); if (!onStage(x, z)) dr7(); }
     }
+    // version 17: the runway and its apron: smooth grey paving a hair above the grass, white edge lines, a dashed middle line, stripes at both
+    // ends, and on the apron a yellow line from the parking cross to the runway
+    if (CY.air) (function (A) {
+      var R = A.runway, P = A.apron, zc = R.z + R.d / 2, x, k, white = '#f3f1e8', yel = '#f2c230';
+      function flat(x0, z0, w, d, y, col) { deco.add(chamferBox(w, 0.03, d, 0.01), M(x0, y - 0.03, z0), col); }
+      function slab(r, tone) { for (var a = 0; a < r.w; a += 8) deco.add(chamferBox(Math.min(8, r.w - a), 0.27, r.d, 0.02), M(r.x + a, -0.25, r.z), tone[(a / 8) % 2]); }
+      slab(P, ['#8b9093', '#858a8d']); slab(R, ['#5c6168', '#595e65']);
+      [R.z + 0.5, R.z + R.d - 0.9].forEach(function (z) { for (x = R.x; x < R.x + R.w; x += 8) flat(x, z, Math.min(8, R.x + R.w - x), 0.4, 0.05, white); });
+      for (x = R.x + 12; x < R.x + R.w - 12; x += 8) flat(x, zc - 0.25, 4, 0.5, 0.05, white);
+      [R.x + 1.5, R.x + R.w - 7.5].forEach(function (x0) { for (k = 0; k < 6; k++) flat(x0, R.z + 1.65 + k * 1.55, 6, 0.9, 0.05, white); });
+      flat(P.x + 2, zc - 0.2, P.w - 2, 0.4, 0.05, yel); flat(A.park.x - 0.2, zc - 4, 0.4, 8, 0.05, yel);
+      for (x = P.x; x < P.x + P.w; x += 8) [P.z, P.z + P.d - 0.4].forEach(function (z) { flat(x, z, 8, 0.4, 0.05, white); });
+      flat(P.x, P.z, 0.4, P.d, 0.05, white);
+      [R.z - 0.7, R.z + R.d + 0.2].forEach(function (z) { for (x = R.x + 4; x < R.x + R.w; x += 16) { deco.add(chamferBox(0.5, 0.3, 0.5, 0.05), M(x, -0.25, z), '#3a3d42'); deco.add(chamferBox(0.34, 0.22, 0.34, 0.08), M(x + 0.08, 0.04, z + 0.08), '#ffe9a8'); } });   // small lamps along the edges
+    })(CY.air);
     // plots: plate bodies (their tops are a stud texture), hedges on the sides and back
     var pq = new QuadBatch(), hedge = [];
     CY.plots.forEach(function (p, n) {
@@ -2356,11 +2395,11 @@ window.BF = window.BF || {};
     });
     // trees and bushes on open grass, away from roads, plots, water and the mound
     // (version 7: decided on the older map so every tree and flower stays where it was; one that the new path would cover is left out)
-    function inSea(x, z, m, sea) { sea = sea || g.sea0; for (var i = 0; i < sea.length; i++) { var r = sea[i]; if (x > r.ex0 - m && x < r.ex1 + m && z > r.ez0 - m && z < r.ez1 + m) return true; } return false; }
+    function inSea(x, z, m, sea) { sea = sea || O.sea0; for (var i = 0; i < sea.length; i++) { var r = sea[i]; if (x > r.ex0 - m && x < r.ex1 + m && z > r.ez0 - m && z < r.ez1 + m) return true; } return false; }
     function clear(x, z, r, now) {
-      var kd = now ? g.kind : g.kind0, hg = now ? g.hgt : g.hgt0;
-      if (inSea(x, z, r + 1, now ? g.sea : g.sea0)) return false;
-      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cell(Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (kd[i] !== GK.GRASS || hg[i])) return false; }
+      var q = now === true ? g : now || O, kd = now ? q.kind : O.kind0, hg = q.hgt;   // now: true, or another grid (version 17)
+      if (inSea(x, z, r + 1, now ? q.sea : O.sea0)) return false;
+      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cellIn(q, Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (kd[i] !== GK.GRASS || hg[i])) return false; }
       return true;
     }
     function boardNear(x, z, r) { return (cityBoards || []).some(function (q) { return Math.hypot(q.x - x, q.z - z) < r; }); }
@@ -2370,15 +2409,15 @@ window.BF = window.BF || {};
     if (CY.exits && CY.exits.car && CY.exits.car.sign) cityBoards.push(CY.exits.car.sign);
     (CY.benches || []).forEach(function (b) { cityBoards.push({ x: b.x + 2, z: b.z + 0.8 }); });
     function onLawn(x, z, m) { return [CY.lawn, CY.bare].some(function (r) { return !!r && x > r.x - m && x < r.x + r.w + m && z > r.z - m && z < r.z + r.d + m; }); }
-    function free(x, z, r, br) { return clear(x, z, r, true) && !boardNear(x, z, br) && !onLawn(x, z, r); }
+    function free(x, z, r, br, was) { return clear(x, z, r, was || true) && !boardNear(x, z, br) && !onLawn(x, z, r) && (!!was || !(CY.air && CY.air.clear.some(function (q) { return x > q.x && x < q.x + q.w && z > q.z && z < q.z + q.d; }))); }   // version 17: none round a runway
     var greens = ['#2f7a3a', '#3b8b43', '#2a6b35', '#4a9a48'], trees = 0, tries = 0, treeLog = [];
-    var area = (g.W + 60) * (g.D + 60), want = Math.round(area / 1800);
+    var area = (O.W + 60) * (O.D + 60), want = Math.round(area / 1800);
     while (trees < want && tries++ < want * 30) {
-      var tx = g.x0 - 30 + rnd() * (g.W + 60), tz = g.z0 - 30 + rnd() * (g.D + 60);
+      var tx = O.x0 - 30 + rnd() * (O.W + 60), tz = O.z0 - 30 + rnd() * (O.D + 60);
       if (!clear(tx, tz, 4)) continue;
       trees++;
       var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4], pine = rnd() < 0.45;
-      treeLog.push({ x: tx, z: tz, s: s2, pine: pine, shown: free(tx, tz, 3, 5) });   // version 11: pine (the car keeps clear of its wider skirt)   // version 9: test hook (where every tree stands)
+      treeLog.push({ x: tx, z: tz, s: s2, pine: pine, shown: free(tx, tz, 3, 5), was: free(tx, tz, 3, 5, g.v16) });   // version 11: pine (the car keeps clear of its wider skirt)   // version 9: test hook (where every tree stands)
       if (!free(tx, tz, 3, 5)) continue;
       drawTree(tx, tz, s2, gr, pine);
     }
@@ -2398,15 +2437,15 @@ window.BF = window.BF || {};
         if (!p.set || p.water || CY.plots.indexOf(p) >= 0) return;
         for (var n = 0, k = 0, many = Math.max(2, Math.round(p.w * p.d / 420)); n < many && k < 200; k++) {
           var x = p.x + 3 + rnd15() * (p.w - 6), z = p.z + 3 + rnd15() * (p.d - 6), s = 0.8 + rnd15() * 0.5, pn = rnd15() < 0.45;
-          if (!free(x, z, 4, 6) || treeLog.some(function (t) { return t.shown && Math.hypot(t.x - x, t.z - z) < 8; })) continue;
-          n++; trees++; drawTree(x, z, s, greens[(n + k) % 4], pn);
-          treeLog.push({ x: x, z: z, s: s, pine: pn, shown: true, added: 15 });
+          if (!free(x, z, 4, 6, g.v16) || treeLog.some(function (t) { return t.was && Math.hypot(t.x - x, t.z - z) < 8; })) continue;
+          n++; var now17 = free(x, z, 4, 6); if (now17) { trees++; drawTree(x, z, s, greens[(n + k) % 4], pn); }   // version 17: not on the hangar's plot
+          treeLog.push({ x: x, z: z, s: s, pine: pn, shown: now17, was: true, added: 15 });
         }
       });
     }
     var flowers = ['#f2c230', '#ffffff', '#e8607a', '#b07ad8'];
     for (var fi = 0, ft = 0; fi < want * 1.5 && ft < want * 20; ft++) {
-      var fx = g.x0 - 10 + rnd() * (g.W + 20), fz = g.z0 - 10 + rnd() * (g.D + 20);
+      var fx = O.x0 - 10 + rnd() * (O.W + 20), fz = O.z0 - 10 + rnd() * (O.D + 20);
       if (!clear(fx, fz, 1)) continue; fi++;
       var show = clear(fx, fz, 1, true) && !boardNear(fx, fz, 2);
       if (rnd() < 0.55) { var bsx = 0.5 + rnd() * 0.6, bsy = 0.35 + rnd() * 0.3, bsz = 0.5 + rnd() * 0.6; if (show) deco.add(sphere(6, 4), M(fx, -0.25, fz, bsx, bsy, bsz), greens[fi % 4]); }
@@ -2415,15 +2454,19 @@ window.BF = window.BF || {};
     // low hills far away (in the fog)
     var hillB = new Batch();
     for (var hi = 0; hi < 16; hi++) {
-      var ha = hi / 16 * PI * 2 + rnd() * 0.3, hr = Math.max(g.W, g.D) / 2 + 150 + rnd() * 60, hx = cx0 + Math.cos(ha) * hr, hz = cz0 + Math.sin(ha) * hr;
+      var ha = hi / 16 * PI * 2 + rnd() * 0.3, hr = Math.max(O.W, O.D) / 2 + 150 + rnd() * 60, hx = (O.x0 + O.x1) / 2 + Math.cos(ha) * hr, hz = (O.z0 + O.z1) / 2 + Math.sin(ha) * hr;
       var wet3 = inSea(hx, hz, 70);
-      if (!wet3) hillB.add(sphere(14, 8), M(hx, -6, hz, 50 + rnd() * 30, 14 + rnd() * 16, 50 + rnd() * 30), hi % 2 ? '#5e9a4a' : '#6aa452');
+      if (wet3) continue;
+      var hw = 50 + rnd() * 30, hh = 14 + rnd() * 16, hd = 50 + rnd() * 30, RG = CY.exits && CY.exits.plane && CY.exits.plane.ring;
+      // version 17: a hill that would reach over the border in the air stands a little further out
+      if (RG) for (var ho = 0; ho < 40 && Math.hypot(Math.max(RG.x0 - hx, 0, hx - RG.x1), Math.max(RG.z0 - hz, 0, hz - RG.z1)) < Math.max(hw, hd) + 6; ho++) { hx += Math.cos(ha) * 4; hz += Math.sin(ha) * 4; }
+      hillB.add(sphere(14, 8), M(hx, -6, hz, hw, hh, hd), hi % 2 ? '#5e9a4a' : '#6aa452');
     }
     // lamp posts along the longest road, both sides, on grass
     var lamps = [];
-    function kindL(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kindL[i]; }
-    function hL(x, z) { var i = cell(x, z); return i < 0 ? 0 : g.hgtL[i]; }
-    (CY.road || []).filter(function (r) { return Math.max(r.w, r.d) >= 60; }).forEach(function (main) {
+    function kindL(x, z) { var i = cellIn(O, x, z); return i < 0 ? GK.GRASS : O.kind[i]; }
+    function hL(x, z) { var i = cellIn(O, x, z); return i < 0 ? 0 : O.hgt[i]; }
+    (CY.road || []).filter(function (r) { return !r.air && Math.max(r.w, r.d) >= 60; }).forEach(function (main) {
       var alongX = main.w >= main.d, len = alongX ? main.w : main.d, step = 30;
       for (var li = 0, side = 0; li * step + 12 < len; li++, side ^= 1) {
         var a = (alongX ? main.x : main.z) + 12 + li * step, lx, lz;
@@ -2535,6 +2578,22 @@ window.BF = window.BF || {};
         });
       }
     }
+    /* version 17: the border in the air (CY.exits.plane.ring): a ring of small white clouds round the map, at three heights in turn, one mesh; shown only
+       while the player flies (handle.border(true)), made the first time it is needed */
+    var ringMesh = null;
+    function border(on) {
+      if (!on && !ringMesh || !CY.exits || !CY.exits.plane) return;
+      if (!ringMesh) {
+        var B = CY.exits.plane.ring, list = [], cb = new Batch(), hs = [10, 26, 42], step = 21, a, n;
+        [[0, 0, 0, 1.7, 1.15, 1.7], [1.8, -0.15, 0.3, 1.25, 0.85, 1.25], [-1.7, -0.2, -0.2, 1.3, 0.8, 1.2], [0.5, 0.65, -0.3, 1.05, 0.8, 1.05]].forEach(function (q) { cb.add(sphere(9, 6), M(q[0], q[1], q[2], q[3], q[4], q[5]), '#ffffff'); });
+        [[B.x0, B.z0, B.x1, B.z0], [B.x1, B.z0, B.x1, B.z1], [B.x1, B.z1, B.x0, B.z1], [B.x0, B.z1, B.x0, B.z0]].forEach(function (e) { n = Math.round(Math.hypot(e[2] - e[0], e[3] - e[1]) / step); for (a = 0; a < n; a++) list.push([e[0] + (e[2] - e[0]) * a / n, e[1] + (e[3] - e[1]) * a / n]); });
+        var mat = keep(new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8fa3b8, emissiveIntensity: 0.55, transparent: true, opacity: 0.9 })), mm = new THREE.Matrix4();
+        ringMesh = new THREE.InstancedMesh(keep(cb.geometry()), mat, list.length); ringMesh.frustumCulled = false; ringMesh.name = 'border';
+        list.forEach(function (q, i) { var k = 1.05 + 0.25 * Math.sin(i * 2.4); mm.makeRotationY(i * 1.7); mm.scale(new THREE.Vector3(k, k, k)); mm.setPosition(q[0], hs[i % 3], q[1]); ringMesh.setMatrixAt(i, mm); });
+        keep(ringMesh); root.add(ringMesh);
+      }
+      ringMesh.visible = !!on;
+    }
     function pieceHash(arr) {
       var h = 2166136261 >>> 0;
       function mix(v) { h ^= (v | 0) & 0xffff; h = Math.imul(h, 16777619) >>> 0; }
@@ -2611,7 +2670,7 @@ window.BF = window.BF || {};
         if (h !== cur.hash) {
           changed = true; disposeVehicle(cur);
           if (list.length) {
-            var V = b.vehicle, car = V.type === 'car';
+            var V = b.vehicle, car = V.type !== 'boat';   // version 17: the plane is built as the car
             cur.rocker = new THREE.Group(); cur.rocker.name = 'rocker';
             if (car) buildCar(cur, V, list);
             else {
@@ -2633,19 +2692,28 @@ window.BF = window.BF || {};
        headlights: two small glowing lenses on the front lights, bright at night (and they join the city's pool of point lights). */
     function buildCar(cur, V, list) {
       var body = [], wl = [];
-      list.forEach(function (q) { if (q.k === 'tyre') wl.push(q); else body.push(q); });
+      var pv = V.mid || 0, pr = null;   // version 17: a plane banks about its middle height (V.mid), a car about the ground
+      list.forEach(function (q) { if (q.k === 'tyre') wl.push(q); else if (q.k === 'prop') pr = q; else body.push(q); });
       cur.world = buildWorld(body, { lod: false, lights: false, shadows: sh });
-      cur.world.group.position.set(-V.centre.x, -V.ground * ly, -V.centre.z);
+      cur.world.group.position.set(-V.centre.x, -V.ground * ly - pv, -V.centre.z); cur.rocker.position.y = pv;
       cur.rocker.add(cur.world.group);
       cur.wheels = wl.map(function (q) {
         var cx = q.x + q.sx / 2, cy = (q.y + q.sy / 2) * ly, cz = q.z + q.sz / 2, w = buildWorld([q], { lod: false, lights: false, shadows: sh });
         w.group.position.set(-cx, -cy, -cz);
         var spin = new THREE.Group(); spin.add(w.group);
         var steer = new THREE.Group(); steer.add(spin);
-        steer.position.set(cx - V.centre.x, cy - V.ground * ly, cz - V.centre.z);
+        steer.position.set(cx - V.centre.x, cy - V.ground * ly - pv, cz - V.centre.z);
         cur.rocker.add(steer);
-        return { world: w, spin: spin, steer: steer, front: cx > V.centre.x, r: (q.sy / 2) * ly };
+        return { world: w, spin: spin, steer: steer, front: pv ? cx > V.centre.x + 3 : cx > V.centre.x, r: (q.sy / 2) * ly };
       });
+      if (pr) {   // version 17: the propeller on its axle, and the pale disc it blurs into when it turns fast
+        var px = pr.x + pr.sx / 2, py = (pr.y + pr.sy / 2) * ly, pz = pr.z + pr.sz / 2, pw = buildWorld([pr], { lod: false, lights: false, shadows: sh }), ps = new THREE.Group();
+        pw.group.position.set(-px, -py, -pz); ps.add(pw.group); ps.position.set(px - V.centre.x, py - V.ground * ly - pv, pz - V.centre.z); cur.rocker.add(ps);
+        var dg = new THREE.CircleGeometry(pr.sy / 2 * ly - 0.05, 28), dm = new THREE.MeshBasicMaterial({ color: 0xf4f6f8, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false }), dk = new THREE.Mesh(dg, dm);
+        dk.rotation.y = PI / 2; dk.position.copy(ps.position); dk.visible = false; dk.renderOrder = 3; cur.rocker.add(dk);
+        cur.prop = { world: pw, spin: ps, disc: dk, rate: 0 };
+        cur.blob = makeBlob(V); root.add(cur.blob);
+      }
       var lm = new THREE.MeshBasicMaterial({ color: 0xfff4c8 }), lg = new THREE.CircleGeometry(0.34, 16);
       cur.lights = (V.lights || []).map(function (L) {
         var mesh = new THREE.Mesh(lg, lm); mesh.rotation.y = PI / 2;
@@ -2654,7 +2722,22 @@ window.BF = window.BF || {};
       });
       cur.lightMat = lm; cur.lightGeo = lg; cur.roll = 0; cur.dropY = null;
     }
+    // version 17: the plane's soft shadow straight below it, on the ground or the water: it shows how high it flies and where it is over the map
+    function makeBlob(V) {
+      if (!planeTex) {
+        planeTex = canvasTex(128, 128, function (cx) {
+          cx.clearRect(0, 0, 128, 128); cx.filter = 'blur(3px)'; cx.fillStyle = 'rgba(10,20,30,0.75)'; var k = 128 / 22;
+          V.rects.forEach(function (r) { cx.fillRect(64 + (r[0] - V.centre.x) * k, 64 + (r[2] - V.centre.z) * k, (r[1] - r[0]) * k, (r[3] - r[2]) * k); });
+        });
+        planeTex.userData = { shared: true };
+      }
+      var geo = new THREE.PlaneGeometry(22, 22); geo.rotateX(-PI / 2);
+      var o = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: planeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8 }));
+      o.renderOrder = 1; o.visible = false; o.name = 'planeShadow'; return o;
+    }
     function disposeVehicle(cur) {
+      if (cur.prop) { cur.prop.world.dispose(); cur.prop.disc.geometry.dispose(); cur.prop.disc.material.dispose(); cur.prop = null; }
+      if (cur.blob) { cur.blob.geometry.dispose(); cur.blob.material.dispose(); if (cur.blob.parent) cur.blob.parent.remove(cur.blob); cur.blob = null; }
       if (cur.wheels) cur.wheels.forEach(function (w) { w.world.dispose(); });
       if (cur.lightMat) { cur.lightMat.dispose(); cur.lightGeo.dispose(); }
       cur.wheels = cur.lights = cur.lightMat = cur.lightGeo = null;
@@ -2663,13 +2746,15 @@ window.BF = window.BF || {};
       if (cur.wake) { cur.wake.mesh.geometry.dispose(); cur.wake.mesh.material.dispose(); if (cur.wake.mesh.parent) cur.wake.mesh.parent.remove(cur.wake.mesh); }
       cur.world = cur.root = cur.rocker = cur.wake = null;
     }
-    function placeVehicle(cur, x, z, yaw, u, w, steer) {
-      cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0, steer: steer || 0 };
+    // fly (version 17, a plane): { y: how high its wheels are, pitch, bank, on: how fast the engine runs, 0 off .. 1 }
+    function placeVehicle(cur, x, z, yaw, u, w, steer, fly) {
+      cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0, steer: steer || 0, fly: fly || null };
       var y = SEA_Y;
-      if (cur.b.vehicle.type === 'car') {   // version 11: a car stands on the ground there (the grass is drawn a little lower than a street)
+      if (cur.b.vehicle.type !== 'boat') {   // version 11: a car stands on the ground there (the grass is drawn a little lower than a street)
         var gd = cityGround(x, z, CY), want = (gd.top || 0) * ly + (gd.drop || 0);
         if (cur.dropY === null || cur.dropY === undefined || Math.abs(want - cur.dropY) > 1) cur.dropY = want;
         cur.dropWant = want; y = cur.dropY;
+        if (fly) { y = cur.dropY * Math.max(0, 1 - fly.y / 2) + fly.y; cur.groundY = want; }
       }
       cur.root.position.set(x, y, z); cur.root.rotation.y = yaw + PI / 2;   // the model's bow (+x) points along walk.js's forward
     }
@@ -2678,7 +2763,7 @@ window.BF = window.BF || {};
         var cur = vehicles[id]; if (!cur.root) continue;
         var dt = Math.min(0.1, Math.max(0, t - cur.t)); cur.t = t;
         var V = cur.b.vehicle, P = cur.pose || { x: 0, z: 0, yaw: 0, u: 0, w: 0 }, k = Math.min(1, Math.abs(P.u) / V.speed);
-        if (V.type === 'car') { updateCar(cur, V, P, dt, t, night, cam); continue; }
+        if (V.type !== 'boat') { updateCar(cur, V, P, dt, t, night, cam); if (V.type === 'plane') updatePlane(cur, V, P, dt); continue; }
         // rocking: a slow roll and pitch, a little more at speed; it leans out of a turn and lifts its bow when it goes fast
         cur.rocker.rotation.x = 0.035 * Math.sin(t * 1.3) + 0.014 * Math.sin(t * 2.3 + 1) - P.w * 0.06 * k;
         cur.rocker.rotation.z = 0.018 * Math.sin(t * 1.1 + 0.5) + 0.006 * Math.sin(t * 2.9) + 0.035 * k * Math.sign(P.u);
@@ -2690,7 +2775,7 @@ window.BF = window.BF || {};
     // version 11: the car: wheels roll with the speed, the front ones turn with the steering; the body leans a little out of a turn and
     // dips when braking, shakes a touch on grass; it settles smoothly onto the ground height (street or grass)
     function updateCar(cur, V, P, dt, t, night, cam) {
-      if (cur.dropWant !== undefined && cur.dropY !== null) { cur.dropY += (cur.dropWant - cur.dropY) * (1 - Math.exp(-dt * 8)); cur.root.position.y = cur.dropY; }
+      if (cur.dropWant !== undefined && cur.dropY !== null) { cur.dropY += (cur.dropWant - cur.dropY) * (1 - Math.exp(-dt * 8)); cur.root.position.y = P.fly ? cur.dropY * Math.max(0, 1 - P.fly.y / 2) + P.fly.y : cur.dropY; }
       var du = (P.u - (cur.lastU === undefined ? P.u : cur.lastU)) / Math.max(dt, 1e-3); cur.lastU = P.u;
       cur.pitchS = (cur.pitchS || 0) + ((dt > 0 ? clampV(-du * 0.004, -0.04, 0.04) : 0) - (cur.pitchS || 0)) * (1 - Math.exp(-dt * 5));
       var grass = cur.dropWant !== undefined && cur.dropWant < -0.05, sp = Math.abs(P.u);
@@ -2703,6 +2788,22 @@ window.BF = window.BF || {};
       });
       if (cur.lights) { var g = 0.6 + 0.4 * night; cur.lightMat.color.setRGB(g, g * 0.96, g * 0.8); }
       cur.world.update(t, { night: night, camera: cam });
+    }
+    // version 17: in the air the plane leans and lifts its nose as core.planeStep says; the propeller turns with the engine; the shadow below
+    function updatePlane(cur, V, P, dt) {
+      var F = P.fly, up = F ? F.y : 0;
+      cur.rocker.position.y = V.mid; cur.rocker.rotation.order = 'ZYX';
+      if (F && up > 0.02) { cur.rocker.rotation.x = -F.bank; cur.rocker.rotation.z = F.pitch; }
+      else { cur.rocker.rotation.x *= 0.4; cur.rocker.position.y += (P.u > 0.5 && cur.dropWant < -0.05) ? 0.02 * Math.sin(cur.t * 21) : 0; }
+      if (cur.prop) {
+        var want = F && F.on ? 14 + 16 * F.on : 0; cur.prop.rate += (want - cur.prop.rate) * (1 - Math.exp(-dt * (want ? 2.2 : 1.4))); if (!want && cur.prop.rate < 0.4) cur.prop.rate = 0;
+        cur.prop.spin.rotation.x = (cur.prop.spin.rotation.x + cur.prop.rate * dt) % (2 * PI);
+        var ds = clampV((cur.prop.rate - 6) / 14, 0, 1); cur.prop.disc.visible = ds > 0.02; cur.prop.disc.material.opacity = 0.2 * ds;
+      }
+      if (cur.blob) {
+        cur.blob.visible = up > 0.4;
+        if (cur.blob.visible) { cur.blob.position.set(P.x, (cur.groundY || 0) + 0.12, P.z); cur.blob.rotation.y = P.yaw + PI / 2; cur.blob.material.opacity = clampV(1.05 - up / 75, 0.3, 0.9) * Math.min(1, up); }
+      }
     }
     function clampV(v, a, b) { return v < a ? a : v > b ? b : v; }
     // the wake: soft foam puffs on the water behind the stern and beside the bow, spreading and fading (one instanced mesh)
@@ -2757,10 +2858,10 @@ window.BF = window.BF || {};
       var V = cur.b.vehicle;
       return { building: cur.b, root: cur.root, rocker: cur.rocker, world: cur.world, pose: function () { return cur.pose; },
         // the helm (the car's seat) in the rocker's frame (model units): the figure stands (sits) there
-        seat: new THREE.Vector3(V.seat.x - V.centre.x, (V.seat.y - (V.type === 'car' ? V.ground : V.water)) * ly, V.seat.z - V.centre.z),
-        eye: V.eye !== undefined ? new THREE.Vector3(V.seat.x - V.centre.x, (V.eye - V.ground) * ly, V.seat.z - V.centre.z) : null,
+        seat: new THREE.Vector3(V.seat.x - V.centre.x, (V.seat.y - (V.type !== 'boat' ? V.ground : V.water)) * ly - (V.mid || 0), V.seat.z - V.centre.z),
+        eye: V.eye !== undefined ? new THREE.Vector3(V.seat.x - V.centre.x, (V.eye - V.ground) * ly - (V.mid || 0), V.seat.z - V.centre.z) : null,
         wheels: cur.wheels || null,
-        drive: function (x, z, yaw, u, w, steer) { cur.driven = true; placeVehicle(cur, x, z, yaw, u, w, steer); },
+        drive: function (x, z, yaw, u, w, steer, fly) { cur.driven = true; placeVehicle(cur, x, z, yaw, u, w, steer, fly); }, prop: function () { return cur.prop ? { angle: cur.prop.spin.rotation.x, rate: cur.prop.rate } : null; },
         park: function () { cur.driven = false; } };
     }
     function makeInfoBoard(p, b) {
@@ -2849,7 +2950,7 @@ window.BF = window.BF || {};
       var night = envNight(env), cam = env.camera || null;
       var fx, fz;
       if (env.focus) { fx = env.focus.x; fz = env.focus.z; } else if (cam) { cam.updateMatrixWorld(); _c.setFromMatrixPosition(cam.matrixWorld); fx = _c.x; fz = _c.z; }
-      for (var id in plots) if (plots[id].world) { plots[id].world.update(t, { night: night, camera: cam, spin: env.spin }); if (plots[id].hands) plots[id].hands.update(); }
+      for (var id in plots) if (plots[id].world) { plots[id].world.update(t, { night: night, camera: cam, spin: env.spin, reach: env.reach }); if (plots[id].hands) plots[id].hands.update(); }
       updateVehicles(t, night, cam);
       if (fx !== undefined && (!lastFocus || Math.hypot(fx - lastFocus[0], fz - lastFocus[1]) > 3)) { refillStuds(fx, fz); lastFocus = [fx, fz]; }
       if (water) { tex.water.offset.set((t * 0.012) % 1, (Math.sin(t * 0.3) * 0.02) % 1); }
@@ -2892,7 +2993,7 @@ window.BF = window.BF || {};
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
-    return { group: root, map: CY.id || 'home', update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs, vehicle: vehicleApi,
+    return { group: root, map: CY.id || 'home', update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs, vehicle: vehicleApi, border: border,
       bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards, trees: treeLog };
   }
 

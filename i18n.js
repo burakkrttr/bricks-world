@@ -198,7 +198,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'start.k1': '<b>Booklet:</b> the arrows (or <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) turn the pages; click a step to work on it. "Chapters" opens the list of chapters. Click a castle picture to see it large.',
     'start.k2': '<b>Building:</b> drag to turn the view, wheel or pinch to zoom, middle-drag or two fingers to slide. <kbd>R</kbd> turns the brick in your hand, <kbd>F</kbd> flips it, the arrow keys slide it one stud (on a touch screen, small arrows slide the brick you just placed), <kbd>E</kbd> removes bricks (right-click also removes), <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. Hold <kbd>Alt</kbd> and click a brick to take another of the same from the box.',
     'start.k3': '<b>Wrong brick?</b> That is allowed. "Compare with the guide" shows what differs.',
-    'start.k4': '<b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings. The country buttons over the picture show the other maps; from Home Town your finished car and boat can take you there too.',
+    'start.k4': '<b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings. The country buttons over the picture show the other maps; from Home Town your finished car, boat and plane can take you there too.',
     'start.start': 'Start building',
     'start.build': 'Build the {name}',
     'start.back': 'Back to building',
@@ -266,6 +266,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'walk.getIn': 'Get in', 'walk.getOut': 'Get out', 'walk.dockHint': 'Sail to a pier to get out', 'walk.pier': 'On the pier',
     'walk.h.sail': 'forward / back', 'walk.h.steer': 'turn', 'walk.h.getOut': 'get out', 'walk.h.sailTouch': 'sail and steer',
     // version 11: the car
+    // version 17: the plane
+    'walk.h.speed': 'faster / slower', 'walk.h.up': 'climb', 'walk.h.down': 'descend', 'walk.h.upDown': 'climb / descend', 'walk.h.flyTouch': 'speed and turn', 'walk.h.getOutLand': 'get out (on the ground)',
+    'walk.up': 'Up', 'walk.down': 'Down', 'walk.runway': 'Runway', 'walk.flyTip': 'Hold W to roll down the runway, then hold Space to climb', 'walk.flyTipTouch': 'Push the stick up to roll down the runway, then hold Up',
+    'walk.landFirst': 'Land on a runway to get out', 'walk.stopFirst': 'Stop the plane first',
     'walk.noRoom': 'No room to get out here', 'walk.h.driveTouch': 'drive and steer',
     // version 12: photo mode (photo.js; the button in walk mode and in the building screen)
     'photo.btn': 'Photo', 'photo.title': 'Photo mode: hide the buttons and save a picture (P)', 'walk.h.photo': 'photo',
@@ -284,7 +288,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.opened': 'The picture opened in a new tab: press and hold it to save it.',
     'photo.longPress': 'Press and hold the picture to save it.',
     // ---- version 15: six maps, travelling between them
-    'home.maps': 'Countries', 'home.carHere': 'The car is here', 'home.boatHere': 'The boat is here', 'travel.title': 'Where to?', 'travel.go': 'Travel', 'travel.here': 'You are here', 'travel.noSea': 'No sea route',
+    'home.maps': 'Countries', 'home.carHere': 'The car is here', 'home.boatHere': 'The boat is here', 'home.planeHere': 'The plane is here', 'travel.title': 'Where to?', 'travel.go': 'Travel', 'travel.here': 'You are here', 'travel.noSea': 'No sea route',
     'travel.arrow': '{from} → {to}',
     // ---- the city (render.js)
     'city.soon': 'Coming soon',
@@ -471,7 +475,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'start.k1': '<b>Kılavuz:</b> oklar (ya da <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) sayfaları çevirir; üzerinde çalışmak için bir adıma tıkla. “Bölümler” bölüm listesini açar. Büyük görmek için bir bina resmine tıkla.',
     'start.k2': '<b>Kurma:</b> görünümü çevirmek için sürükle; yakınlaştırmak için tekerleği çevir ya da iki parmağınla sıkıştır; kaydırmak için orta tuşla ya da iki parmakla sürükle. <kbd>R</kbd> elindeki tuğlayı çevirir, <kbd>F</kbd> ters çevirir, ok tuşları onu bir birim kaydırır (dokunmatik ekranda küçük oklar az önce koyduğun tuğlayı kaydırır), <kbd>E</kbd> tuğla kaldırır (sağ tık da kaldırır), <kbd>Ctrl</kbd>+<kbd>Z</kbd> geri alır. <kbd>Alt</kbd> tuşunu basılı tutup bir tuğlaya tıklarsan kutudan aynısından bir tane daha alırsın.',
     'start.k3': '<b>Yanlış tuğla mı?</b> Sorun değil. “Kılavuzla karşılaştır” neyin farklı olduğunu gösterir.',
-    'start.k4': '<b>Şehrin:</b> sol üstteki “Şehir” seni tüm setlerine geri götürür. “Şehirde gez” ve “İçinde gez” ile binalarının arasında dolaşabilirsin. Resmin üstündeki ülke düğmeleri öbür haritaları gösterir; bitirdiğin araba ve tekneyle Başlangıç Kasabası’ndan oralara gidebilirsin de.',
+    'start.k4': '<b>Şehrin:</b> sol üstteki “Şehir” seni tüm setlerine geri götürür. “Şehirde gez” ve “İçinde gez” ile binalarının arasında dolaşabilirsin. Resmin üstündeki ülke düğmeleri öbür haritaları gösterir; bitirdiğin araba, tekne ve uçakla Başlangıç Kasabası’ndan oralara gidebilirsin de.',
     'start.start': 'Kurmaya başla',
     'start.build': '{name} kur',
     'start.back': 'Kurmaya dön',
@@ -536,6 +540,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // sürüm 10: tekne
     'walk.getIn': 'Bin', 'walk.getOut': 'İn', 'walk.dockHint': 'İnmek için bir iskeleye yanaş', 'walk.pier': 'İskelede',
     'walk.h.sail': 'ileri / geri', 'walk.h.steer': 'dön', 'walk.h.getOut': 'in', 'walk.h.sailTouch': 'sür ve dön',
+    'walk.h.speed': 'hızlan / yavaşla', 'walk.h.up': 'yüksel', 'walk.h.down': 'alçal', 'walk.h.upDown': 'yüksel / alçal', 'walk.h.flyTouch': 'hız ve dönüş', 'walk.h.getOutLand': 'in (yerdeyken)',
+    'walk.up': 'Yüksel', 'walk.down': 'Alçal', 'walk.runway': 'Pist', 'walk.flyTip': 'Pistte hızlanmak için W’yi basılı tut, sonra yükselmek için Boşluk tuşunu', 'walk.flyTipTouch': 'Pistte hızlanmak için çubuğu yukarı it, sonra Yüksel’i basılı tut',
+    'walk.landFirst': 'İnmek için önce bir piste kon', 'walk.stopFirst': 'Önce uçağı durdur',
     'walk.noRoom': 'Burada inecek yer yok', 'walk.h.driveTouch': 'sür ve direksiyonu çevir',
     'photo.btn': 'Fotoğraf', 'photo.title': 'Fotoğraf modu: düğmeleri gizle ve bir resim kaydet (P)', 'walk.h.photo': 'fotoğraf',
     'photo.bar': 'Fotoğraf modu', 'photo.frame': 'Çerçeve', 'photo.tall': 'Dikey 9:16', 'photo.square': 'Kare 1:1', 'photo.wide': 'Yatay 16:9',
@@ -553,7 +560,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.opened': 'Resim yeni bir sekmede açıldı: kaydetmek için üzerine basılı tut.',
     'photo.longPress': 'Kaydetmek için resme basılı tut.',
     // ---- version 15: six maps, travelling between them
-    'home.maps': 'Ülkeler', 'home.carHere': 'Araba burada', 'home.boatHere': 'Tekne burada', 'travel.title': 'Nereye?', 'travel.go': 'Yolculuk', 'travel.here': 'Buradasın', 'travel.noSea': 'Deniz yolu yok',
+    'home.maps': 'Ülkeler', 'home.carHere': 'Araba burada', 'home.boatHere': 'Tekne burada', 'home.planeHere': 'Uçak burada', 'travel.title': 'Nereye?', 'travel.go': 'Yolculuk', 'travel.here': 'Buradasın', 'travel.noSea': 'Deniz yolu yok',
     'travel.arrow': '{from} → {to}',
     'city.soon': 'Yakında',
     'board.more': 'E · Devamını oku'

@@ -158,19 +158,19 @@ window.BF = window.BF || {};
   }
   function engine(level, speed, type) {
     try {
-      level = +level || 0; speed = Math.max(0, Math.min(1, +speed || 0)); type = type === 'car' ? 'car' : 'boat';
+      level = +level || 0; speed = Math.max(0, Math.min(1, +speed || 0)); type = type === 'car' || type === 'plane' ? type : 'boat';
       if (!eng && (level <= 0.001 || !ready())) return;
       var t = ctx.currentTime;
       if (level <= 0.001 || !ready()) { var e0 = eng; eng = null; fadeOut(e0, t); return; }
       if (eng && eng.type !== type) { fadeOut(eng, t); eng = null; }
       if (!eng) {
         var v = { nodes: [], end: 0, dead: false }, out = gain(v, 0); out.connect(master);
-        if (type === 'car') {
+        if (type !== 'boat') {
           var cn = noise(v); cn.loop = true; var cnf = filt(v, 'lowpass', 300, 0.5), cng = gain(v, 0.05); cn.connect(cnf); cnf.connect(cng); cng.connect(out);
           var o1 = osc(v, 'square', 60), o2 = osc(v, 'sawtooth', 60.7), clp = filt(v, 'lowpass', 420, 2), ccg = gain(v, 0.1), clfo = osc(v, 'sine', 22), clg = gain(v, 0.05);
           o1.connect(clp); o2.connect(clp); clp.connect(ccg); ccg.connect(out); clfo.connect(clg); clg.connect(ccg.gain);
           [cn, o1, o2, clfo].forEach(function (nd) { nd.start(t); nd.__started = true; });
-          eng = { v: v, out: out, type: 'car', nf: cnf, ng: cng, o: o1, o2: o2, lp: clp, lfo: clfo, nodes: v.nodes };
+          eng = { v: v, out: out, type: type, nf: cnf, ng: cng, o: o1, o2: o2, lp: clp, lfo: clfo, nodes: v.nodes };
         } else {
           var n = noise(v); n.loop = true; var nf = filt(v, 'bandpass', 500, 0.7), ng = gain(v, 0.2); n.connect(nf); nf.connect(ng); ng.connect(out);
           var o = osc(v, 'sawtooth', 40), lp = filt(v, 'lowpass', 240, 1), cg = gain(v, 0.18), lfo = osc(v, 'sine', 8), lg = gain(v, 0.12);
@@ -179,6 +179,13 @@ window.BF = window.BF || {};
           eng = { v: v, out: out, type: 'boat', nf: nf, ng: ng, o: o, lfo: lfo, cg: cg, nodes: v.nodes };
         }
         eng.dead = false;
+      }
+      if (eng.type === 'plane') {   // version 17: a small propeller engine: lower than the car, with the beat of the blades and more air round it
+        eng.out.gain.setTargetAtTime(0.45 * level, t, 0.2);
+        eng.o.frequency.setTargetAtTime(46 + 44 * speed, t, 0.35); eng.o2.frequency.setTargetAtTime(46.9 + 44.6 * speed, t, 0.35);
+        eng.lp.frequency.setTargetAtTime(300 + 420 * speed, t, 0.3); eng.lfo.frequency.setTargetAtTime(13 + 15 * speed, t, 0.35);
+        eng.ng.gain.setTargetAtTime(0.06 + 0.4 * speed, t, 0.4); eng.nf.frequency.setTargetAtTime(320 + 620 * speed, t, 0.4);
+        return;
       }
       if (eng.type === 'car') {
         eng.out.gain.setTargetAtTime(0.5 * level, t, 0.15);

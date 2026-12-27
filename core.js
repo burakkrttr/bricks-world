@@ -24,7 +24,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     { name: 'Limestone', hex: '#ece6d8' },  // version 7: the pale lioz limestone of Belém Tower
     { name: 'Thatch brown', hex: '#54463a' },  // version 8: the reed thatch and the cap of the Kinderdijk windmill
     { name: 'Cream', hex: '#efe5c8' },         // version 8: the windmill's sails
-    { name: 'Sea blue', hex: '#2d6cb5' }       // version 10: the hull of the fishing boat
+    { name: 'Sea blue', hex: '#2d6cb5' },      // version 10: the hull of the fishing boat
+    { name: 'Orange', hex: '#ee7420' }         // version 17: the body of the little plane
   ];
   var C_WHITE = 0, C_LIGHT = 1, C_GREY = 2, C_DARK = 3, C_SAND = 4, C_ROOF = 6, C_WOOD = 7, C_BLACK = 8;
   var GROUPS = ['Bricks', 'Plates', 'Slopes and roofs', 'Arches and windows', 'Details'];
@@ -142,7 +143,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 13 (Big Ben): one new kind
     dial: K('dial', 'Clock dial', 'Arches and windows', [[6,18,1]], 2, false, false,
       'A big round clock face in a dark frame with gold. It stands in a wall like a window.',
-      'full box; both big faces carry the same dial: a white disc with a gold rim and hour marks in a dark square frame with a gold edge; looks the same turned twice. Its two hands (ten past ten) are parts marked `hand`: the city leaves them out and draws moving ones (building.clock)')
+      'full box; both big faces carry the same dial: a white disc with a gold rim and hour marks in a dark square frame with a gold edge; looks the same turned twice. Its two hands (ten past ten) are parts marked `hand`: the city leaves them out and draws moving ones (building.clock)'),
+    // version 17 (the little plane): one new kind
+    prop: K('prop', 'Propeller', 'Details', [[1,15,2]], 2, false, true,
+      'A propeller with two blades on a round hub, for the nose of a plane.',
+      'full box; drawn as two twisted blades standing up and down with light tips and a round metal hub (its axle along the piece\'s direction); looks the same turned twice. It turns when the plane\'s engine runs (render.js buildCar)')
   };
   // version 8: a sail turns in its own plane (about the axis toward the viewer), not about the vertical: turned, its box is
   // [sy / 3, sx * 3, sz] (one stud = three layers), so a lying sail (17 studs long, 2 studs wide) stands up 51 layers tall
@@ -224,7 +229,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function capIn(X, Z, t) { var A = Math.sqrt(Math.max(0, 1 - t * t)), B = 1 - 0.3 * t * t; if (A <= 0) return false; var x = X / A, z = Z / B; return x * x * x * x + z * z * z * z <= 1 + 1e-9; }
   // a wall torch fills one stud whichever way it is turned and looks nearly the same: its turn does not count when a build is compared with the booklet
   KINDS.torch.looseTurn = true;
-  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'dial', 'screen', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel', 'steer', 'tyre', 'numplate'];   // version 11: screen, steer, tyre, numplate
+  var KIND_ORDER = ['brick', 'column', 'corner', 'curve', 'thatch', 'bow', 'crenel', 'shield', 'stair', 'plate', 'tile', 'slope', 'roof', 'ridge', 'roofsec', 'cone', 'dome', 'turret', 'cap', 'arch', 'arcade', 'window', 'door', 'dial', 'screen', 'fence', 'rail', 'torch', 'flag', 'spire', 'sail', 'wheel', 'steer', 'tyre', 'prop', 'numplate'];   // version 11: screen, steer, tyre, numplate
   // the dome's radius (cells) at height fraction t of the 8x8 dome (render.js draws the same curve)
   function domeR(t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return 4 * (0.2 + 0.8 * Math.pow(1 - Math.pow(t, 2.5), 1.2)); }
   var BRIM_R = [4.4, 5.3, 4.4];
@@ -3123,7 +3128,93 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
   }
 
-  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat(), makeCar(), makeBigben()];
+  /* ================= the little plane (version 17): the third vehicle =================
+     A 24 x 28 plate, the hangar: a grey floor (two 16 x 8 plates, x 4..19, z 8..23) with yellow corner marks, dark stands that carry the plane
+     while it is built, two wide arches with a white roof strip behind it, a workbench, oil drums, cones and an orange wind flag. The plane
+     stands on the floor, its nose toward +x: 16 studs long (x 3..18 with the propeller), 20 studs across the wings (z 6..25); its body is 4 wide
+     (z 14..17), its middle line z = 16. A low cream wing, an orange body and tail.
+     Layers: the wheels stand on the floor, 1..6; the stands 1..3 (1..6 under the wing's middle) carry the wheel struts 4..6; the wing and
+     the plate under the nose on 7; the belly, the stripes over the wing's joints and the wing tips on 8; the lower body 9..11 (its tail
+     end tapers up: two slopes upside down), the pilot's seat on 9; the upper body 12..14: low sides beside the cockpit (x 9..12), the
+     engine cover in front, two slopes down to the tail behind; the tail plane on 12, the fin 13..21; steering wheel and windscreen from 15;
+     the propeller 4..18 in front of the nose, on its own little stand.
+     building.vehicle says which pieces are the plane (from `from` on; the hangar and the stands stay). */
+  function makePlane(opt) {
+    opt = opt || {};
+    var P = [], chapters = [], cur = null;
+    var C_FLOOR = 2, C_STAND = 3, C_WOODp = 7, C_YELp = 11, C_BLK = 8, C_CREAM = 16, C_OR = 18, C_REDp = 6, C_WHITEp = 0, C_GREENp = 9;
+    function box(k, x, y, z, dx, dy, dz, c) {
+      var d = KINDS[k];
+      for (var i = 0; i < d.sizes.length; i++) {
+        var s = d.sizes[i]; if (s[1] !== dy) continue;
+        if (s[0] === dx && s[2] === dz) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 0, u: 0, c: c };
+        if (s[0] === dz && s[2] === dx) return { k: k, x: x, y: y, z: z, sx: dx, sy: dy, sz: dz, r: 1, u: 0, c: c };
+      }
+      throw new Error('plane: no ' + k + ' ' + dx + 'x' + dy + 'x' + dz);
+    }
+    function pc(k, x, y, z, base, r, c, u) { r = r | 0; var s = orientSize(k, base, r); return { k: k, x: x, y: y, z: z, sx: s[0], sy: s[1], sz: s[2], r: r, u: u || 0, c: c }; }
+    function chapter(name) { cur = { name: name, steps: [] }; chapters.push(cur); }
+    function step(title, list) { var idx = list.map(function (p) { P.push(p); return P.length - 1; }); cur.steps.push({ title: title, pieces: idx }); }
+
+    /* ---- 1: the hangar (it stays on the plot when the plane is outside) ---- */
+    chapter('The hangar');
+    step('The hangar floor', [box('plate', 4, 0, 8, 16, 1, 8, C_FLOOR), box('plate', 4, 0, 16, 16, 1, 8, C_FLOOR)]);
+    step('Marks for the parking place', [box('tile', 4, 1, 8, 2, 1, 1, C_YELp), box('tile', 18, 1, 8, 2, 1, 1, C_YELp), box('tile', 4, 1, 23, 2, 1, 1, C_YELp), box('tile', 18, 1, 23, 2, 1, 1, C_YELp)]);
+    step('Stands for the middle and the wheels', [box('brick', 10, 1, 15, 4, 3, 2, C_STAND), box('brick', 10, 1, 10, 4, 3, 1, C_STAND), box('brick', 10, 1, 21, 4, 3, 1, C_STAND)]);
+    step('A taller middle stand, and two for the nose', [box('brick', 10, 4, 15, 4, 3, 2, C_STAND), box('brick', 14, 1, 15, 2, 3, 2, C_STAND), box('brick', 18, 1, 15, 1, 3, 2, C_STAND)]);
+    step('The hangar arches and the roof strip', [box('arch', 4, 0, 1, 8, 9, 1, C_FLOOR), box('arch', 12, 0, 1, 8, 9, 1, C_FLOOR), box('plate', 4, 9, 1, 8, 1, 2, C_WHITEp), box('plate', 12, 9, 1, 8, 1, 2, C_WHITEp)]);
+    step('A workbench and a toolbox', [box('brick', 8, 0, 3, 1, 3, 2, C_WOODp), box('brick', 11, 0, 3, 1, 3, 2, C_WOODp), box('plate', 8, 3, 3, 4, 1, 2, C_WOODp), box('brick', 9, 4, 3, 2, 3, 1, C_REDp)]);
+    step('Oil drums, cones and a wind flag', [box('column', 21, 0, 2, 1, 3, 1, C_REDp), box('column', 22, 0, 4, 1, 3, 1, C_REDp), box('cone', 21, 0, 10, 2, 6, 2, C_OR), box('cone', 21, 0, 22, 2, 6, 2, C_OR), pc('flag', 1, 0, 25, [3, 12, 1], 0, C_OR)]);
+    var FROM = P.length;
+
+    /* ---- 2: the plane, from the wheels up ---- */
+    chapter('The plane');
+    step('The nose strut and its two wheels', [box('brick', 14, 4, 15, 2, 3, 2, C_BLK), pc('tyre', 16, 1, 16, [2, 6, 1], 0, C_BLK), pc('tyre', 16, 1, 15, [2, 6, 1], 0, C_BLK)]);
+    step('The middle of the wing and the nose plate', [box('plate', 10, 7, 12, 4, 1, 8, C_CREAM), box('plate', 14, 7, 14, 4, 1, 4, C_BLK)]);
+    step('The main wheels and their struts', [pc('tyre', 11, 1, 9, [2, 6, 1], 0, C_BLK), pc('tyre', 11, 1, 22, [2, 6, 1], 0, C_BLK), box('brick', 10, 4, 10, 4, 3, 1, C_BLK), box('brick', 10, 4, 21, 4, 3, 1, C_BLK)]);
+    step('The wings', [box('plate', 10, 7, 6, 2, 1, 6, C_CREAM), box('plate', 12, 7, 6, 2, 1, 6, C_CREAM), box('plate', 10, 7, 20, 2, 1, 6, C_CREAM), box('plate', 12, 7, 20, 2, 1, 6, C_CREAM)]);
+    step('The belly', [box('plate', 6, 8, 14, 12, 1, 2, C_OR), box('plate', 6, 8, 16, 12, 1, 2, C_OR)]);
+    step('Stripes and tips for the wings', [box('tile', 10, 8, 11, 4, 1, 2, C_OR), box('tile', 10, 8, 19, 4, 1, 2, C_OR), box('plate', 10, 8, 6, 4, 1, 2, C_OR), box('plate', 10, 8, 24, 4, 1, 2, C_OR)]);
+    step('A red and a green light', [box('plate', 13, 9, 6, 1, 1, 1, C_REDp), box('plate', 13, 9, 25, 1, 1, 1, C_GREENp)]);
+    step('The wall behind the seat and the tail end', [box('brick', 7, 9, 14, 2, 3, 4, C_OR), pc('slope', 4, 9, 14, [3, 3, 2], 2, C_OR, 1), pc('slope', 4, 9, 16, [3, 3, 2], 2, C_OR, 1)]);
+    step('The cockpit sides and the seat', [box('brick', 9, 9, 14, 4, 3, 1, C_OR), box('brick', 9, 9, 17, 4, 3, 1, C_OR), box('brick', 9, 9, 15, 2, 3, 2, C_WOODp)]);
+    step('The engine', [box('brick', 13, 9, 14, 4, 3, 2, C_OR), box('brick', 13, 9, 16, 4, 3, 2, C_OR), box('brick', 17, 9, 14, 1, 3, 4, C_STAND)]);
+    step('The cream edges and the slope behind the seat', [box('plate', 9, 12, 14, 4, 1, 1, C_CREAM), box('plate', 9, 12, 17, 4, 1, 1, C_CREAM), pc('slope', 7, 12, 14, [2, 3, 2], 2, C_OR), pc('slope', 7, 12, 16, [2, 3, 2], 2, C_OR)]);
+    step('The engine cover', [box('brick', 13, 12, 14, 3, 3, 2, C_OR), box('brick', 13, 12, 16, 3, 3, 2, C_OR), pc('slope', 16, 12, 14, [2, 3, 2], 0, C_OR), pc('slope', 16, 12, 16, [2, 3, 2], 0, C_OR)]);
+    step('The tail plane', [box('plate', 5, 12, 14, 2, 1, 4, C_OR), box('plate', 3, 12, 12, 2, 1, 8, C_CREAM), box('tile', 3, 13, 12, 2, 1, 2, C_OR), box('tile', 3, 13, 18, 2, 1, 2, C_OR)]);
+    step('The tail fin', [box('brick', 3, 13, 15, 2, 3, 2, C_OR), pc('slope', 5, 13, 15, [2, 3, 2], 0, C_OR), pc('roof', 3, 16, 15, [2, 6, 2], 0, C_CREAM)]);
+    step('The steering wheel, the windscreen and the propeller', [pc('steer', 13, 15, 15, [1, 3, 2], 0, C_BLK), pc('screen', 14, 15, 14, [1, 6, 4], 0, C_BLK), pc('prop', 18, 4, 15, [1, 15, 2], 0, C_BLK)]);
+    if (opt.stage) return { P: P, chapters: chapters };
+
+    var maxy = 0; P.forEach(function (p) { maxy = Math.max(maxy, p.y + p.sy); });
+    var nSteps = 0; chapters.forEach(function (ch) { nSteps += ch.steps.length; });
+    var wheels = []; P.forEach(function (p, n) { if (p.k === 'tyre') wheels.push({ i: n, x: p.x + p.sx / 2, y: p.y + p.sy / 2, z: p.z + p.sz / 2, front: p.x >= 15 }); });
+    // what of the plane is in the way of somebody on foot (set studs: x0, x1, z0, z1): the body, the wing (2 studs above the ground), the tail plane
+    var rects = [[3, 19, 14, 18], [10, 14, 6, 26], [3, 5, 12, 20]], outline = [];
+    rects.forEach(function (r) { [[r[0], r[2]], [r[1], r[2]], [r[0], r[3]], [r[1], r[3]]].forEach(function (q) { outline.push(q); }); });
+    return {
+      id: 'plane', name: 'Little plane',
+      blurb: 'A small orange propeller plane with long cream wings and an open cockpit: build it in the hangar, then fly it from country to country.',
+      size: { x: 16, z: 20, h: Math.ceil(maxy / 3) },
+      pieces: P, chapters: chapters, origin: { x: 3, y: 0, z: 6 },
+      gate: { x0: 10, x1: 13, z0: 27, z1: 27, side: 'south', spawnX: 12, spawnZ: 30, spawnY: 0, spawnYaw: 0 },
+      stepCount: nSteps,
+      plate: { w: 24, d: 28 }, icon: 'prop', difficulty: 1,
+      /* version 17: a vehicle (type 'plane'). As the car: when the set is finished, the pieces from `from` on are the plane and stand on the apron
+         of the map's runway (map.air.park). centre: the plan point it turns about; ground: the layer the wheels stand on; seat, eye: as the car's;
+         rects: its plan for the walker; radius: the circle round the centre that holds the whole plane at every heading (its body for the collision);
+         mid: the height (studs over the wheels' feet) it banks about; span: half its wings.
+         Flying (planeStep; studs, seconds, radians): min..speed in the air, takeoff: the speed at which the climb key lifts it, accel / coast /
+         brake on the ground, taxi: the most it does off the runway, back: reversing, rmin: its tightest turn on the ground, turn: in the air,
+         climb: up and down, ceiling: how high its wheels get, safe: how low they get away from a runway, clear: over trees, posts and roofs. */
+      vehicle: { type: 'plane', from: FROM, centre: { x: 11.5, z: 16 }, ground: 1, bottom: 1, length: 16, width: 20,
+        seat: { x: 9.9, y: 12, z: 16 }, eye: 19.8, wheel: { x: 13.3, y: 16, z: 16 }, outline: outline, rects: rects, wheels: wheels, prop: { x: 18.5, y: 11.5, z: 16 },
+        radius: 10.4, span: 10, mid: 2.7,
+        speed: 34, min: 12, takeoff: 16, accel: 7, coast: 4, brake: 14, taxi: 8, back: 4, rmin: 5, turn: 1.05, climb: 8, ceiling: 60, safe: 5, clear: 4.5 }
+    };
+  }
+
+  var BUILDINGS = [makeGatehouse(), makeCastle(), makeKizKulesi(), makeGalata(), makeBelem(), makeWindmill(), makePisa(), makeBoat(), makeCar(), makeBigben(), makePlane()];
   function buildingById(id) { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].id === id) return BUILDINGS[i]; return null; }
   function stepList(b) { var out = []; (b && b.chapters || []).forEach(function (ch) { ch.steps.forEach(function (s) { out.push(s); }); }); return out; }
 
@@ -3367,6 +3458,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
   function plotOfSet(id) { for (var i = 0; i < CITY.plots.length; i++) if (CITY.plots[i].set === id) return CITY.plots[i]; return null; }
   function vehicleHome(b) {
+    if (b.vehicle && b.vehicle.type === 'plane') return vehicleRest(b, CITY);   // version 17: on the apron of Home Town's runway
     if (b.vehicle && b.vehicle.type === 'car') {   // version 11: a car's home is its parking place on its plot's driveway
       var pl = plotOfSet(b.id), P = null; (CITY.parking || []).forEach(function (q) { if (!P && pl && q.plot === pl.id) P = q; });
       return P ? { city: 'home', x: P.x, z: P.z, yaw: P.yaw, dock: null, aboard: false } : { city: 'home', x: 0, z: 0, yaw: 0, dock: null, aboard: false };
@@ -3387,6 +3479,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      gate. -> { city, x, z, yaw, dock, aboard: false } or null (a boat where there is no water). */
   function vehicleRest(b, city, x, z) {
     var c = cityArg(city), best = null;
+    if (b.vehicle.type === 'plane') { var A = c.air.park; return { city: c.id, x: A.x, z: A.z, yaw: A.yaw, dock: null, aboard: false }; }   // version 17: the map's apron
     if (b.vehicle.type === 'car') { var k = c.exits && c.exits.car && c.exits.car.back; return k ? { city: c.id, x: k.x, z: k.z, yaw: k.yaw, dock: null, aboard: false } : null; }
     if (c.sea) c.landings.forEach(function (L) { if (!L.berth) return; var d = Math.hypot(L.berth.x - x, L.berth.z - z); if (!best || d < best.d) best = { L: L, d: d }; });
     return best ? { city: c.id, x: best.L.berth.x, z: best.L.berth.z, yaw: best.L.berth.yaw, dock: best.L.id, aboard: false } : null;
@@ -3396,9 +3489,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     if (!v || typeof v !== 'object' || Array.isArray(v)) return o;
     Object.keys(o).forEach(function (id) {
       var q = v[id]; if (!q || typeof q !== 'object') return;
-      var c = cityById(cleanCity(q.city)), x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = c.sea, b = buildingById(id), car = b && b.vehicle.type === 'car';
+      var c = cityById(cleanCity(q.city)), x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = c.sea, b = buildingById(id), car = b && b.vehicle.type !== 'boat';
       if (!isFinite(x) || !isFinite(z) || !isFinite(yaw)) return;
-      if (car) { if (!carPlace(b.vehicle, { x: x, z: z, yaw: yaw }, c)) return; }   // version 11: a car stays in the city (walk.js checks the ground again, with the trees)
+      if (b.vehicle.type === 'plane') { if (!planeGroundFree(c, x, z)) return; }   // version 17: it stands where it can roll (walk.js checks again with the sets)
+      else if (car) { if (!carPlace(b.vehicle, { x: x, z: z, yaw: yaw }, c)) return; }   // version 11: a car stays in the city (walk.js checks the ground again, with the trees)
       else if (!sea || x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
       var dock = typeof q.dock === 'string' && (c.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
       if (!car && !dock && q.aboard !== true) return;   // version 15: moored at a landing that is not in its map: back to its pier in Home Town
@@ -3597,9 +3691,32 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     };
     return town;
   })();
+  /* version 17: the airfield. Every map grew at its south edge by the strip south of its south street: a paved path from the street, an apron where the
+     plane stands, and a runway that goes on from it to the east. S: where the south street ends; x1: the runway's east end; sea: more water for a map
+     whose sea goes on along the strip. The three rects are in map.road (air: 'path' | 'apron' | 'runway'), after everything that was there, and in map.air:
+     park: where the plane stands (its centre, facing down the runway); paved: where it may roll fast; zone: over it the plane may touch down (8 studs in from both ends); axis: the runway's heading;
+     arrive: where a plane from another map comes in, on the line of the runway, flying toward it; clear: no tree grows there;
+     ring: the border in the air (exits.plane); frame: the map as it was, from which render.js places the trees, so they stay where they were. */
+  var RING = 44, ARRIVE = 56;
+  function addAir(c, S, x1, sea, frame) {
+    var f = {}, k, zc = S + 22; for (k in c) f[k] = c[k]; f.road = c.road.slice(); f.water = c.water.slice(); f.plots = c.plots.slice();
+    Object.defineProperty(c, 'frame', { value: frame || f });
+    c.size = { w: c.size.w, d: S + 40 }; if (sea) c.water = c.water.concat([sea]);
+    var path = r4(13, S, 6, 12, { air: 'path', added: 17 }), apron = r4(4, S + 12, 24, 20, { air: 'apron', added: 17 }), run = r4(28, S + 16, x1 - 28, 12, { air: 'runway', added: 17 });
+    c.road = c.road.concat([path, apron, run]);
+    c.air = { path: path, apron: apron, runway: run, axis: -Math.PI / 2, park: { x: 15, z: zc, yaw: -Math.PI / 2 }, paved: r4(4, zc - 10, x1 - 4, 20), zone: r4(8, zc - 10, x1 - 16, 20), clear: [r4(-RING, zc - 26, x1 + ARRIVE + RING + 10, 52)],
+      arrive: { x: Math.min(x1 + ARRIVE, c.size.w + RING - 16), z: zc, yaw: Math.PI / 2, y: 16 }, ring: { x0: -RING, z0: -RING, x1: c.size.w + RING, z1: c.size.d + RING } };
+    c.exits.plane = { ring: c.air.ring, back: c.air.arrive };
+    return c;
+  }
   // what stands in the water at the sea exit (the buoys, the sign's raft): the boat goes round it
   function floatsOf(E) { return E.buoys.map(function (b) { return r4(b.x - 1, b.z - 1, 2, 2); }).concat([r4(E.sign.x - 1, Math.floor(E.sign.z) - 4, 3, 9)]); }
   HOME.floats = floatsOf(HOME.exits.boat);
+  // version 17: the hangar on the grass north of the south street (where the windmill stood before version 15), with its path to the street
+  Object.defineProperty(HOME, 'frame16', { value: { size: HOME.size, road: HOME.road.slice(), plots: HOME.plots.slice(), water: HOME.water.slice(), hills: [], islets: [], stubs: HOME.stubs } });
+  HOME.plots = HOME.plots.concat([{ id: 'hangar', set: 'plane', name: 'Hangar', x: 16, z: 170, w: 24, d: 28, yaw: 0, y: 0, gate: { x: 28, z: 198 }, added: 17, was: 'grass' }]);
+  HOME.road = HOME.road.concat([r4(25, 198, 6, 6, { plot: 'hangar', added: 17, was: 'grass' })]);
+  addAir(HOME, 212, 150, r4(248, 232, 72, 20), TOWN14);
   Object.defineProperty(HOME, 'before', { value: TOWN14 });   // the big city its trees and lamp posts were placed in (render.js)
   function country(o) {
     var c = { id: o.id, name: o.name, seaRoute: !!o.seaRoute, size: { w: o.size[0], d: o.size[1] }, spawn: o.spawn, waterWall: TOWN14.waterWall, plots: [], road: o.streets.slice(), water: o.water || [], hills: [], islets: o.islets || [], landings: o.landings || [], stubs: [] };
@@ -3686,6 +3803,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   /* BF.core.CITY points at Home Town: callers from before version 15 (film.html, the phone project) keep working and see that map.
      Version 16: every function about a vehicle's ground or sea takes the map as its last argument (its id or the map); without it: Home Town. */
   var CITY = HOME;
+  addAir(CITIES[1], 156, 100, r4(104, 168, 72, 28)); addAir(CITIES[2], 156, 100, r4(104, 168, 72, 28)); addAir(CITIES[3], 168, 140); addAir(CITIES[4], 144, 136); addAir(CITIES[5], 140, 140);
   function cityById(id) { for (var i = 0; i < CITIES.length; i++) if (CITIES[i].id === id) return CITIES[i]; return null; }
   // the map a set stands on (its building.city)
   function cityOf(setId) { for (var i = 0; i < CITIES.length; i++) for (var j = 0; j < CITIES[i].plots.length; j++) if (CITIES[i].plots[j].set === setId) return CITIES[i]; return null; }
@@ -3702,7 +3820,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
   function setTr(obj, tr) { if (obj && typeof obj === 'object') Object.defineProperty(obj, 'tr', { value: tr, enumerable: false, configurable: true, writable: true }); return obj; }
   var COLOR_TR = ['Beyaz sıva', 'Açık taş', 'Taş grisi', 'Koyu taş', 'Kum', 'Tuğla kırmızısı', 'Kiremit kırmızısı', 'Koyu ahşap', 'Siyah', 'Orman yeşili', 'Gök mavisi', 'Sarı',
-    'Kurşun grisi', 'Eski taş', 'Kireçtaşı', 'Saz kahverengisi', 'Krem', 'Deniz mavisi'];
+    'Kurşun grisi', 'Eski taş', 'Kireçtaşı', 'Saz kahverengisi', 'Krem', 'Deniz mavisi', 'Turuncu'];
   COLORS.forEach(function (c, i) { if (COLOR_TR[i]) setTr(c, { name: COLOR_TR[i] }); });
   var KIND_TR = {
     brick: ['Tuğla', 'Tuğlalar'], column: ['Yuvarlak sütun', 'Yuvarlak sütunlar'], crenel: ['Mazgal', 'Mazgallar'], stair: ['Merdiven', 'Merdivenler'],
@@ -3713,7 +3831,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     rail: ['Kavisli korkuluk', 'Kavisli korkuluklar'], turret: ['Gözcü kulesi', 'Gözcü kuleleri'], shield: ['Kalkanlı mazgal', 'Kalkanlı mazgallar'],
     thatch: ['Eğimli duvar', 'Eğimli duvarlar'], cap: ['Değirmen başlığı', 'Değirmen başlıkları'], sail: ['Değirmen kanadı', 'Değirmen kanatları'],
     arcade: ['Kemer dizisi', 'Kemer dizileri'], bow: ['Pruva parçası', 'Pruva parçaları'], wheel: ['Dümen', 'Dümenler'],
-    tyre: ['Tekerlek', 'Tekerlekler'], screen: ['Ön cam', 'Ön camlar'], steer: ['Direksiyon', 'Direksiyonlar'], dial: ['Saat kadranı', 'Saat kadranları'],
+    tyre: ['Tekerlek', 'Tekerlekler'], screen: ['Ön cam', 'Ön camlar'], steer: ['Direksiyon', 'Direksiyonlar'], dial: ['Saat kadranı', 'Saat kadranları'], prop: ['Pervane', 'Pervaneler'],
     numplate: ['Araba plakası', 'Araba plakaları']   // not just 'Plaka': that is already the name of the plate kind
   };
   Object.keys(KINDS).forEach(function (k) { var t = KIND_TR[k]; if (t) setTr(KINDS[k], { name: t[0], plural: t[1] }); });
@@ -3853,6 +3971,15 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'Bumpers and the seat': 'Tamponlar ve koltuk', 'The yellow sides': 'Sarı yanlar', 'The seat back, the headlights and the number plate': 'Koltuğun sırtı, farlar ve plaka',
     'The tail lights and the rear number plate': 'Arka lambalar ve arka plaka', 'The hood and the back deck': 'Kaput ve arka kapak', 'The steering wheel and the windscreen': 'Direksiyon ve ön cam',
     'A roll bar behind the seat': 'Koltuğun arkasına bir koruma demiri',
+    // version 17: the little plane
+    'The hangar floor': 'Hangarın zemini', 'Marks for the parking place': 'Park yerinin işaretleri', 'Stands for the middle and the wheels': 'Orta kısım ve tekerlekler için sehpalar',
+    'A taller middle stand, and two for the nose': 'Daha yüksek bir orta sehpa ve burun için iki sehpa', 'The hangar arches and the roof strip': 'Hangarın kemerleri ve çatı şeridi',
+    'Oil drums, cones and a wind flag': 'Yağ varilleri, koniler ve bir rüzgâr bayrağı', 'The nose strut and its two wheels': 'Burun ayağı ve iki tekerleği', 'The middle of the wing and the nose plate': 'Kanadın ortası ve burun plakası',
+    'The main wheels and their struts': 'Ana tekerlekler ve ayakları', 'The wings': 'Kanatlar',
+    'The belly': 'Gövdenin altı', 'Stripes and tips for the wings': 'Kanatların şeritleri ve uçları',
+    'A red and a green light': 'Bir kırmızı, bir yeşil ışık', 'The wall behind the seat and the tail end': 'Koltuğun arkasındaki duvar ve kuyruğun ucu',
+    'The cockpit sides and the seat': 'Pilot yerinin yanları ve koltuk', 'The engine': 'Motor', 'The cream edges and the slope behind the seat': 'Krem kenarlar ve koltuğun arkasındaki eğim',
+    'The engine cover': 'Motor kapağı', 'The tail plane': 'Yatay kuyruk', 'The tail fin': 'Dikey kuyruk', 'The steering wheel, the windscreen and the propeller': 'Direksiyon, ön cam ve pervane',
     // version 13 (Big Ben)
     'Two big paving plates': 'İki büyük taş döşeme plakası', 'The front strip and the path': 'Ön şerit ve yol', 'Smooth tiles for the path': 'Yol için düz karolar',
     'Two gate posts of stone': 'Taştan iki kapı direği', 'Railings at the front': 'Öndeki korkuluklar', 'Railings on the west side': 'Batı tarafındaki korkuluklar',
@@ -3928,7 +4055,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'The fourth and fifth galleries': 'Dördüncü ve beşinci galeriler', 'The top gallery': 'En üst galeri', 'The bell chamber': 'Çan odası',
     'The slipway': 'Kızak', 'The hull': 'Gövde', 'Wheelhouse and details': 'Kaptan köşkü ve detaylar',
     'The garage': 'Garaj', 'Wheels and body': 'Tekerlekler ve gövde', 'Hood and windscreen': 'Kaput ve ön cam',
-    'The stone base': 'Taş taban', 'The lower shaft': 'Alt gövde', 'The upper shaft': 'Üst gövde', 'The clock': 'Saat', 'The belfry': 'Çan katı'   // version 13
+    'The stone base': 'Taş taban', 'The lower shaft': 'Alt gövde', 'The upper shaft': 'Üst gövde', 'The clock': 'Saat', 'The belfry': 'Çan katı',   // version 13
+    'The hangar': 'Hangar', 'The plane': 'Uçak'
   };
   var BUILDING_TR = {
     gatehouse: { name: 'Kale kapısı', nameAcc: 'Kale kapısını',
@@ -4004,6 +4132,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       } },
     car: { name: 'Küçük araba', nameAcc: 'Küçük arabayı',
       blurb: 'Üstü açık, koruma demirli, kocaman siyah tekerlekli sevimli, sarı küçük bir araba: önce garajda kur, sonra onunla şehirde dolaş.' },
+    plane: { name: 'Küçük uçak', nameAcc: 'Küçük uçağı',
+      blurb: 'Uzun krem kanatlı, üstü açık, pervaneli küçük turuncu bir uçak: önce hangarda kur, sonra onunla ülkeden ülkeye uç.' },
     boat: { name: 'Balıkçı teknesi', nameAcc: 'Balıkçı teknesini',
       blurb: 'Mavi gövdeli, kırmızı şeritli ve açık kaptan köşklü küçük bir balıkçı teknesi: önce kızakta kur, sonra onunla şehrin çevresinde denize açıl.' },
     pisa: { name: 'Pisa Kulesi', nameAcc: 'Pisa Kulesi’ni',
@@ -4031,7 +4161,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj', 'Big Ben': 'Big Ben', 'Empty plot': 'Boş arsa' };
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj', 'Hangar': 'Hangar', 'Big Ben': 'Big Ben', 'Empty plot': 'Boş arsa' };
   [TOWN14].concat(CITIES).forEach(function (c) { c.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); }); });
   var CITY_TR = { home: 'Başlangıç Kasabası', tr: 'Türkiye', pt: 'Portekiz', nl: 'Hollanda', it: 'İtalya', en: 'İngiltere' };
   CITIES.forEach(function (c) { setTr(c, { name: CITY_TR[c.id] }); });
@@ -4480,6 +4610,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      is free (not in the water, not in anything solid, not in the car). -> [[x, z, side], ...] */
   var EXIT_D = [1.7, 2.1, 2.6], NEAR_CAR = 3.6;
   function carExits(v, pose) {
+    if (v.rects) {   // version 17: a plane: beside the seat behind the wing, left and right; then behind the tail, and in front of a wing
+      var o2 = []; EXIT_D.forEach(function (d) { [['left', 8, v.centre.z - 2 - d], ['right', 8, v.centre.z + 2 + d], ['behind', 3 - d, v.centre.z], ['front', 16, v.centre.z - 3 - d], ['front', 16, v.centre.z + 3 + d]].forEach(function (q) { var p = vehiclePoint(v, pose, q[1], q[2]); o2.push([p[0], p[1], q[0]]); }); });
+      return o2;
+    }
     var L = v.outline.reduce(function (a, q) { return [Math.min(a[0], q[0]), Math.max(a[1], q[0]), Math.min(a[2], q[1]), Math.max(a[3], q[1])]; }, [1e9, -1e9, 1e9, -1e9]);
     var out = [];
     EXIT_D.forEach(function (d) {
@@ -4492,6 +4626,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   // how far a point (city studs) is from the car's plan rectangle (0 inside)
   function carDist(v, pose, px, pz) {
     var fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw), dx = px - pose.x, dz = pz - pose.z, a = dx * fx + dz * fz, b = -dx * fz + dz * fx;
+    if (v.rects) return v.rects.reduce(function (m, r) { return Math.min(m, Math.hypot(a - clamp(a, r[0] - v.centre.x, r[1] - v.centre.x), b - clamp(b, r[2] - v.centre.z, r[3] - v.centre.z))); }, 1e9);
     var L = v.outline.reduce(function (o, q) { return [Math.min(o[0], q[0]), Math.max(o[1], q[0]), Math.min(o[2], q[1]), Math.max(o[3], q[1])]; }, [1e9, -1e9, 1e9, -1e9]);
     var a0 = L[0] - v.centre.x, a1 = L[1] - v.centre.x, b0 = L[2] - v.centre.z, b1 = L[3] - v.centre.z;
     return Math.hypot(a - clamp(a, a0, a1), b - clamp(b, b0, b1));
@@ -4500,6 +4635,165 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function carNear(v, pose, px, pz) { return carDist(v, pose, px, pz) <= NEAR_CAR; }
   // the parked car is a solid box for the walker: is the stud cell (x, z) taken by it (its centre within 0.15 of the car's plan)?
   function carBlocks(v, pose, x, z) { return carDist(v, pose, Math.floor(x) + 0.5, Math.floor(z) + 0.5) <= 0.15; }
+
+  /* ---------------- version 17: the little plane ----------------
+     Real but forgiving flight. The plane's body for every collision is one upright circle (v.radius, it holds the wings at any heading), so
+     turning is always free and it can never be wedged: from any place it can turn round and fly back the way it came.
+     st = { x, z, yaw, u (speed), w (turn rate), y (the wheels' height over the ground, studs), vy, air, up, bank, pitch, s }.
+     airField(state, city): what is in the way, one sample a stud over the map and 64 studs round it:
+       hard(x, z): the height of the highest thing within the plane's circle (the sets as built, with sails and lean; trees, lamp posts, boards,
+         signs (a bench is lower than its wings: none), the gate, buoys), 0 for none. The plane never gets its wheels lower than that + CLEAR.
+       soft(x, z): the height it is lifted to by itself: v.safe over land and water (less close to the runway), and over low things (up to LOW
+         studs: trees, posts, walls) a gentle hill of air that starts well before them. Higher sets have no hill: they push it aside.
+       others: the car and the boat that stand in this map ([{ x, z, r, h }], set by walk.js): the plane's own plan keeps clear of them.
+       roll(x, z): may it roll there (no water, plot, tree, post, board ... under its wheels or wings, not off the map).
+     The sampled height of a place never comes out too low: every obstacle is painted over the circle and a stud more. */
+  var LOW = 12, HILL = 0.6, CLEAR = 3.1, RAMP = 0.35, LAND_H = 8, AIR_M = 64, LINED = 0.76, PLANE_LIFT = 24;
+  function planeRect(r, x, z, m) { return x >= r.x - m && x < r.x + r.w + m && z >= r.z - m && z < r.z + r.d + m; }
+  // the ground of the map alone: not off the map, not in the water or on a plot (4 studs clear: its wheels; the wings pass over a low plate)
+  function planeGroundFree(c, x, z) {
+    if (x < 3 || z < 3 || x > c.size.w - 3 || z > c.size.d - 3) return false;
+    return !c.water.some(function (r) { return planeRect(r, x, z, 4); }) && !c.plots.some(function (r) { return planeRect(r, x, z, 5); }) && !c.road.some(function (r) { return !carRoad(r) && planeRect(r, x, z, 4); }) &&
+      !(c.landings || []).some(function (l) { return l.steps && planeRect(l.steps, x, z, 4); });
+  }
+  var airCache = {};
+  function airField(state, city) {
+    var c = cityArg(city), occ = cityOccupancy(state, false, c), pr = props[c.id] || { trees: [], lamps: [], key: '' }, had = airCache[c.id];
+    if (had && had.occ === occ && had.pr === pr.key) return had.api;
+    var v = planeRecord(), R = v.radius + 0.75, x0 = -AIR_M, z0 = -AIR_M, W = c.size.w + 2 * AIR_M, D = c.size.d + 2 * AIR_M, hard = new Float32Array(W * D), low = new Float32Array(W * D), roll = new Uint8Array(W * D).fill(1), i, x, z;
+    function disc(cx, cz, r, h, ground) {   // everything within r of a plane's middle there: its height
+      var ax = Math.max(0, Math.floor(cx - r - x0)), bx = Math.min(W - 1, Math.ceil(cx + r - x0)), az = Math.max(0, Math.floor(cz - r - z0)), bz = Math.min(D - 1, Math.ceil(cz + r - z0));
+      for (var zz = az; zz <= bz; zz++) for (var xx = ax; xx <= bx; xx++) {
+        var dx = xx + 0.5 + x0 - cx, dz = zz + 0.5 + z0 - cz; if (dx * dx + dz * dz > r * r) continue;
+        var j = xx + W * zz; if (h > hard[j]) hard[j] = h; if (h <= LOW && h > low[j]) low[j] = h; if (ground) roll[j] = 0;
+      }
+    }
+    function put(cx, cz, r, h) { disc(cx, cz, r + R, h, h > 1.6); }
+    // the sets: the top of every column, painted as a circle at the edges of a flat roof; inside it the column's own place is enough
+    c.plots.forEach(function (p) {
+      var b = p.set && buildingById(p.set), L = b && b.lean, tl = L ? Math.tan(L.deg * Math.PI / 180) : 0, ln = L ? Math.hypot(L.dx || 0, L.dz || 0) || 1 : 1;
+      function top(x, z) { return x < p.x || z < p.z || x >= p.x + p.w || z >= p.z + p.d ? 0 : (occ.top(x, z) + 1) * LY; }
+      for (var z = p.z; z < p.z + p.d; z++) for (var x = p.x; x < p.x + p.w; x++) {
+        var h = top(x, z); if (h <= 0.7) continue;
+        if (!L && top(x - 1, z) === h && top(x + 1, z) === h && top(x, z - 1) === h && top(x, z + 1) === h) { disc(x + 0.5, z + 0.5, 0.2, h, h > 1.6); continue; }
+        put(x + 0.5, z + 0.5, 0.5, h);
+        if (L) for (var q = 1; q <= Math.ceil(tl * h); q++) put(x + 0.5 + q * L.dx / ln, z + 0.5 + q * L.dz / ln, 0.5, h);
+      }
+      if (!p.set) return;
+      plotPieces(state, p).forEach(function (q) { if (q.k !== 'flag') return; var h = (q.y + q.sy) * LY; for (var a = 0; a < q.sx; a++) for (var e = 0; e < q.sz; e++) put(p.x + q.x + a + 0.5, p.z + q.z + e + 0.5, 0.5, h); });   // the cloth too
+      var sp = b && b.spin ? spinPieces(b, plotPieces(state, p)) : null;   // turning sails: the whole disc they sweep, down to the ground
+      if (sp) for (var a = -18; a <= 18; a++) put(p.x + sp.x + a, p.z + sp.z, 1, sp.y * LY + Math.sqrt(Math.max(0, 18.5 * 18.5 - a * a)));
+    });
+    pr.trees.forEach(function (t) { put(t.x, t.z, t.r * 1.15, t.r / 0.265); });   // a tree is 7.2 studs high at size 1, its r at least 1.9 there
+    pr.lamps.forEach(function (l) { put(l.x, l.z, 0.5, 6.7); });
+    cityBoards(c).forEach(function (b) { for (var a = -4; a <= 4; a += 2) put(b.x + a * Math.cos(b.yaw), b.z - a * Math.sin(b.yaw), 1.2, b.exit ? 11.4 : 7); });
+    if (c.gate) for (i = -7; i <= 7; i += 2) put(c.gate.x, c.gate.z + i, 1.4, 8.8);
+    (c.floats || []).forEach(function (r) { put(r.x + r.w / 2, r.z + r.d / 2, Math.hypot(r.w, r.d) / 2, r.d > 4 ? 7.1 : 4.5); });
+    // the hills of air over the low things: the highest of (height + v.clear - HILL * distance)
+    var soft = new Float32Array(W * D), Z = c.air.zone, RW = c.air.runway, zc = RW.z + RW.d / 2, dg = Math.SQRT2;
+    for (i = 0; i < W * D; i++) soft[i] = low[i] > 0 ? low[i] + v.clear : 0;
+    for (var pass = 0; pass < 2; pass++) for (var n = 0; n < W * D; n++) {
+      i = pass ? W * D - 1 - n : n; x = i % W; z = (i - x) / W; var sg = pass ? 1 : -1, best = soft[i], xa = x + sg, za = z + sg;
+      if (xa >= 0 && xa < W) best = Math.max(best, soft[i + sg] - HILL);
+      if (za >= 0 && za < D) { best = Math.max(best, soft[i + sg * W] - HILL); if (x > 0) best = Math.max(best, soft[i + sg * W - 1] - HILL * dg); if (x < W - 1) best = Math.max(best, soft[i + sg * W + 1] - HILL * dg); }
+      soft[i] = best;
+    }
+    for (z = 0; z < D; z++) for (x = 0; x < W; x++) {
+      i = x + W * z; var px = x + x0 + 0.5, pz = z + z0 + 0.5, dx = Math.max(Z.x - px, 0, px - Z.x - Z.w), dz = Math.max(Z.z - pz, 0, pz - Z.z - Z.d), floor = Math.min(v.safe, RAMP * Math.hypot(dx, dz));
+      var lane = dz === 0 && Math.abs(pz - zc) < 9 && hard[i] === 0;   // on the line of the runway no hill: the way down is free
+      soft[i] = lane ? floor : Math.max(floor, soft[i]);
+      if (roll[i] && !planeGroundFree(c, px, pz)) roll[i] = 0;
+    }
+    function ix(px, pz) { var a = Math.floor(px - x0), b = Math.floor(pz - z0); return a < 0 || b < 0 || a >= W || b >= D ? -1 : a + W * b; }
+    function smooth(px, pz) {   // soft, between the samples
+      var gx = clamp(px - x0 - 0.5, 0, W - 1.001), gz = clamp(pz - z0 - 0.5, 0, D - 1.001), a = Math.floor(gx), b = Math.floor(gz), fx = gx - a, fz = gz - b, j = a + W * b;
+      return (soft[j] * (1 - fx) + soft[j + 1] * fx) * (1 - fz) + (soft[j + W] * (1 - fx) + soft[j + W + 1] * fx) * fz;
+    }
+    var api = { others: [], city: c, x0: x0, z0: z0, W: W, D: D, hard: function (px, pz) { var j = ix(px, pz); return j < 0 ? 0 : hard[j]; }, soft: smooth, roll: function (px, pz) { var j = ix(px, pz); return j >= 0 && roll[j] === 1; },
+      zone: function (px, pz) { return planeRect(Z, px, pz, 0); }, paved: function (px, pz) { return planeRect(c.air.paved, px, pz, 0); }, hardArr: hard };
+    airCache[c.id] = { occ: occ, pr: pr.key, api: api };
+    return api;
+  }
+  function planeRecord() { for (var i = 0; i < BUILDINGS.length; i++) if (BUILDINGS[i].vehicle && BUILDINGS[i].vehicle.type === 'plane') return BUILDINGS[i].vehicle; return null; }
+  // how low its wheels may be there at all (nothing under or beside them within the plane's circle): the hard floor
+  function planeFloor(F, x, z) { var h = F.hard(x, z); return h > 0 ? h + CLEAR : 0; }
+  function planeBlocked(F, x, z, y, air, st) {
+    if (air ? y < planeFloor(F, x, z) - 1e-6 : !F.roll(x, z)) return true;
+    // a parked car or boat: the plane may always move away from it, never nearer than its circle
+    return !!st && F.others.some(function (q) { if (y >= q.h) return false; var v = planeRecord(), d = carDist(v, { x: x, z: z, yaw: st.yaw }, q.x, q.z) - q.r; return d < 0 && d < carDist(v, st, q.x, q.z) - q.r - 1e-9; });
+  }
+  function planeOver(F, x, z, yaw) { var h = 0; F.others.forEach(function (q) { if (q.h > h && carDist(planeRecord(), { x: x, z: z, yaw: yaw }, q.x, q.z) < q.r) h = q.h; }); return h; }
+  // is it over the runway and flying along it (either way)?
+  function planeLined(F, x, z, yaw) { return F.zone(x, z) && Math.abs(Math.cos(wrapPi(yaw - F.city.air.axis))) > LINED; }
+  function wrapPi(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
+  /* One physics step. input = { f (-1..1 faster / slower), r (-1..1 right / left), c (-1..1 climb / descend) }; F = airField(...) of its map.
+     On the ground: rolls like the car; away from the runway the grass and the paving hold it to v.taxi, so it only gets to v.takeoff on the
+     runway, where the climb key lifts it. In the air: f changes the speed between v.min and v.speed and it keeps the speed it has; level flight
+     without c. Over the runway, lined up with it and under LAND_H, it settles onto its wheels by itself (not right after a take-off: st.up).
+     Against something high it slides along it and turns its nose aside. -> { hit, touch (the wheels came down), lift (it took off) } */
+  function planeStep(v, st, input, dt, F) {
+    var f = clamp(num(input && input.f, 0), -1, 1), r = clamp(num(input && input.r, 0), -1, 1), c = clamp(num(input && input.c, 0), -1, 1);
+    var res = { hit: false, touch: false, lift: false, road: false }, u = st.u || 0, w = st.w || 0, a, zone = F.paved(st.x, st.z);
+    res.road = zone;
+    if (!st.air) {
+      var top = zone ? v.speed * 0.8 : v.taxi, target = f >= 0 ? f * top : f * v.back;
+      if (u > top) a = f < 0 ? v.brake : 10; else if (target > u) a = u < -0.05 ? v.brake : v.accel; else a = u > 0.05 ? (f < 0 ? v.brake : v.coast) : f === 0 ? v.coast : v.accel;
+      u = target > u ? Math.min(target, u + a * dt) : Math.max(target, u - a * dt);
+      var wT = -r * clamp(u / v.rmin, -1.3, 1.3) * (u > 10 ? 10 / u : 1); w += (wT - w) * (1 - Math.exp(-dt * 8));
+      st.y = 0; st.vy = 0; st.pitch = 0; st.bank = 0;
+      if (c > 0 && u >= v.takeoff && zone && planeFloor(F, st.x, st.z) === 0) { st.air = true; st.up = true; st.vy = 2; res.lift = true; }
+    } else {
+      if (f) u = clamp(u + f * 8 * dt, v.min, v.speed); else u = clamp(u, v.min, v.speed);
+      var wA = -r * v.turn;
+      // low and nearly in line with the runway, the plane eases onto its middle line while the player does not steer (forgiving landings)
+      if (!r && c <= 0 && !st.up && st.y < 18) { var zc = F.city.air.park.z, dir = Math.cos(st.yaw - F.city.air.axis) > 0 ? 1 : -1, RW = F.city.air.runway, end = dir > 0 ? RW.x + 30 - st.x : st.x - RW.x - RW.w + 30, off = wrapPi(st.yaw - F.city.air.axis - (dir > 0 ? 0 : Math.PI));
+        if (Math.abs(off) < 0.62 && Math.abs(st.z - zc) < 20 && st.x > RW.x - 80 && st.x < RW.x + RW.w + 80 && end < 0 + RW.w + 30) wA = clamp((dir * Math.atan2(st.z - zc, 26) - off) * 2, -0.6, 0.6); }
+      w += (wA - w) * (1 - Math.exp(-dt * 3.5));
+    }
+    var yaw = wrapPi(st.yaw + w * dt), vx = -Math.sin(yaw) * u, vz = -Math.cos(yaw) * u, x = st.x + vx * dt, z = st.z + vz * dt, y = st.y;
+    if (planeBlocked(F, x, z, y, st.air, st)) {   // something is in the way: along it (the part of the motion into it dropped)
+      res.hit = true;
+      var nx = 0, nz = 0; for (var k = 0; k < 16; k++) for (var d = 1; d <= 3; d++) { var ca = Math.cos(k * Math.PI / 8), sa = Math.sin(k * Math.PI / 8); if (planeBlocked(F, x + ca * d, z + sa * d, y, st.air, st)) { nx -= ca / d; nz -= sa / d; } }
+      var nl = Math.hypot(nx, nz); if (nl > 1e-6) { nx /= nl; nz /= nl; } else { nx = -Math.sign(vx) || 1; nz = 0; }
+      var vn = vx * nx + vz * nz, tx = vx - (vn < 0 ? vn * nx : 0), tz = vz - (vn < 0 ? vn * nz : 0), got = null;
+      [[tx * dt, tz * dt], [tx * dt + nx * 0.08, tz * dt + nz * 0.08], [tx * dt + nx * 0.4, tz * dt + nz * 0.4], [vx * dt, 0], [0, vz * dt], [nx * 0.08, nz * 0.08]].forEach(function (q) { if (!got && !planeBlocked(F, st.x + q[0], st.z + q[1], y, st.air, st)) got = q; });
+      x = st.x + (got ? got[0] : 0); z = st.z + (got ? got[1] : 0);
+      if (st.air) {   // its nose turns aside by itself, to the side it already leans to (straight on: to the side the player steers, else left)
+        var side = tx * -Math.cos(yaw) + tz * Math.sin(yaw); if (Math.abs(side) < 0.6) side = r ? -r : st.side || 1; st.side = side > 0 ? 1 : -1;
+        var into = clamp(-vn / Math.max(u, 1), 0, 1); if (into > 0.02) { var tn = st.side * (0.5 + 1.3 * into) * dt; if (!r || Math.sign(-r) === st.side) yaw = wrapPi(yaw + tn); }
+        u = Math.max(v.min, u * Math.exp(-dt * 1.2 * into));
+      } else u *= Math.exp(-dt * 5);
+    } else if (st.side) st.side = 0;
+    if (st.air) {
+      var lined = planeLined(F, x, z, yaw), hardF = Math.max(planeFloor(F, x, z), st.y > 0.5 ? Math.min(st.y, planeOver(F, x, z, yaw)) : 0), floor = Math.max(hardF, F.soft(x, z)), vy = c * v.climb;
+      if (lined && hardF === 0) floor = 0; else if (F.zone(x, z) && hardF === 0) floor = Math.max(floor, Math.min(v.safe, y));   // across the runway: no lower than it is
+      if (y > LAND_H + 0.5 || c < 0 || !F.zone(x, z) && planeAway(F, x, z) > 12) st.up = false;
+      if (lined && hardF === 0 && c <= 0 && !st.up && y <= LAND_H) {   // the wheels come down by themselves, softly at the end
+        var flare = -(1.6 + y * 0.9); vy = c < 0 && y > 2.5 ? Math.min(-v.climb, flare) : flare; if (!(f > 0) && u > 17) u = Math.max(17, u - 10 * dt);
+      }
+      st.vy += (vy - st.vy) * (1 - Math.exp(-dt * 5));
+      y += st.vy * dt;
+      if (y > v.ceiling) { y = Math.max(v.ceiling, st.y - v.climb * dt); if (st.vy > 0) st.vy = 0; }
+      if (y < floor) { var up = Math.min(floor, st.y + PLANE_LIFT * dt); if (up > y) { if (floor > y + 0.02) st.vy = Math.max(st.vy, Math.min(v.climb, (up - y) / dt)); y = Math.max(y, up); } }
+      y = Math.max(y, hardF);
+      st.pitch = Math.max(st.pitch, -y * 0.1);
+      if (y <= 0.02 && lined && hardF === 0 && F.roll(x, z)) { y = 0; st.air = false; st.up = false; res.touch = true; st.vy = 0; }
+      y = Math.max(0, y);
+      // the lean: with the turn, less close to the ground (the low wing tip stays clear of it); the nose follows the climb
+      var most = Math.asin(clamp(Math.min((y + 2) / v.span, y / 6.6), 0, 0.5)), bk = clamp(w * 0.5, -most, most);
+      st.bank = clamp(st.bank + (bk - st.bank) * (1 - Math.exp(-dt * 5)), -most, most); st.pitch += (clamp(st.vy * 0.028, -Math.min(0.2, y * 0.08), 0.24) - st.pitch) * (1 - Math.exp(-dt * 5));
+    }
+    st.x = x; st.z = z; st.yaw = yaw; st.u = u; st.w = w; st.y = y;
+    return res;
+  }
+  function planeAway(F, x, z) { var Z = F.city.air.zone; return Math.hypot(Math.max(Z.x - x, 0, x - Z.x - Z.w), Math.max(Z.z - z, 0, z - Z.z - Z.d)); }
+  // out over the border in the air (the ring of clouds): the "Where to?" card
+  function planeOut(city, x, z) { var B = cityArg(city).exits.plane.ring; return x <= B.x0 || z <= B.z0 || x >= B.x1 || z >= B.z1; }
+  // ... and back from it: 18 studs inside the place where it crossed, turned toward the middle of the map
+  function planeBack(city, x, z) {
+    var c = cityArg(city), B = c.exits.plane.ring, m = 18, px = clamp(x, B.x0 + m, B.x1 - m), pz = clamp(z, B.z0 + m, B.z1 - m);
+    return { x: px, z: pz, yaw: Math.atan2(px - c.size.w / 2, pz - c.size.d / 2) };
+  }
 
   /* the landing the boat is at: some part of the hull within `reach` studs (default 3) of a landing's land
      -> { landing, out: [x, z] (where the figure steps ashore: the point of that land nearest the helm), d } or null */
@@ -4546,8 +4840,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 11: the car: its ground (with the trees and lamp posts render.js placed), physics, getting out and in, the walker's box
     setCityProps: setCityProps, driveField: driveField, carFits: carFits, carContacts: carContacts, carStep: carStep, carExits: carExits,
     carNear: carNear, carDist: carDist, carBlocks: carBlocks, roadAt: roadAt, cityBoards: cityBoards, CAR_GAP: CAR_GAP, CAR_FLOOR: CAR_FLOOR, CAR_SOFT: CAR_SOFT, NEAR_CAR: NEAR_CAR,
-    _makeCar: makeCar,
+    _makeCar: makeCar, _makePlane: makePlane,
     // one step of either vehicle (by its type)
+    planeStep: planeStep, airField: airField, planeFloor: planeFloor, planeOut: planeOut, planeBack: planeBack, planeLined: planeLined, planeGroundFree: function (city, x, z) { return planeGroundFree(cityArg(city), x, z); },
     vehicleStep: function (v, st, input, dt, city) { return v && v.type === 'car' ? carStep(v, st, input, dt, city) : boatStep(v, st, input, dt, city); },
     // version 16: where a vehicle rests in a map (the boat at the nearest landing, the car inside the gate), unfinished vehicles back home
     vehicleRest: function (id, city, x, z) { var b = buildingById(id); return b && b.vehicle ? vehicleRest(b, city, x, z) : null; }, homeUnfinished: homeUnfinished

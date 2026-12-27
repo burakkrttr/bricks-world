@@ -281,16 +281,17 @@ kbd{font:800 10.5px/1 var(--body);background:#fff;border:1px solid var(--line);b
 .hwork{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:12px;padding:12px}
 .citypane{min-width:0;min-height:0;display:flex;flex-direction:column;gap:10px}
 .hlead{margin:0;font:600 19px/1.25 var(--display);color:var(--ink);text-wrap:balance}
-.maprow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;flex:none}   /* version 15: the six maps */
+.maprow{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;flex:none;margin-top:4px}   /* version 15: the six maps */
 .mapbtn{display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;padding:5px 5px;border:2px solid var(--line);border-radius:11px;background:var(--panel);color:var(--ink);font:600 14px/1.08 var(--display);text-align:left}
 .mapbtn .mapicon{width:31px;height:auto;flex:none;border-radius:3px;box-shadow:0 0 0 1px rgba(29,36,48,.25)}
 .mapbtn:hover{border-color:var(--green)}
 /* version 16: the car and the boat, on the button of the map they are in: small round badges on its top right corner */
 .mapbtn{position:relative}
-.vmarks{position:absolute;right:-5px;top:-11px;display:flex;gap:3px}
-.vmark{display:grid;place-items:center;width:30px;height:23px;border-radius:8px;background:#fff;border:1.5px solid var(--line);color:#c8321f;box-shadow:0 1px 2px rgba(29,36,48,.22)}
+.vmarks{position:absolute;right:-5px;top:-14px;display:flex;gap:2px}   /* version 17: a little smaller and higher, so that three stand clear of a name in two lines */
+.vmark{display:grid;place-items:center;width:27px;height:19px;border-radius:7px;background:#fff;border:1.5px solid var(--line);color:#c8321f;box-shadow:0 1px 2px rgba(29,36,48,.22)}
 .vmark.vboat{color:#1f5f9e}
-.vmark svg{width:23px;height:auto;display:block}
+.vmark.vplane{color:#d85f10}
+.vmark svg{width:20px;height:auto;display:block}
 .mapbtn[aria-pressed="true"]{border-color:var(--green);background:#e6f2e2;box-shadow:inset 0 0 0 2px var(--green)}
 html[lang="tr"] .mapbtn{font-weight:800}
 @media (max-width:1180px){.mapbtn{flex-direction:column;gap:4px;text-align:center;font-size:13.5px;padding:6px 3px}.mapbtn .mapicon{width:38px}}

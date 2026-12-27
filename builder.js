@@ -2543,18 +2543,19 @@ window.BF = window.BF || {};
       el.mapRow.appendChild(b); if (had === m.id) b.focus();
     });
   }
-  // version 16: a small car and/or boat on the button of the map that vehicle is in (once its set is finished)
+  // version 16: a small car and/or boat (version 17: and plane) on the button of the map that vehicle is in (once its set is finished)
   var VMARK = {
     car: '<path d="M1.5 12.2V9.4q0-1 1-1.2l2.3-.4L7 4.6Q7.4 4 8.1 4h5.3q.7 0 1.2.6l2.4 3 3.2.6q1.3.3 1.3 1.6v2.4z"/><circle cx="6.4" cy="12.4" r="2.3"/><circle cx="16.8" cy="12.4" r="2.3"/><path d="M8.3 5.4h2.5v2.3H6.7zM12 5.4h1.6l1.8 2.3H12z" fill="#fff"/><circle cx="6.4" cy="12.4" r=".9" fill="#fff"/><circle cx="16.8" cy="12.4" r=".9" fill="#fff"/>',
-    boat: '<path d="M1.5 9h20l-3 5.2h-14z"/><path d="M6 4.6h6v3.6H6zM14 1.2h1.1v7H14z"/><path d="M15.1 1.2l4.4 1.9-4.4 1.9z"/><path d="M7.4 5.7h1.4V7H7.4zM9.8 5.7h1.4V7H9.8z" fill="#fff"/>'
+    boat: '<path d="M1.5 9h20l-3 5.2h-14z"/><path d="M6 4.6h6v3.6H6zM14 1.2h1.1v7H14z"/><path d="M15.1 1.2l4.4 1.9-4.4 1.9z"/><path d="M7.4 5.7h1.4V7H7.4zM9.8 5.7h1.4V7H9.8z" fill="#fff"/>',
+    plane: '<path d="M2.2 1.6h2.9l2.5 4.2h8.2q3.4 0 3.9 2.5.2 1.7-2 1.9l-10.4.6Q3.9 10.7 3 8z"/><path d="M8.2 9.2h6.6l-3.4 5H8.7z"/><path d="M20.2 3.4h1.1v10h-1.1z"/><path d="M12.6 5.9q.3-2.3 2.6-2.3v2.3z"/><path d="M8.6 7.4h4.8v1H8.6z" fill="#fff"/>'
   };
   function vehicleMarks(btn, map) {
     if (!C || !C.vehicleState) return;
     var box = null;
-    buildings().filter(function (b) { return b.vehicle; }).sort(function (a) { return a.vehicle.type === 'car' ? -1 : 1; }).forEach(function (b) {
+    buildings().filter(function (b) { return b.vehicle; }).sort(function (a, b) { var o = { car: 0, boat: 1, plane: 2 }; return o[a.vehicle.type] - o[b.vehicle.type]; }).forEach(function (b) {
       var q = null; try { q = C.vehicleState(state, b.id); } catch (e) {}
       if (!q || (q.city || 'home') !== map) return;
-      var t = b.vehicle.type === 'car' ? 'car' : 'boat', txt = T(t === 'car' ? 'home.carHere' : 'home.boatHere'), m = mk('i', 'vmark v' + t);
+      var t = b.vehicle.type, txt = T('home.' + t + 'Here'), m = mk('i', 'vmark v' + t);
       m.title = txt; m.setAttribute('role', 'img'); m.setAttribute('aria-label', txt); m.dataset.v = t;
       m.innerHTML = '<svg viewBox="0 0 23 16" aria-hidden="true" focusable="false" fill="currentColor">' + VMARK[t] + '</svg>';
       if (!box) { box = mk('span', 'vmarks'); btn.appendChild(box); }

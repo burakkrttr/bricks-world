@@ -145,7 +145,9 @@ window.BF = window.BF || {};
     var tbtns = el('div', 'bw-tbtns', touch);
     var jumpBtn = el('button', 'bw-btn bw-jump', tbtns, ''); jumpBtn.type = 'button';
     var tview = el('button', 'bw-btn bw-tview', tbtns, ''); tview.type = 'button';
-    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, photoBtn: photoBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, rideBtn: rideBtn, note: note, infoBox: infoBox, tripBox: tripBox, fade: fade, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview };
+    // version 17: in the plane, climb and descend (held), in place of Jump
+    var upBtn = el('button', 'bw-btn bw-fly bw-up', tbtns, ''), dnBtn = el('button', 'bw-btn bw-fly bw-dn', tbtns, ''); upBtn.type = dnBtn.type = 'button';
+    var d = { root: root, stage: stage, back: back, langSw: langSw, dayBtn: dayBtn, viewBtn: viewBtn, capBtn: capBtn, photoBtn: photoBtn, hint: hint, lockNote: lockNote, place: place, readBtn: readBtn, rideBtn: rideBtn, note: note, infoBox: infoBox, tripBox: tripBox, fade: fade, touch: touch, stick: stick, knob: knob, jumpBtn: jumpBtn, tview: tview, upBtn: upBtn, dnBtn: dnBtn };
     staticTexts(d);
     return d;
   }
@@ -159,6 +161,7 @@ window.BF = window.BF || {};
     d.stick.setAttribute('aria-label', T('walk.move'));
     d.jumpBtn.textContent = T('walk.jump');
     d.tview.textContent = T('walk.view');
+    d.upBtn.textContent = '\u25b2 ' + T('walk.up'); d.dnBtn.textContent = '\u25bc ' + T('walk.down');
     d.langSw.setAttribute('aria-label', T('lang'));
     var l = BF.i18n ? BF.i18n.lang() : 'en';
     Array.prototype.forEach.call(d.langSw.children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === l)); });
@@ -180,7 +183,9 @@ window.BF = window.BF || {};
   function setHint(s) {
     var t = s.touchMode;
     s.dom.hint.innerHTML = '';
-    var items = s.ride ? (t ? [[T('walk.k.stick'), T(s.ride.type === 'car' ? 'walk.h.driveTouch' : 'walk.h.sailTouch')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+    var fly = s.ride && s.ride.type === 'plane'; s.dom.root.classList.toggle('bw-flying', !!fly);
+    var items = fly ? (t ? [[T('walk.k.stick'), T('walk.h.flyTouch')], ['\u25b2 \u25bc', T('walk.h.upDown')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.viewBtn'), T('walk.h.person')]]
+      : [['W S', T('walk.h.speed')], ['A D', T('walk.h.steer')], [T('walk.k.space'), T('walk.h.up')], ['Shift', T('walk.h.down')], ['E', T('walk.h.getOutLand')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['P', T('walk.h.photo')], ['Esc', T('walk.h.back')]]) : s.ride ? (t ? [[T('walk.k.stick'), T(s.ride.type === 'car' ? 'walk.h.driveTouch' : 'walk.h.sailTouch')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.viewBtn'), T('walk.h.person')]]
       : [['W S', T('walk.h.sail')], ['A D', T('walk.h.steer')], ['E', T('walk.h.getOut')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['P', T('walk.h.photo')], ['Esc', T('walk.h.back')]]) : t ? [[T('walk.k.stick'), T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.jumpBtn'), T('walk.h.jump')], [T('walk.k.viewBtn'), T('walk.h.person')]]
       : [['W A S D', T('walk.h.walk')], [T('walk.k.drag'), T('walk.h.look')], [T('walk.k.space'), T('walk.h.jump')], ['Shift', T('walk.h.run')], ['V', T('walk.h.view')], ['N', T('walk.h.night')], ['P', T('walk.h.photo')], ['Esc', T('walk.h.back')]];
     items.forEach(function (it) { var sp = el('span', 'bw-hk', s.dom.hint); el('b', null, sp, it[0]); sp.appendChild(document.createTextNode(' ' + it[1])); });
@@ -328,7 +333,7 @@ window.BF = window.BF || {};
     var F = s.fig && s.fig.group;
     if (F && F.parent !== s.scene) { if (F.parent) F.parent.remove(F); s.scene.add(F); F.rotation.set(0, 0, 0); }   // out of the vehicle first
     if (s.world) s.world.dispose();
-    s.world = null; s.vehs = []; s.boat = s.car = s.ride = null; s.leans = []; s.leanNow = null; s.nearB = null; s.rideNear = null;
+    s.world = null; s.vehs = []; s.boat = s.car = s.plane = s.ride = null; s.air = null; s.ringOn = false; s.leans = []; s.leanNow = null; s.nearB = null; s.rideNear = null;
   }
 
   function setup(s) {
@@ -382,13 +387,17 @@ window.BF = window.BF || {};
     // input
     on(window, 'keydown', function (e) { onKey(s, e, true); });
     on(window, 'keyup', function (e) { onKey(s, e, false); });
-    on(window, 'blur', function () { s.keys = {}; s.touch.x = s.touch.y = 0; });
+    on(window, 'blur', function () { s.keys = {}; s.touch.x = s.touch.y = s.touch.c = 0; });
     lookInput(s);
     stickInput(s);
     on(s.dom.dayBtn, 'click', function () { snd('click'); toggleDay(s); });
     on(s.dom.viewBtn, 'click', function () { snd('click'); toggleView(s); });
     on(s.dom.tview, 'click', function () { snd('click'); toggleView(s); });
     on(s.dom.jumpBtn, 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); if (!s.ride) s.jumpReq = true; s.firstInput = s.firstInput || now(); });
+    [[s.dom.upBtn, 1], [s.dom.dnBtn, -1]].forEach(function (q) {
+      on(q[0], 'pointerdown', function (e) { e.preventDefault(); e.stopPropagation(); s.touch.c = q[1]; try { q[0].setPointerCapture(e.pointerId); } catch (er) {} s.firstInput = s.firstInput || now(); });
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (n) { on(q[0], n, function () { if (s.touch.c === q[1]) s.touch.c = 0; }); });
+    });
     on(s.dom.photoBtn, 'click', function (e) { e.stopPropagation(); enterPhoto(s); });
     on(s.dom.capBtn, 'click', function () {
       snd('click');
@@ -488,7 +497,8 @@ window.BF = window.BF || {};
     var handled = true;
     if (MOVE_CODES[code]) { s.keys[code] = down; if (down) s.firstInput = s.firstInput || now(); }
     else if (code === 'ShiftLeft' || code === 'ShiftRight' || key === 'Shift') s.keys.shift = down;
-    else if (code === 'Space' || key === ' ') { if (down && !e.repeat && !s.ride) s.jumpReq = true; }
+    else if (code === 'Space' || key === ' ') { s.keys.space = down; if (down && !e.repeat && !s.ride) s.jumpReq = true; }
+    else if (code === 'KeyQ' && s.ride && s.ride.type === 'plane' || code === 'KeyQ' && !down) s.keys.KeyQ = down;   // version 17: a second key for down (five taps on Shift bring up a question in Windows)
     else if (code === 'KeyV') { if (down && !e.repeat) toggleView(s); }
     else if (code === 'KeyN') { if (down && !e.repeat) toggleDay(s); }
     else if (code === 'KeyE') { if (down && !e.repeat) { if (s.ride || s.rideText) rideAction(s); else if (s.nearB) openInfo(s, s.nearB); } }
@@ -745,7 +755,12 @@ window.BF = window.BF || {};
     var t = (tn - s.started) / 1000;
     s.sky.update(t);
     if (s.sky.follow) s.sky.follow(p.x, p.z);
-    s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p, spin: s.spinT });
+    // version 17: from high up one sees further (the haze and the studs move out); the border in the air shows while the plane flies
+    var flying = aboard && bo.type === 'plane' && bo.st.air, rk = flying ? clamp((bo.st.y - 5) / 30, 0, 1) : 0;
+    s.reachK = (s.reachK || 0) + (rk - (s.reachK || 0)) * (1 - Math.exp(-dt * 2.5)); if (Math.abs(rk - s.reachK) < 0.003) s.reachK = rk;
+    if (s.sky.reach) s.sky.reach(s.reachK);
+    if (s.world.border && flying !== !!s.ringOn) { s.ringOn = flying; s.world.border(flying); }
+    s.world.update(t, { night: s.sky.night(), camera: s.cam, focus: p, spin: s.spinT, reach: 1 + 1.4 * s.reachK });
     cityTick(s, tn);
     rideTick(s, tn);
     if (BF.sound && BF.sound.engine) { var ek = aboard ? Math.min(1, Math.abs(bo.st.u) / bo.v.speed) : 0; try { BF.sound.engine(aboard ? 0.35 + 0.65 * ek : 0, ek, aboard ? bo.type : undefined); } catch (e) {} }
@@ -779,24 +794,26 @@ window.BF = window.BF || {};
   function wrapA(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
   function setupVehicles(s, resume) {
     var c = C();
-    s.vehs = []; s.boat = null; s.car = null; s.ride = null;
+    s.vehs = []; s.boat = null; s.car = null; s.plane = null; s.ride = null; s.air = null;
     if (!s.cityMode || !c || !c.vehicleState || !s.world || typeof s.world.vehicle !== 'function') return;
     // the car's ground needs the trees and lamp posts render.js placed (version 11)
     if (c.setCityProps) { try { c.setCityProps({ trees: s.world.trees || [], lamps: (s.world.lamps || []).map(function (l) { return [l.x, l.z]; }) }, s.map); } catch (e) {} }
     (c.BUILDINGS || []).forEach(function (b) {
-      if (!b.vehicle || (b.vehicle.type === 'car' && !c.carStep) || (b.vehicle.type !== 'car' && !c.boatStep)) return;
+      if (!b.vehicle || (b.vehicle.type === 'car' && !c.carStep) || (b.vehicle.type === 'boat' && !c.boatStep) || (b.vehicle.type === 'plane' && !c.planeStep)) return;
       var vh = setupVehicle(s, b, resume); if (!vh) return;
-      s.vehs.push(vh); if (vh.type === 'car') { if (!s.car) s.car = vh; } else if (!s.boat) s.boat = vh;
+      s.vehs.push(vh); if (!s[vh.type]) s[vh.type] = vh;
     });
     var first = null; s.vehs.forEach(function (vh) { if (vh.wantAboard) { if (first) vh.wantAboard = false; else first = vh; } });   // in one at a time
     // the walker cannot walk through a parked car (a solid box up to its roll bar): wrap the city's collision
     var base = s.solid;
     s.solid = function (x, y, z) {
-      if (y >= 0 && y < 20) for (var i = 0; i < s.vehs.length; i++) { var vh = s.vehs[i]; if (vh.type === 'car' && !vh.aboard && c.carBlocks(vh.v, vh.st, x, z)) return true; }
+      if (y >= 0 && y < 20) for (var i = 0; i < s.vehs.length; i++) { var vh = s.vehs[i]; if (vh.type !== 'boat' && !vh.aboard && c.carBlocks(vh.v, vh.st, x, z)) return true; }
       return base(x, y, z);
     };
   }
-  function fitsAt(s, vh, pose) { var c = C(); return vh.type === 'car' ? c.carFits(vh.v, pose, s.map) : c.boatFits(vh.v, pose, s.map); }
+  function fitsAt(s, vh, pose) { var c = C();
+    if (vh.type === 'plane') { var A = s.map.air.park; return pose.x === A.x && pose.z === A.z || c.planeGroundFree(s.map, pose.x, pose.z) && c.airField(s.o.state, s.map).roll(pose.x, pose.z); }   // version 17
+    return vh.type === 'car' ? c.carFits(vh.v, pose, s.map) : c.boatFits(vh.v, pose, s.map); }
   function setupVehicle(s, b, resume) {
     var c = C(), o = s.o, st = o.state, api = s.world.vehicle(b.id), vs = c.vehicleState(st, b.id), kept = st && st.vehicles && st.vehicles[b.id];
     if (!vs) {   // not finished: it stands on its plot. A place kept from before goes back home, so a vehicle finished again waits at home
@@ -804,11 +821,11 @@ window.BF = window.BF || {};
       return null;
     }
     if ((vs.city || 'home') !== s.map.id) {   // version 16: it is in another map; left there with the player aboard (the walk was closed), it is moored or parked
-      if (kept && kept.aboard) st.vehicles[b.id] = b.vehicle.type === 'car' ? { city: vs.city, x: vs.x, z: vs.z, yaw: vs.yaw, dock: null, aboard: false } : c.vehicleRest(b.id, vs.city, vs.x, vs.z) || c.vehicleHome(b.id);
+      if (kept && kept.aboard) st.vehicles[b.id] = b.vehicle.type !== 'boat' ? { city: vs.city, x: vs.x, z: vs.z, yaw: vs.yaw, dock: null, aboard: false } : c.vehicleRest(b.id, vs.city, vs.x, vs.z) || c.vehicleHome(b.id);
       return null;
     }
     if (!api) return null;
-    var vh = { b: b, id: b.id, v: b.vehicle, type: b.vehicle.type === 'car' ? 'car' : 'boat', api: api, st: { x: +vs.x, z: +vs.z, yaw: +vs.yaw, u: 0, s: 0, w: 0 }, aboard: false, dock: vs.dock || null, wantAboard: !!vs.aboard, hits: 0, steer: 0 };
+    var vh = { b: b, id: b.id, v: b.vehicle, type: b.vehicle.type, api: api, st: { x: +vs.x, z: +vs.z, yaw: +vs.yaw, u: 0, s: 0, w: 0 }, aboard: false, dock: vs.dock || null, wantAboard: !!vs.aboard, hits: 0, steer: 0 };
     function put(q) { vh.st.x = q.x; vh.st.z = q.z; vh.st.yaw = q.yaw; vh.dock = q.dock; }
     if (!fitsAt(s, vh, vh.st)) put(s.map.id === 'home' ? c.vehicleHome(b.id) : c.vehicleRest(b.id, s.map, vh.st.x, vh.st.z));
     if (vh.type === 'boat' ? !vh.dock && !(resume && vh.wantAboard) : vh.wantAboard && !resume) {
@@ -817,13 +834,17 @@ window.BF = window.BF || {};
       if (vh.type === 'boat') { var rest = c.vehicleRest(b.id, s.map, vh.st.x, vh.st.z); if (rest) put(rest); }
       vh.wantAboard = false;
     }
-    api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
+    if (vh.type === 'plane') { vh.st.y = vh.st.vy = vh.st.bank = vh.st.pitch = 0; vh.st.air = vh.st.up = false; }
+    show(vh);
     return vh;
   }
+  // draw a vehicle where its state says (version 17: the plane with its height, its lean and its engine)
+  function show(vh) { var t = vh.st; vh.api.drive(t.x, t.z, t.yaw, t.u, t.w, vh.steer || 0, vh.type === 'plane' ? { y: t.y || 0, pitch: t.pitch || 0, bank: t.bank || 0, on: vh.aboard ? 0.3 + 0.7 * Math.min(1, Math.abs(t.u) / vh.v.speed) : 0 } : undefined); }
   function storeVehicles(s) {
     var st = s.o.state; if (!s.vehs || !s.vehs.length || !st || typeof st !== 'object') return;
     if (!st.vehicles || typeof st.vehicles !== 'object') st.vehicles = {};
     s.vehs.forEach(function (vh) {
+      if (vh.type === 'plane' && vh.st.air) { st.vehicles[vh.id] = C().vehicleRest(vh.id, s.map); return; }   // version 17: left in the air, it waits on this map's apron
       st.vehicles[vh.id] = { city: s.map.id, x: Math.round(vh.st.x * 100) / 100, z: Math.round(vh.st.z * 100) / 100, yaw: Math.round(wrapA(vh.st.yaw) * 1000) / 1000, dock: vh.aboard ? null : (vh.dock || null), aboard: !!vh.aboard };
     });
   }
@@ -832,7 +853,7 @@ window.BF = window.BF || {};
   // is the figure standing next to this vehicle (on the ground beside it)? "Get in" is offered there
   function nearVehicle(s, vh) {
     var p = s.p, c = C();
-    if (vh.type === 'car') {
+    if (vh.type !== 'boat') {
       var top = topAt(s, p.x, p.z);
       return p.y <= top + 4 && c.carNear(vh.v, vh.st, p.x, p.z);
     }
@@ -853,14 +874,26 @@ window.BF = window.BF || {};
     if (!vh || vh.aboard || s.ride) return;
     vh.aboard = true; vh.dock = null; vh.outP = null; vh.outSide = null; vh.prevYaw = vh.st.yaw; vh.st.u = vh.st.s = vh.st.w = 0; vh.touching = false; vh.steer = 0;
     s.ride = vh;
-    var F = s.fig, car = vh.type === 'car'; F.group.matrixAutoUpdate = true; if (F.group.parent) F.group.parent.remove(F.group);
+    var F = s.fig, car = vh.type !== 'boat', pl = vh.type === 'plane'; F.group.matrixAutoUpdate = true; if (F.group.parent) F.group.parent.remove(F.group);
     vh.api.rocker.add(F.group); F.group.position.copy(vh.api.seat); F.group.rotation.set(0, -Math.PI / 2, 0);
     if (car) F.group.position.y -= HL * LY() * 0.36 - 0.02;   // seated: the hips on the cushion (render's figure has its hips at 36% of its height)
     s.v.x = s.v.y = s.v.z = 0; s.jumpReq = false; s.grounded = true; s.smoothY = 0; s.groundDrop = 0;
-    s.yaw = vh.st.yaw; s.pitch = car ? -0.36 : -0.25; s.lookAt = 0; s.curDist = car ? 8 : 12;
+    s.yaw = vh.st.yaw; s.pitch = pl ? PLANE_PITCH : car ? -0.36 : -0.25; s.lookAt = 0; s.curDist = pl ? 14 : car ? 8 : 12;
+    if (pl) startPlane(s, vh);
     s.hintGone = false; s.firstInput = 0; setHint(s); s.rideText = undefined; s.placeAt = 0;
     if (!resume) snd('click');
     saveNow(s);
+  }
+  // version 17: the air of this map (the sets as they are built now) and the car and the boat that stand in it
+  var PLANE_PITCH = -0.33;
+  function startPlane(s, vh) {
+    var c = C(), F = s.air = c.airField(s.o.state, s.map); F.others = [];
+    s.vehs.forEach(function (q) {
+      if (q === vh) return;
+      if (q.type === 'car') F.others.push({ x: q.st.x, z: q.st.z, r: 3.8, h: 6.4 });
+      else [-6, 0, 6].forEach(function (a) { F.others.push({ x: q.st.x - Math.sin(q.st.yaw) * a, z: q.st.z - Math.cos(q.st.yaw) * a, r: 5, h: 11 }); });
+    });
+    if (!s.flown) { s.dom.note.textContent = T(s.touchMode ? 'walk.flyTipTouch' : 'walk.flyTip'); s.dom.note.hidden = false; s.noteUntil = now() + 9000; }
   }
   // where the figure may stand when it gets out of a car: the first of core.carExits where its body is free (not in the sea, not in
   // anything solid, not in the car itself, not up a ledge it could not have climbed), or null
@@ -878,7 +911,8 @@ window.BF = window.BF || {};
   function getOut(s) {
     var vh = s.ride, c = C(); if (!vh) return false;
     var spot = null, near = null;
-    if (vh.type === 'car') {
+    if (vh.type === 'plane' && (vh.st.air || Math.abs(vh.st.u) > 2.5)) { s.dom.note.textContent = T(vh.st.air ? 'walk.landFirst' : 'walk.stopFirst'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
+    if (vh.type !== 'boat') {
       vh.aboard = false;   // parked: its box is solid for the walker while the spot is tested
       spot = carExitSpot(s, vh);
       if (!spot) { vh.aboard = true; s.dom.note.textContent = T('walk.noRoom'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
@@ -886,7 +920,7 @@ window.BF = window.BF || {};
       near = c.landingNear(vh.v, vh.st, 0, s.map);
       if (!near) { s.dom.note.textContent = T('walk.dockHint'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
     }
-    vh.aboard = false; s.ride = null; vh.dock = near ? near.landing.id : null; vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; vh.api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
+    vh.aboard = false; s.ride = null; vh.dock = near ? near.landing.id : null; vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; show(vh);
     var F = s.fig; if (F.group.parent) F.group.parent.remove(F.group); s.scene.add(F.group); F.group.rotation.set(0, 0, 0);
     s.dom.note.hidden = true; s.noteUntil = 0;
     if (spot) {
@@ -908,7 +942,13 @@ window.BF = window.BF || {};
     var f = clamp((k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + s.touch.y, -1, 1);
     var r = clamp((k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + s.touch.x, -1, 1);
     var n = Math.ceil(dt / (1 / 120)), h = dt / n, hit = false, res = null;
+    if (vh.type === 'plane') { flyPlane(s, vh, f, r, dt); return; }
+    var was = [vh.st.x, vh.st.z, vh.st.yaw], pk = vh.type === 'car' && s.plane;
     for (var i = 0; i < n; i++) { res = c.vehicleStep(vh.v, vh.st, { f: f, r: r }, h, s.map); if (res.hit) hit = true; }
+    if (pk) {   // version 17: the car stops at the parked plane (it may always move away from it)
+      var gap = function (q) { var d = 1e9; vh.v.outline.forEach(function (o) { var pt = c.vehiclePoint(vh.v, q, o[0], o[1]); d = Math.min(d, c.carDist(pk.v, pk.st, pt[0], pt[1])); }); return d; };
+      var g1 = gap(vh.st); if (g1 < 0.4 && g1 <= gap({ x: was[0], z: was[1], yaw: was[2] })) { vh.st.x = was[0]; vh.st.z = was[1]; vh.st.yaw = was[2]; vh.st.u = vh.st.s = vh.st.w = 0; hit = true; }
+    }
     if (hit) { vh.hits++; if (!vh.touching && Math.abs(vh.st.u) + 1 > 2) snd('land', { level: 0.45 }); }
     vh.touching = hit; vh.road = res ? !!res.road : false;
     vh.steer += (-r - vh.steer) * (1 - Math.exp(-dt * 10));   // the front wheels follow the A / D keys (left positive)
@@ -916,15 +956,30 @@ window.BF = window.BF || {};
     checkExit(s, vh);
     s.p.x = vh.st.x; s.p.z = vh.st.z; s.p.y = 0; s.v.x = s.v.y = s.v.z = 0; s.moved = 0;
   }
+  // version 17: one frame of flying (or rolling): W / S speed, A / D turn, Space up, Shift (or Q) down; the buttons on a touch screen
+  function flyPlane(s, vh, f, r, dt) {
+    var c = C(), k = s.keys, up = clamp((k.space ? 1 : 0) - (k.shift || k.KeyQ ? 1 : 0) + (s.touch.c || 0), -1, 1), n = Math.ceil(dt / (1 / 60)), h = dt / n, hit = false;
+    for (var i = 0; i < n; i++) {
+      var res = c.planeStep(vh.v, vh.st, { f: f, r: r, c: up }, h, s.air); if (res.hit) hit = true;
+      if (res.touch) snd('land', { level: 0.6 });
+      if (res.lift) { s.flown = true; s.noteUntil = 1; }
+      if (vh.st.air && c.planeOut(s.map, vh.st.x, vh.st.z)) break;
+    }
+    if (hit) { vh.hits++; if (!vh.touching && now() - (vh.hitAt || 0) > 900) { vh.hitAt = now(); snd('land', { level: 0.35 }); } }
+    vh.touching = hit; vh.road = !vh.st.air && s.air.paved(vh.st.x, vh.st.z);
+    vh.steer += (-r - vh.steer) * (1 - Math.exp(-dt * 10)); show(vh);
+    s.p.x = vh.st.x; s.p.z = vh.st.z; s.p.y = 0; s.v.x = s.v.y = s.v.z = 0; s.moved = 0;
+    if (vh.st.air && !s.trip && c.planeOut(s.map, vh.st.x, vh.st.z)) openTravel(s, 'plane');
+  }
   // aboard: the figure at the helm (standing in the boat, seated in the car); the camera behind and above (or at the figure's eyes)
   function rideFrame(s, dt, tn) {
-    var vh = s.ride, F = s.fig, ly = LY(), cam = s.cam, car = vh.type === 'car';
+    var vh = s.ride, F = s.fig, ly = LY(), cam = s.cam, car = vh.type !== 'boat', pl = vh.type === 'plane';
     F.legs[0].rotation.x = car ? -1.45 : 0; F.legs[1].rotation.x = car ? -1.45 : 0; F.arms[0].rotation.x = car ? -0.95 : -1.05; F.arms[1].rotation.x = car ? -0.95 : -1.05;
     if (!F.group.matrixAutoUpdate) F.group.matrixAutoUpdate = true;
     s.leanNow = null;
     // the view turns with the vehicle; in third person it settles behind it when the player has not looked round for a moment
     s.yaw += vh.st.yaw - (vh.prevYaw == null ? vh.st.yaw : vh.prevYaw); vh.prevYaw = vh.st.yaw;
-    var pitch0 = car ? -0.36 : -0.25;
+    var pitch0 = pl ? PLANE_PITCH : car ? -0.36 : -0.25;
     if (s.view === 3 && !s.locked && tn - (s.lookAt || 0) > 1600) {
       s.yaw += wrapA(vh.st.yaw - s.yaw) * (1 - Math.exp(-dt * (car ? 2.2 : 1.6)));
       s.pitch += (pitch0 - s.pitch) * (1 - Math.exp(-dt * 1.2));
@@ -935,12 +990,13 @@ window.BF = window.BF || {};
     if (s.view === 1) {
       if (car && vh.api.eye) _lv.copy(vh.api.eye); else { _lv.copy(vh.api.seat); _lv.y += EYE_L * ly; }
       vh.api.rocker.localToWorld(_lv);
-      cam.position.copy(_lv); cam.lookAt(_lv.x + _dir.x, _lv.y + _dir.y, _lv.z + _dir.z); s.curDist = 0;
+      cam.position.copy(_lv); cam.lookAt(_lv.x + _dir.x, _lv.y + _dir.y + (pl ? Math.tan(vh.st.pitch || 0) * 0.7 + 0.12 : 0), _lv.z + _dir.z); s.curDist = 0;
+      if (pl) cam.rotateZ((vh.st.bank || 0) * 0.7);   // the horizon leans with the plane
       return;
     }
     // behind the vehicle's middle and above it, the whole of it in view: about 26 studs for the boat (the line of sight passes under the
     // wheelhouse roof to the figure at the helm), 17 for the little car. The mouse wheel brings it nearer or further (as when walking).
-    var px = vh.st.x, py = 2.0, pz = vh.st.z, want = (car ? 17 : 26) * s.wantDist / 7.5, dist = want;
+    var px = vh.st.x, py = pl ? (vh.st.y || 0) + 4 : 2.0, pz = vh.st.z, want = (pl ? 27 : car ? 17 : 26) * s.wantDist / 7.5, dist = want;   // version 17: 27 for the plane
     for (var t = 2; t <= want + 1e-6; t += 0.25) if (!camFree(s, px - _dir.x * t, py - _dir.y * t, pz - _dir.z * t)) { dist = Math.max(2, t - 0.4); break; }
     if (dist < s.curDist) s.curDist = dist; else s.curDist += (dist - s.curDist) * (1 - Math.exp(-dt * 3));
     cam.position.set(px - _dir.x * s.curDist, Math.max(0.8, py - _dir.y * s.curDist), pz - _dir.z * s.curDist);
@@ -953,7 +1009,7 @@ window.BF = window.BF || {};
     var txt = null, c = C(), nearV = null, G = s.map.gate || (s.map.exits && s.map.exits.car && s.map.exits.car.foot), atG = !!G && !s.ride && !s.infoOpen && s.grounded && s.p.y < 4 && Math.hypot(s.p.x - G.x, s.p.z - G.z) < (G.r || 6.5);
     s.atGate = atG;   // version 15: the arrival gate of a country; version 16: Home Town's highway exit, by its sign
     if (s.trip) { atG = s.atGate = false; }
-    else if (s.ride) { if (s.ride.type === 'car' || c.landingNear(s.ride.v, s.ride.st, 0, s.map)) txt = T('walk.getOut'); }
+    else if (s.ride) { if (s.ride.type === 'plane' ? !s.ride.st.air && Math.abs(s.ride.st.u) < 2.5 : s.ride.type === 'car' || c.landingNear(s.ride.v, s.ride.st, 0, s.map)) txt = T('walk.getOut'); }
     else if (!s.infoOpen && s.grounded) {
       var bd = 1e9;
       s.vehs.forEach(function (vh) { if (nearVehicle(s, vh)) { var d = Math.hypot(vh.st.x - s.p.x, vh.st.z - s.p.z); if (d < bd) { bd = d; nearV = vh; } } });
@@ -975,7 +1031,7 @@ window.BF = window.BF || {};
     var ex = s.map.exits && s.map.exits[vh.type]; if (!ex || s.trip) return;
     if (!inRect(ex.zone, vh.st.x, vh.st.z)) { s.zoneArmed = true; return; }
     if (!s.zoneArmed) return;             // it has to come in from outside
-    vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; vh.api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
+    vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; show(vh);
     openTravel(s, vh.type);
   }
   function noWay(by, map) { return !!by && (by === 'boat' && !map.seaRoute || !(map.exits && map.exits[by])); }
@@ -985,7 +1041,7 @@ window.BF = window.BF || {};
     if (s.photo || s.infoOpen || s.trip && !again) return;
     s.trip = { by: by };
     try { if (document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
-    s.keys = {}; s.touch.x = s.touch.y = 0; s.jumpReq = false; s.v.x = s.v.y = s.v.z = 0;
+    s.keys = {}; s.touch.x = s.touch.y = s.touch.c = 0; s.jumpReq = false; s.v.x = s.v.y = s.v.z = 0;
     box.innerHTML = '';
     var card = el('div', 'bw-tripcard', box); card.setAttribute('role', 'dialog'); card.setAttribute('aria-modal', 'true'); card.setAttribute('aria-label', T('travel.title'));
     el('h2', null, card, T('travel.title'));
@@ -1030,10 +1086,16 @@ window.BF = window.BF || {};
     if (by && s.ride) { putAtExit(s, s.ride); saveNow(s); }
   }
   // the vehicle just inside its exit, turned toward the town, the view behind it
-  function putAtExit(s, vh) {
+  // version 17: a plane is in the air there: back from the border (turned inward, a little inside it), or, arriving, on the line of the runway
+  function putAtExit(s, vh, arriving) {
+    if (vh.type === 'plane') {
+      var t = vh.st, q = arriving ? s.map.air.arrive : C().planeBack(s.map, t.x, t.z);
+      t.x = q.x; t.z = q.z; t.yaw = q.yaw; t.y = arriving ? q.y : Math.max(t.y, s.air.soft(q.x, q.z), C().planeFloor(s.air, q.x, q.z)); t.air = true; t.up = false; t.u = arriving ? 17 : Math.max(18, Math.min(24, t.u)); t.w = t.s = t.vy = t.bank = t.pitch = 0;
+      vh.touching = false; vh.prevYaw = t.yaw; show(vh); s.p.x = t.x; s.p.z = t.z; s.p.y = 0; s.yaw = t.yaw; s.lookAt = 0; return;
+    }
     var bk = s.map.exits[vh.type].back;
     vh.st.x = bk.x; vh.st.z = bk.z; vh.st.yaw = bk.yaw; vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; vh.touching = false; vh.prevYaw = bk.yaw;
-    vh.api.drive(bk.x, bk.z, bk.yaw, 0, 0, 0); s.p.x = bk.x; s.p.z = bk.z; s.p.y = 0; s.yaw = bk.yaw; s.lookAt = 0; s.zoneArmed = true;
+    show(vh); s.p.x = bk.x; s.p.z = bk.z; s.p.y = 0; s.yaw = bk.yaw; s.lookAt = 0; s.zoneArmed = true;
   }
   function travel(s, to) {
     if (!s.trip || s.trip.phase || !to || to === s.map || noWay(s.trip.by, to)) return;
@@ -1054,7 +1116,7 @@ window.BF = window.BF || {};
   function arrive(s, tr) {
     var st = s.o.state, to = tr.to, G = to.gate, by = tr.by && s.ride ? s.ride : null, id = by && by.id;
     storeVehicles(s);
-    if (by) { var bk = to.exits[by.type].back; st.vehicles[id] = { city: to.id, x: bk.x, z: bk.z, yaw: bk.yaw, dock: null, aboard: true }; }   // it comes along
+    if (by) { var bk = by.type === 'plane' ? to.air.park : to.exits[by.type].back; st.vehicles[id] = { city: to.id, x: bk.x, z: bk.z, yaw: bk.yaw, dock: null, aboard: true }; }   // it comes along
     unbuildMap(s); buildMap(s, to, !!by);
     st.city = to.id;
     var vh = null; if (by) s.vehs.forEach(function (q) { if (q.id === id) vh = q; });
@@ -1062,7 +1124,7 @@ window.BF = window.BF || {};
     s.spawn = { x: a.x, y: a.y || 0, z: a.z, yaw: a.yaw || 0 }; s.pitch = -0.2; respawn(s);
     s.fig.group.matrixAutoUpdate = true; s.curDist = s.wantDist; s.figFade = null;
     s.placeText = null; s.placeAt = 0; s.rideText = undefined; s.hintGone = false; s.firstInput = 0; s.zoneArmed = false; s.groundDrop = 0;
-    if (vh) { getIn(s, vh, true); putAtExit(s, vh); }
+    if (vh) { if (vh.type === 'plane') s.flown = true; getIn(s, vh, true); putAtExit(s, vh, true); }
     else setHint(s);
     if (s.o.onTravel) { try { s.o.onTravel(to.id); } catch (e) {} }
     saveNow(s);
@@ -1080,7 +1142,7 @@ window.BF = window.BF || {};
     var ph = { x: cam.position.x, y: cam.position.y, z: cam.position.z, yaw: Math.atan2(-_lt.x, -_lt.z), pitch: Math.asin(clamp(_lt.y, -1, 1)), vx: 0, vy: 0, vz: 0,
       zoom: 1, night: !s.day, fig: !!(F.group.visible && (s.figFade == null || s.figFade > 0.5)), wasLocked: !!s.locked, start: cam.position.toArray(), startDir: _lt.toArray() };
     try { if (s.locked && document.pointerLockElement === s.dom.stage) document.exitPointerLock(); } catch (e) {}
-    s.keys = {}; s.touch.x = s.touch.y = 0; s.jumpReq = false;
+    s.keys = {}; s.touch.x = s.touch.y = s.touch.c = 0; s.jumpReq = false;
     s.photo = ph;
     try { if (BF.sound && BF.sound.engine) BF.sound.engine(0); } catch (e) {}
     s.dom.root.classList.add('bw-photo');
@@ -1104,7 +1166,7 @@ window.BF = window.BF || {};
     s.sky.setDay(s.day, true);                       // the day setting as it was (and the sky's own haze)
     s.cam.fov = s.w < s.h ? 70 : 60; s.cam.updateProjectionMatrix();
     s.figFade = null;                                // the figure's fade is worked out again on the next frame
-    s.keys = {}; s.touch.x = s.touch.y = 0; s.jumpReq = false; s.lastFrame = now();
+    s.keys = {}; s.touch.x = s.touch.y = s.touch.c = 0; s.jumpReq = false; s.lastFrame = now();
     s.placeText = null; s.placeAt = 0; s.rideText = undefined;
     if (ph.wasLocked) { try { if (s.dom.stage.requestPointerLock) s.dom.stage.requestPointerLock(); } catch (e) {} }
     try { s.dom.stage.focus({ preventScroll: true }); } catch (e) {}
@@ -1212,6 +1274,7 @@ window.BF = window.BF || {};
       else if (g.plot) txt = plotName(g.plot);
       else if (g.kind === 'road') txt = T('walk.road');
       else if (g.kind === 'pier') txt = T('walk.pier');
+      else if (g.kind === 'runway') txt = T('walk.runway');
       if (txt !== s.placeText) { s.placeText = txt; s.dom.place.textContent = txt; s.dom.place.hidden = !txt; }
       var nb = s.infoOpen || ab || s.trip ? null : nearBoard(s); s.nearB = nb || (s.infoOpen ? s.nearB : null); s.dom.readBtn.hidden = !nb || !!s.rideText;
       var st = s.o.state;
@@ -1233,6 +1296,10 @@ window.BF = window.BF || {};
       car: s.car ? { id: s.car.id, aboard: s.car.aboard, x: s.car.st.x, z: s.car.st.z, yaw: s.car.st.yaw, u: s.car.st.u, s: s.car.st.s, w: s.car.st.w, hits: s.car.hits, road: !!s.car.road,
         near: !s.car.aboard && nearVehicle(s, s.car), prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent, out: s.car.outSide || null, wheels: s.car.api.wheels ? s.car.api.wheels.map(function (w) { return [w.spin.rotation.z, w.steer.rotation.y]; }) : null,
         fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist, fits: C().carFits(s.car.v, s.car.st, s.map) } : null,
+      // version 17: the plane (st: its height y, speed u ...), and how it stands to what is under it
+      plane: s.plane ? { id: 'plane', aboard: s.plane.aboard, x: s.plane.st.x, z: s.plane.st.z, y: s.plane.st.y || 0, yaw: s.plane.st.yaw, u: s.plane.st.u, w: s.plane.st.w, vy: s.plane.st.vy || 0, bank: s.plane.st.bank || 0, pitch: s.plane.st.pitch || 0, air: !!s.plane.st.air, hits: s.plane.hits, road: !!s.plane.road,
+        near: !s.plane.aboard && nearVehicle(s, s.plane), prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent, out: s.plane.outSide || null, prop: s.plane.api.prop ? s.plane.api.prop() : null, reach: s.reachK || 0, border: !!s.ringOn,
+        fits: !s.air ? null : s.plane.st.air ? s.plane.st.y >= C().planeFloor(s.air, s.plane.st.x, s.plane.st.z) - 1e-3 : s.air.roll(s.plane.st.x, s.plane.st.z), fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist } : null,
       ride: s.ride ? s.ride.id : null,
       photo: s.photo ? { x: s.photo.x, y: s.photo.y, z: s.photo.z, yaw: s.photo.yaw, pitch: s.photo.pitch, zoom: s.photo.zoom, night: s.photo.night, fig: s.photo.fig, fov: s.cam.fov,
         figVisible: s.fig.group.visible, figPos: new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray(), skyNight: s.sky.night(), fog: s.scene.fog ? [s.scene.fog.near, s.scene.fog.far] : null } : null,
@@ -1253,7 +1320,11 @@ window.BF = window.BF || {};
     var s = S, c = C(); if (!s || !s.car || !c.carFits(s.car.v, { x: x, z: z, yaw: yaw }, s.map)) return false;
     var b = s.car; b.st.x = x; b.st.z = z; b.st.yaw = yaw; b.st.u = b.st.s = b.st.w = 0; b.prevYaw = yaw; b.api.drive(x, z, yaw, 0, 0, 0); return true;
   }
+  // test hook (version 17): put the plane in the air at (x, z), y studs up, with speed u (y 0: on the ground, at rest)
+  function planePose(x, z, yaw, y, u) {
+    var s = S; if (!s || !s.plane || !s.air) return false; var t = s.plane.st; t.x = x; t.z = z; t.yaw = yaw; t.y = y || 0; t.air = y > 0; t.up = false; t.u = u || 0; t.w = t.vy = t.bank = t.pitch = 0; s.plane.prevYaw = yaw; s.yaw = yaw; show(s.plane); return true;
+  }
   // test hook (version 12): place the photo camera (x, y, z world units, yaw, pitch), only while photo mode is on
   function photoCam(x, y, z, yaw, pitch) { var s = S; if (!s || !s.photo) return false; var ph = s.photo; ph.x = x; ph.y = y; ph.z = z; ph.yaw = yaw; ph.pitch = pitch; ph.vx = ph.vy = ph.vz = 0; return true; }
-  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _photoCam: photoCam, _clockAt: function (h, m, sec) { BF.render._clockAt(h, m, sec); }, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose };
+  BF.walk = { start: start, stop: stop, active: function () { return !!S; }, _info: info, _teleport: teleport, _photoCam: photoCam, _clockAt: function (h, m, sec) { BF.render._clockAt(h, m, sec); }, _hits: function (x, y, z) { return S ? hits(S, x, y, z) : null; }, _boatPose: boatPose, _carPose: carPose, _planePose: planePose };
 })();

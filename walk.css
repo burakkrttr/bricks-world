@@ -42,6 +42,11 @@
 .bw-tbtns { position: absolute; right: 18px; bottom: 30px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
 .bw-jump { width: 84px; height: 84px; border-radius: 50%; font-size: 17px; background: rgba(255, 255, 255, .9); touch-action: none; }
 .bw-tview { font-size: 14px; }
+/* version 17: in the plane, Up and Down in place of Jump (held) */
+.bw-fly { display: none; min-width: 96px; height: 62px; font-size: 16px; background: rgba(255, 255, 255, .9); touch-action: none; }
+.bw-flying .bw-fly { display: block; }
+.bw-flying .bw-jump { display: none; }
+.bw-flying .bw-tview { order: -1; }
 .bw-night .bw-btn:not(.bw-back) { background: rgba(240, 244, 252, .88); }
 @media (max-width: 760px) { .bw-place { top: 64px; max-width: calc(100% - 24px); font-size: 15px; } }
 .bw-is-touch .bw-place { top: 64px; max-width: calc(100% - 24px); }

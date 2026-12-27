@@ -284,7 +284,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.opened': 'The picture opened in a new tab: press and hold it to save it.',
     'photo.longPress': 'Press and hold the picture to save it.',
     // ---- version 15: six maps, travelling between them
-    'home.maps': 'Countries', 'travel.title': 'Where to?', 'travel.go': 'Travel', 'travel.here': 'You are here', 'travel.noSea': 'No sea route',
+    'home.maps': 'Countries', 'home.carHere': 'The car is here', 'home.boatHere': 'The boat is here', 'travel.title': 'Where to?', 'travel.go': 'Travel', 'travel.here': 'You are here', 'travel.noSea': 'No sea route',
     'travel.arrow': '{from} → {to}',
     // ---- the city (render.js)
     'city.soon': 'Coming soon',
@@ -553,7 +553,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.opened': 'Resim yeni bir sekmede açıldı: kaydetmek için üzerine basılı tut.',
     'photo.longPress': 'Kaydetmek için resme basılı tut.',
     // ---- version 15: six maps, travelling between them
-    'home.maps': 'Ülkeler', 'travel.title': 'Nereye?', 'travel.go': 'Yolculuk', 'travel.here': 'Buradasın', 'travel.noSea': 'Deniz yolu yok',
+    'home.maps': 'Ülkeler', 'home.carHere': 'Araba burada', 'home.boatHere': 'Tekne burada', 'travel.title': 'Nereye?', 'travel.go': 'Yolculuk', 'travel.here': 'Buradasın', 'travel.noSea': 'Deniz yolu yok',
     'travel.arrow': '{from} → {to}',
     'city.soon': 'Yakında',
     'board.more': 'E · Devamını oku'

@@ -1,5 +1,5 @@
 /* Bricks World: the home screen (the city) and the building screen (Agent C): booklet, brick box, placing bricks, camera, start card, persistence.
-   Version 3: several sets. state = { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city, left, vehicles }.
+   Version 3: several sets. state = { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city, vehicles }.
    Version 15: state.city is the id of the selected map (BF.core.CITIES): the row of country buttons, the picture and the cards show that map.
    Everything on the building screen reads and writes the current set (`sub`); each set keeps its own undo history, brick in hand and pictures. */
 window.BF = window.BF || {};
@@ -2538,8 +2538,27 @@ window.BF = window.BF || {};
       var b = mk('button', 'mapbtn'); b.type = 'button'; b.dataset.map = m.id; b.setAttribute('aria-pressed', String(m === now));
       if (has(R, 'mapIcon')) b.innerHTML = R.mapIcon(m.id);
       b.appendChild(mk('span', null, D(m, 'name')));
+      vehicleMarks(b, m.id);
       b.addEventListener('click', function () { soundUnlock(); selectMap(m.id); });
       el.mapRow.appendChild(b); if (had === m.id) b.focus();
+    });
+  }
+  // version 16: a small car and/or boat on the button of the map that vehicle is in (once its set is finished)
+  var VMARK = {
+    car: '<path d="M1.5 12.2V9.4q0-1 1-1.2l2.3-.4L7 4.6Q7.4 4 8.1 4h5.3q.7 0 1.2.6l2.4 3 3.2.6q1.3.3 1.3 1.6v2.4z"/><circle cx="6.4" cy="12.4" r="2.3"/><circle cx="16.8" cy="12.4" r="2.3"/><path d="M8.3 5.4h2.5v2.3H6.7zM12 5.4h1.6l1.8 2.3H12z" fill="#fff"/><circle cx="6.4" cy="12.4" r=".9" fill="#fff"/><circle cx="16.8" cy="12.4" r=".9" fill="#fff"/>',
+    boat: '<path d="M1.5 9h20l-3 5.2h-14z"/><path d="M6 4.6h6v3.6H6zM14 1.2h1.1v7H14z"/><path d="M15.1 1.2l4.4 1.9-4.4 1.9z"/><path d="M7.4 5.7h1.4V7H7.4zM9.8 5.7h1.4V7H9.8z" fill="#fff"/>'
+  };
+  function vehicleMarks(btn, map) {
+    if (!C || !C.vehicleState) return;
+    var box = null;
+    buildings().filter(function (b) { return b.vehicle; }).sort(function (a) { return a.vehicle.type === 'car' ? -1 : 1; }).forEach(function (b) {
+      var q = null; try { q = C.vehicleState(state, b.id); } catch (e) {}
+      if (!q || (q.city || 'home') !== map) return;
+      var t = b.vehicle.type === 'car' ? 'car' : 'boat', txt = T(t === 'car' ? 'home.carHere' : 'home.boatHere'), m = mk('i', 'vmark v' + t);
+      m.title = txt; m.setAttribute('role', 'img'); m.setAttribute('aria-label', txt); m.dataset.v = t;
+      m.innerHTML = '<svg viewBox="0 0 23 16" aria-hidden="true" focusable="false" fill="currentColor">' + VMARK[t] + '</svg>';
+      if (!box) { box = mk('span', 'vmarks'); btn.appendChild(box); }
+      box.appendChild(m);
     });
   }
   function plotsList() {
@@ -2549,6 +2568,7 @@ window.BF = window.BF || {};
   }
   function renderHome(later) {
     if (!state) return;
+    if (C && C.homeUnfinished) C.homeUnfinished(state);   // version 16: a vehicle taken apart again is on its plot in Home Town
     renderMapRow();
     var list = el.plots; list.innerHTML = '';
     var seen = {};

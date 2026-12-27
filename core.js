@@ -3308,12 +3308,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
 
   /* ---------------- state (version 2) ----------------
-     { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city: map id, left, vehicles }
+     { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city: map id, vehicles }
      A version 1 state (top-level building, step, pieces, cam) is moved into sets[its building] with every brick. */
   function emptySet() { return { step: 0, page: 0, pieces: [], cam: null, done: false }; }
   function defaultState() {
     var sets = {}; BUILDINGS.forEach(function (b) { sets[b.id] = emptySet(); });
-    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: 'home', vehicles: defaultVehicles(), left: null };
+    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: 'home', vehicles: defaultVehicles() };
   }
   function cleanPieces(arr) {
     var out = []; if (!Array.isArray(arr)) return out;
@@ -3356,10 +3356,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return o;
   }
   /* version 15: state.city is the id of the selected map (before, it was the last walking position { x, y, z, yaw }: dropped, a walk starts at
-     the map's spawn). state.left: the vehicle the player left Home Town in ('car' | 'boat'), null when he came on foot. */
+     the map's spawn). Version 15 also had state.left (the vehicle the player left Home Town in); version 16 reads it once (moveLeft) and drops it. */
   function cleanCity(c) { return typeof c === 'string' && cityById(c) ? c : 'home'; }
-  /* version 10: where each vehicle is: { [building id]: { x, z, yaw, dock (a landing id or null), aboard } } (studs, walk.js yaw).
-     An old save gets every vehicle at its home landing (the boat at the boatyard's pier). */
+  /* version 10: where each vehicle is: { [building id]: { city, x, z, yaw, dock (a landing id or null), aboard } } (studs, walk.js yaw).
+     An old save gets every vehicle at its home landing (the boat at the boatyard's pier). Version 16: city, the one map it is in (x, z and
+     dock are that map's); a save from before has none: Home Town. */
   function homeOf(b) {
     var L = null; (CITY.landings || []).forEach(function (l) { if (!L && l.plot && plotOfSet(b.id) && l.plot === plotOfSet(b.id).id) L = l; });
     return L;
@@ -3368,12 +3369,13 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   function vehicleHome(b) {
     if (b.vehicle && b.vehicle.type === 'car') {   // version 11: a car's home is its parking place on its plot's driveway
       var pl = plotOfSet(b.id), P = null; (CITY.parking || []).forEach(function (q) { if (!P && pl && q.plot === pl.id) P = q; });
-      return P ? { x: P.x, z: P.z, yaw: P.yaw, dock: null, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false };
+      return P ? { city: 'home', x: P.x, z: P.z, yaw: P.yaw, dock: null, aboard: false } : { city: 'home', x: 0, z: 0, yaw: 0, dock: null, aboard: false };
     }
-    var L = homeOf(b); return L ? { x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false };
+    var L = homeOf(b); return L ? { city: 'home', x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { city: 'home', x: 0, z: 0, yaw: 0, dock: null, aboard: false };
   }
-  // version 15: may a car stand here at all? No part of it off the map, in the sea or on a plot (the causeway to Kiz Kulesi is sea now)
-  function carPlace(v, pose) {
+  // version 15: may a car stand here at all? No part of it off the map, in the sea or on a plot (the causeway to Kiz Kulesi is sea in Home Town)
+  function carPlace(v, pose, city) {
+    var CITY = cityArg(city);
     return v.outline.every(function (o) {
       var q = vehiclePoint(v, pose, o[0], o[1]);
       function inside(r) { return q[0] >= r.x && q[0] < r.x + r.w && q[1] >= r.z && q[1] < r.z + r.d; }
@@ -3381,20 +3383,43 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     });
   }
   function defaultVehicles() { var o = {}; BUILDINGS.forEach(function (b) { if (b.vehicle) o[b.id] = vehicleHome(b); }); return o; }
+  /* version 16: the place where a vehicle rests in a map when nobody is in it: a boat at the landing nearest to (x, z), a car just inside the
+     gate. -> { city, x, z, yaw, dock, aboard: false } or null (a boat where there is no water). */
+  function vehicleRest(b, city, x, z) {
+    var c = cityArg(city), best = null;
+    if (b.vehicle.type === 'car') { var k = c.exits && c.exits.car && c.exits.car.back; return k ? { city: c.id, x: k.x, z: k.z, yaw: k.yaw, dock: null, aboard: false } : null; }
+    if (c.sea) c.landings.forEach(function (L) { if (!L.berth) return; var d = Math.hypot(L.berth.x - x, L.berth.z - z); if (!best || d < best.d) best = { L: L, d: d }; });
+    return best ? { city: c.id, x: best.L.berth.x, z: best.L.berth.z, yaw: best.L.berth.yaw, dock: best.L.id, aboard: false } : null;
+  }
   function cleanVehicles(v) {
     var o = defaultVehicles();
     if (!v || typeof v !== 'object' || Array.isArray(v)) return o;
     Object.keys(o).forEach(function (id) {
       var q = v[id]; if (!q || typeof q !== 'object') return;
-      var x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = CITY.sea, b = buildingById(id), car = b && b.vehicle.type === 'car';
+      var c = cityById(cleanCity(q.city)), x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = c.sea, b = buildingById(id), car = b && b.vehicle.type === 'car';
       if (!isFinite(x) || !isFinite(z) || !isFinite(yaw)) return;
-      if (car) { if (!carPlace(b.vehicle, { x: x, z: z, yaw: yaw })) return; }   // version 11: a car stays in the city (walk.js checks the ground again, with the trees)
-      else if (x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
-      var dock = typeof q.dock === 'string' && (CITY.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
-      if (!car && !dock && q.aboard !== true) return;   // version 15: moored at a landing that left the map (Kiz Kulesi's, Belém Tower's): back to its pier
-      o[id] = { x: x, z: z, yaw: yaw % (2 * Math.PI), dock: car ? null : dock, aboard: q.aboard === true };
+      if (car) { if (!carPlace(b.vehicle, { x: x, z: z, yaw: yaw }, c)) return; }   // version 11: a car stays in the city (walk.js checks the ground again, with the trees)
+      else if (!sea || x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
+      var dock = typeof q.dock === 'string' && (c.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
+      if (!car && !dock && q.aboard !== true) return;   // version 15: moored at a landing that is not in its map: back to its pier in Home Town
+      o[id] = { city: c.id, x: x, z: z, yaw: yaw % (2 * Math.PI), dock: car ? null : dock, aboard: q.aboard === true };
     });
     return o;
+  }
+  /* version 16, once per old save: a version 15 save with the player in a country and `left` 'car' or 'boat': that vehicle is in that country
+     (the car just inside its gate; the boat at the landing nearest to the place where boats arrive, so it can be reached on foot). */
+  function moveLeft(s, o) {
+    var c = cityById(o.city); if (o.city === 'home' || (s.left !== 'car' && s.left !== 'boat')) return;
+    BUILDINGS.forEach(function (b) {
+      if (!b.vehicle || b.vehicle.type !== s.left || !finished(b, o.sets[b.id].pieces)) return;
+      var q = s.vehicles && s.vehicles[b.id]; if (q && typeof q.city === 'string') return;   // a version 16 save knows where it is
+      var ex = c.exits && c.exits[s.left], r = ex && vehicleRest(b, c, ex.back.x, ex.back.z); if (r) o.vehicles[b.id] = r;
+    });
+  }
+  // a vehicle whose set is not finished is on its plot in Home Town (its place abroad is forgotten)
+  function homeUnfinished(state) {
+    if (!state || !state.vehicles) return;
+    BUILDINGS.forEach(function (b) { var q = b.vehicle && state.vehicles[b.id]; if (q && (q.city || 'home') !== 'home' && !finished(b, setPieces(state, b.id))) state.vehicles[b.id] = vehicleHome(b); });
   }
   var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1, vehicles: 1, left: 1 };
   function validId(id) { return typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_-]+$/.test(id); }
@@ -3423,7 +3448,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     o.city = cleanCity(s.city);
     if (s.lang === 'tr' || s.lang === 'en') o.lang = s.lang;   // version 6: the player's language (absent: the game follows the browser)
     o.vehicles = cleanVehicles(s.vehicles);   // version 10: where each vehicle is (an old save: at its home landing)
-    o.left = s.left === 'car' || s.left === 'boat' ? s.left : null;   // version 15
+    moveLeft(s, o); homeUnfinished(o);   // version 16
     extras(s, o, KNOWN, 8000);
     return o;
   }
@@ -3536,7 +3561,10 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      id, name (tr: Turkish), gate (countries: the arch on the street at the map's entrance; { x, z } its middle, at: { x, z, yaw } where a
      traveller arrives), benches, seaRoute: whether a boat can get there, stubs (the street going on past the map's edge: drawn only), and plots with
      `plain: true`: empty, bordered plates for sets to come, each with its path. A set keeps its plate, its path to the door and its board
-     exactly as they lay round it in the big city; only the whole group moved (country()). Only Home Town has vehicles. */
+     exactly as they lay round it in the big city; only the whole group moved (country()).
+     Version 16: the car and the boat can be in every map (the boat not in Italy: no water). Each has exits (exits.car: the gate, or Home Town's
+     highway exit; exits.boat) and, with water, sea (the rect a boat stays in; soft: its soft edges, of 'n' 'e' 's' 'w', default 'nes'),
+     landings and floats. softEast: the car's soft border on the east edge too (Home Town's east is the sea). */
   function r4(x, z, w, d, extra) { var r = { x: x, z: z, w: w, d: d }; for (var k in extra) r[k] = extra[k]; return r; }
   function old14(id) { for (var i = 0; i < TOWN14.plots.length; i++) if (TOWN14.plots[i].id === id) return TOWN14.plots[i]; return null; }
   var HOME = (function () {
@@ -3562,7 +3590,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
          stands when it comes back (and after "Close"), turned toward the town; sign: the road sign / the floating sign.
          The road one is the west end of the main street; the sea one lies in the north-east, clear of every route of versions 10 and 11. */
       exits: {
-        car: { zone: r4(0, 124, 13, 8), back: { x: 22, z: 128, yaw: -Math.PI / 2 }, sign: { x: 3, z: 118.4, yaw: Math.PI / 2 } },
+        car: { zone: r4(0, 124, 13, 8), back: { x: 22, z: 128, yaw: -Math.PI / 2 }, sign: { x: 3, z: 118.4, yaw: Math.PI / 2 }, foot: { x: 3, z: 122, r: 7 } },
         boat: { zone: r4(304, 62, 22, 16), back: { x: 291, z: 80, yaw: Math.atan2(291 - 268, 80 - 140) }, sign: { x: 311, z: 52.5, yaw: -Math.PI / 2 },
           buoys: [{ x: 311, z: 59 }, { x: 311, z: 81 }] }
       }
@@ -3570,7 +3598,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return town;
   })();
   // what stands in the water at the sea exit (the buoys, the sign's raft): the boat goes round it
-  HOME.floats = HOME.exits.boat.buoys.map(function (b) { return r4(b.x - 1, b.z - 1, 2, 2); }).concat([r4(HOME.exits.boat.sign.x - 1, Math.floor(HOME.exits.boat.sign.z) - 4, 3, 9)]);
+  function floatsOf(E) { return E.buoys.map(function (b) { return r4(b.x - 1, b.z - 1, 2, 2); }).concat([r4(E.sign.x - 1, Math.floor(E.sign.z) - 4, 3, 9)]); }
+  HOME.floats = floatsOf(HOME.exits.boat);
   Object.defineProperty(HOME, 'before', { value: TOWN14 });   // the big city its trees and lamp posts were placed in (render.js)
   function country(o) {
     var c = { id: o.id, name: o.name, seaRoute: !!o.seaRoute, size: { w: o.size[0], d: o.size[1] }, spawn: o.spawn, waterWall: TOWN14.waterWall, plots: [], road: o.streets.slice(), water: o.water || [], hills: [], islets: o.islets || [], landings: o.landings || [], stubs: [] };
@@ -3589,6 +3618,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var st = o.streets[0];   // the gate stands near the west end of the main street
     c.gate = { x: 5, z: st.z + st.d / 2, w: st.d, at: { x: 8.5, y: 0, z: st.z + st.d / 2, yaw: -Math.PI / 2 } };
     c.stubs.push(r4(-12, st.z, 12, st.d));
+    // version 16: the gate is the car's way out too; feet: its two posts beside the street (the car goes between them)
+    c.gate.feet = [-1, 1].map(function (sd) { return r4(c.gate.x - 1, c.gate.z + sd * (st.d / 2 + 1.4) - 1, 2, 2); });
+    c.exits = { car: { zone: r4(0, st.z, 13, st.d), back: { x: 22, z: st.z + st.d / 2, yaw: -Math.PI / 2 } } };
+    if (o.sea) { c.sea = o.sea; c.exits.boat = o.seaExit; c.floats = floatsOf(o.seaExit); }
+    if (o.softEast) c.softEast = true;
     // benches beside the two streets, half way between the lamp posts (render.js: every 30 studs from the 12th), looking at the street
     c.benches = [];
     o.streets.forEach(function (r) {
@@ -3602,36 +3636,55 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     });
     return c;
   }
+  // version 16: a sea exit in open water, as Home Town's: buoys 22 studs apart, the floating sign north of them; the boat comes back facing (tx, tz)
+  function seaExit(bx, z, tx, tz) {
+    var back = { x: bx - 22, z: z + 11, yaw: 0 }; back.yaw = Math.atan2(back.x - tx, back.z - tz);
+    return { zone: r4(bx - 7, z + 3, 22, 16), back: back, sign: { x: bx, z: z - 6.5, yaw: -Math.PI / 2 }, buoys: [{ x: bx, z: z }, { x: bx, z: z + 22 }] };
+  }
+  // ... and one at the east end of a canal or river 28 studs wide (from z): a buoy near each bank, the sign in the middle just past the
+  // end of the sea a boat stays in (W + 14: so nothing can wedge between it and a bank)
+  function riverExit(W, z) {
+    return { zone: r4(W - 16, z, 22, 28), back: { x: W - 32, z: z + 14, yaw: Math.PI / 2 }, sign: { x: W + 16, z: z + 14, yaw: -Math.PI / 2 }, buoys: [{ x: W - 9, z: z + 4 }, { x: W - 9, z: z + 24 }] };
+  }
+  // a landing: land (where the figure steps ashore), berth (the hull's centre), steps (a stage at the shore; null: a pier)
+  function landing(id, plot, land, bx, bz, yaw, steps) { return { id: id, plot: plot, land: land, berth: { x: bx, z: bz, yaw: yaw }, steps: steps }; }
+  var E1 = -Math.PI / 2, W1 = Math.PI / 2;
   var CITIES = [HOME,
-    // Galata Kulesi by the street, Kiz Kulesi on its islet at the end of the causeway: the big city's neighbourhood moved by (-144, -40)
+    // Galata Kulesi by the street, Kiz Kulesi on its islet at the end of the causeway: the big city's neighbourhood moved by (-144, -40);
+    // the south street ends in a pier (version 16)
     country({ id: 'tr', name: 'Türkiye', seaRoute: true, size: [176, 168], spawn: { x: 64, y: 0, z: 90, yaw: 0.8 },
-      streets: [r4(0, 84, 104, 8), r4(104, 84, 44, 8), r4(49, 92, 8, 56), r4(0, 148, 104, 8)],
+      streets: [r4(0, 84, 104, 8), r4(104, 84, 44, 8), r4(49, 92, 8, 56), r4(0, 148, 104, 8), r4(104, 150, 16, 4, { pier: true })],
       sets: [['plot3', 8, 40], ['kizkulesi', 124, 40]], empty: [[4, 100, 40, 40, 8], [62, 100, 40, 40, 8]],
-      water: [r4(104, 0, 72, 36), r4(104, 36, 16, 48), r4(168, 36, 8, 48), r4(148, 84, 28, 8), r4(104, 92, 72, 76)], islets: [r4(120, 36, 48, 48)],
-      landings: [{ id: 'kizkulesi', plot: 'kizkulesi', steps: r4(165, 56, 3, 8, { side: 'east' }) }] }),
-    // Belém Tower on its rock by the shore, its path and footbridge in line with the main street: moved by (-144, -91)
+      water: [r4(104, 0, 72, 36), r4(104, 36, 16, 48), r4(168, 36, 8, 48), r4(148, 84, 28, 8), r4(104, 92, 72, 58), r4(120, 150, 56, 4), r4(104, 154, 72, 14)], islets: [r4(120, 36, 48, 48)],
+      sea: r4(104, -20, 104, 208), seaExit: seaExit(167, 112, 112, 146),
+      landings: [landing('kizkulesi', 'kizkulesi', r4(162, 55, 6, 10), 172.8, 60, 0, r4(165, 56, 3, 8, { side: 'east' })), landing('pier', null, r4(104, 150, 16, 4), 115, 145.2, E1, null)] }),
+    // Belém Tower on its rock by the shore, its path and footbridge in line with the main street: moved by (-144, -91); a pier as in Türkiye
     country({ id: 'pt', name: 'Portugal', seaRoute: true, size: [176, 168], spawn: { x: 50, y: 0, z: 87, yaw: -1.45 },
-      streets: [r4(0, 83, 72, 8), r4(49, 91, 8, 57), r4(0, 148, 104, 8)],
+      streets: [r4(0, 83, 72, 8), r4(49, 91, 8, 57), r4(0, 148, 104, 8), r4(104, 150, 16, 4, { pier: true })],
       sets: [['belem', 120, 69]], empty: [[4, 34, 40, 40, 9], [4, 100, 40, 40, 8], [62, 100, 40, 40, 8]],
-      water: [r4(104, 0, 72, 67), r4(104, 67, 14, 18), r4(104, 89, 14, 14), r4(162, 67, 14, 36), r4(104, 103, 72, 65)], islets: [r4(118, 67, 44, 36)],
-      landings: [{ id: 'belem', plot: 'belem', steps: r4(160, 81, 2, 8, { side: 'east' }) }] }),
-    // the windmill north of the street; a canal from edge to edge, crossed by a footbridge
-    country({ id: 'nl', name: 'Netherlands', seaRoute: true, size: [168, 168], spawn: { x: 64, y: 0, z: 70, yaw: 0.6 },
-      streets: [r4(0, 64, 168, 8), r4(80, 72, 8, 12), r4(81, 84, 6, 12, { bridge: true }), r4(80, 96, 8, 52), r4(0, 148, 168, 8)],
-      sets: [['plot4', 16, 8]], empty: [[108, 16, 40, 40, 8], [20, 100, 40, 40, 8], [108, 100, 40, 40, 8]],
-      water: [r4(0, 84, 81, 12), r4(87, 84, 81, 12)] }),
+      water: [r4(104, 0, 72, 67), r4(104, 67, 14, 18), r4(104, 89, 14, 14), r4(162, 67, 14, 36), r4(104, 103, 72, 47), r4(120, 150, 56, 4), r4(104, 154, 72, 14)], islets: [r4(118, 67, 44, 36)],
+      sea: r4(104, -20, 104, 208), seaExit: seaExit(167, 131, 112, 146),
+      landings: [landing('belem', 'belem', r4(156, 80, 6, 10), 166.8, 85, Math.PI, r4(160, 81, 2, 8, { side: 'east' })), landing('pier', null, r4(104, 150, 16, 4), 115, 145.2, E1, null)] }),
+    // the windmill north of the street; a canal from edge to edge, wide enough for the boat to turn, crossed by a wooden road bridge
+    // (cars: true: the car may cross it; the boat sails on the canal's east part, where the quay and the exit are)
+    country({ id: 'nl', name: 'Netherlands', seaRoute: true, size: [168, 180], spawn: { x: 64, y: 0, z: 70, yaw: 0.6 }, softEast: true,
+      streets: [r4(0, 64, 168, 8), r4(80, 72, 8, 8), r4(79, 80, 10, 28, { bridge: true, cars: true }), r4(80, 108, 8, 52), r4(0, 160, 168, 8), r4(118, 72, 8, 5)],
+      sets: [['plot4', 16, 8]], empty: [[108, 16, 40, 40, 8], [20, 112, 40, 40, 8], [108, 112, 40, 40, 8]],
+      water: [r4(0, 80, 79, 28), r4(89, 80, 79, 28)], sea: r4(89, 80, 93, 28, { soft: 'e' }), seaExit: riverExit(168, 80),
+      landings: [landing('quay', null, r4(117, 75, 10, 5), 122, 84.8, W1, r4(118, 77, 8, 3, { side: 'south' }))] }),
     // the Leaning Tower in the middle of the north side; no water
-    country({ id: 'it', name: 'Italy', seaRoute: false, size: [152, 152], spawn: { x: 90, y: 0, z: 81, yaw: 0.6 },
+    country({ id: 'it', name: 'Italy', seaRoute: false, size: [152, 152], spawn: { x: 90, y: 0, z: 81, yaw: 0.6 }, softEast: true,
       streets: [r4(0, 76, 152, 8), r4(84, 84, 8, 52), r4(0, 136, 152, 8)],
       sets: [['pisa', 52, 36]], empty: [[4, 28, 40, 40, 8], [100, 28, 40, 40, 8], [28, 88, 40, 40, 8]] }),
-    // Big Ben between the street and the river that runs along the north edge
-    country({ id: 'en', name: 'England', seaRoute: true, size: [160, 152], spawn: { x: 64, y: 0, z: 77, yaw: -0.68 },
-      streets: [r4(0, 72, 160, 8), r4(84, 80, 8, 52), r4(0, 132, 160, 8)],
-      sets: [['bigben', 84, 40]], empty: [[28, 28, 40, 40, 4], [108, 28, 40, 40, 4], [28, 84, 40, 40, 8]],
-      water: [r4(0, 4, 160, 18)] })
+    // Big Ben between the street and the river that runs along the north edge; a short street leads to the quay
+    country({ id: 'en', name: 'England', seaRoute: true, size: [160, 152], spawn: { x: 64, y: 0, z: 77, yaw: -0.68 }, softEast: true,
+      streets: [r4(0, 72, 160, 8), r4(84, 80, 8, 52), r4(0, 132, 160, 8), r4(116, 35, 8, 37)],
+      sets: [['bigben', 84, 40]], empty: [[28, 84, 40, 40, 8], [108, 84, 40, 40, 8]],
+      water: [r4(0, 4, 160, 28)], sea: r4(-32, 4, 206, 28, { soft: 'ew' }), seaExit: riverExit(160, 4),
+      landings: [landing('quay', null, r4(115, 32, 10, 5), 120, 27.2, W1, r4(116, 32, 8, 3, { side: 'north' }))] })
   ];
-  /* BF.core.CITY points at Home Town: callers from before version 15 (film.html, the phone project) keep working and see that map. The
-     vehicles' ground and sea (seaField, driveField) are Home Town's too. */
+  /* BF.core.CITY points at Home Town: callers from before version 15 (film.html, the phone project) keep working and see that map.
+     Version 16: every function about a vehicle's ground or sea takes the map as its last argument (its id or the map); without it: Home Town. */
   var CITY = HOME;
   function cityById(id) { for (var i = 0; i < CITIES.length; i++) if (CITIES[i].id === id) return CITIES[i]; return null; }
   // the map a set stands on (its building.city)
@@ -4105,16 +4158,18 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   /* The sea a boat sails on: a distance field over CITY.sea (and a margin round it), 2 samples a stud. A sample is water when it lies in
      CITY.water, or in the open sea outside the city (east of its edge, or north or south of it east of the shore line x = sea.x).
      dist(x, z) = how far (studs) the nearest sample that is not water is (Euclidean distance transform). */
-  var seaCache = null;
-  function seaField() {
-    if (seaCache) return seaCache;
+  var seaCache = {};   // per map (version 16)
+  function seaField(city) {
+    var CITY = cityArg(city); if (seaCache[CITY.id]) return seaCache[CITY.id];
+    if (!CITY.sea) return (seaCache[CITY.id] = { at: function () { return 0; }, grad: function () { return [0, 0]; }, water: function () { return false; } });   // no water: a boat fits nowhere
+    // water that touches the map's edge goes on outside it (as render.js draws it)
+    var wide = CITY.water.map(function (r) { var a = r.x <= 0 ? -1e4 : r.x, b = r.z <= 0 ? -1e4 : r.z; return r4(a, b, (r.x + r.w >= CITY.size.w ? 1e4 : r.x + r.w) - a, (r.z + r.d >= CITY.size.d ? 1e4 : r.z + r.d) - b); });
     var SA = CITY.sea, RS = 2, M = 8, x0 = SA.x - M, z0 = SA.z - M, W = (SA.w + 2 * M) * RS, D = (SA.d + 2 * M) * RS, INF = 1e9;
     var wet = new Uint8Array(W * D), f = new Float64Array(W * D), i, x, z;
     function water(cx, cz) {
       if (cx < SA.x) return false;
       for (var f = 0; f < CITY.floats.length; f++) { var q = CITY.floats[f]; if (cx >= q.x && cx < q.x + q.w && cz >= q.z && cz < q.z + q.d) return false; }   // version 15: the buoys and the sign at the sea exit
-      if (cx >= CITY.size.w || cz < 0 || cz >= CITY.size.d) return true;
-      for (var k = 0; k < CITY.water.length; k++) { var r = CITY.water[k]; if (cx >= r.x && cx < r.x + r.w && cz >= r.z && cz < r.z + r.d) return true; }
+      for (var k = 0; k < wide.length; k++) { var r = wide[k]; if (cx >= r.x && cx < r.x + r.w && cz >= r.z && cz < r.z + r.d) return true; }
       return false;
     }
     for (z = 0; z < D; z++) for (x = 0; x < W; x++) { i = x + W * z; wet[i] = water(Math.floor(x0 + (x + 0.5) / RS), Math.floor(z0 + (z + 0.5) / RS)) ? 1 : 0; f[i] = wet[i] ? INF : 0; }
@@ -4142,8 +4197,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       return (dist[j] * (1 - fx) + dist[j + 1] * fx) * (1 - fz) + (dist[j + W] * (1 - fx) + dist[j + W + 1] * fx) * fz;
     }
     function grad(px, pz) { var e = 0.3, gx = at(px + e, pz) - at(px - e, pz), gz = at(px, pz + e) - at(px, pz - e), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
-    seaCache = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, wet: wet, at: at, grad: grad, water: water };
-    return seaCache;
+    var out = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, wet: wet, at: at, grad: grad, water: water };
+    return (seaCache[CITY.id] = out);
   }
   /* The boat's pose: { x, z (the hull's plan centre, studs), yaw (walk.js convention: forward = (-sin yaw, -cos yaw)) }. The model's bow
      points to +x in set studs, so a set point (sx, sz) is at centre + (sx - cx) * forward + (sz - cz) * right, right = (cos yaw, -sin yaw). */
@@ -4153,25 +4208,33 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
   var HULL_GAP = 0.45;   // studs kept between a sample of the field that is not water and the hull's outline
   // the outline points that are too close to land (and how close): [] when the boat fits there
-  function boatContacts(v, pose) {
-    var F = seaField(), out = [];
+  function boatContacts(v, pose, city) {
+    var F = seaField(city), out = [];
     for (var k = 0; k < v.outline.length; k++) {
       var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
       if (d < HULL_GAP) out.push({ x: q[0], z: q[1], d: d });
     }
     return out;
   }
-  function boatFits(v, pose) { return boatContacts(v, pose).length === 0; }
-  // how far the hull's centre is inside the soft border (north, east and south edges of CITY.sea), less half the hull's length
+  function boatFits(v, pose, city) { return boatContacts(v, pose, city).length === 0; }
+  // how far the hull's centre is inside the soft border (the soft edges of the map's sea: north, east and south unless sea.soft names others),
+  // less half the hull's length -> [[distance, inward x, inward z], ...]
   var SOFT = 16;
-  function seaEdge(v, x, z) { var S = CITY.sea, h = v.length / 2; return { n: z - S.z - h, e: S.x + S.w - x - h, s: S.z + S.d - z - h }; }
+  function seaEdge(v, x, z, S) {
+    var h = v.length / 2, soft = S.soft || 'nes', out = [];
+    if (soft.indexOf('n') >= 0) out.push([z - S.z - h, 0, 1]);
+    if (soft.indexOf('e') >= 0) out.push([S.x + S.w - x - h, -1, 0]);
+    if (soft.indexOf('s') >= 0) out.push([S.z + S.d - z - h, 0, -1]);
+    if (soft.indexOf('w') >= 0) out.push([x - S.x - h, 1, 0]);
+    return out;
+  }
   /* One physics step of a boat. st = { x, z, yaw, u (forward speed), s (sideways speed), w (turn rate) }, input = { f (-1..1 forward/back),
      r (-1..1 right/left turn) }. The speed eases toward f * top speed (gentle momentum), the boat turns only while moving (a little at
      rest), sideways drift dies away (the keel). Land: the step is tried as it is, then without the turn, then slid along the shore (the
      part of the motion into the land dropped); if nothing fits the boat stays where it was (it was in a place that fits). The soft
      border: near the north, east and south edges of the sea the motion outward fades to nothing and a gentle drift pushes the boat back.
      -> { hit: bool (touched land), slide: bool } */
-  function boatStep(v, st, input, dt) {
+  function boatStep(v, st, input, dt, city) {
     var f = clamp(num(input && input.f, 0), -1, 1), r = clamp(num(input && input.r, 0), -1, 1);
     var target = f >= 0 ? f * v.speed : f * v.back, u = st.u || 0, a;
     if (target > u) a = u < -0.05 ? v.brake : v.accel; else a = u > 0.05 ? (f < 0 ? v.brake : v.accel * 0.55) : v.accel;
@@ -4182,15 +4245,15 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var yaw = st.yaw + w * dt, fx = -Math.sin(yaw), fz = -Math.cos(yaw), rx = -fz, rz = fx;
     var vx = fx * u + rx * s, vz = fz * u + rz * s;
     // the soft border
-    var e = seaEdge(v, st.x, st.z);
-    [[e.n, 0, 1], [e.e, -1, 0], [e.s, 0, -1]].forEach(function (q) {
+    var CITY = cityArg(city); if (!CITY.sea) return { hit: false, slide: false };
+    seaEdge(v, st.x, st.z, CITY.sea).forEach(function (q) {
       if (q[0] >= SOFT) return;
       var k = clamp(q[0] / SOFT, 0, 1), vin = vx * q[1] + vz * q[2];   // inward component
       if (vin < 0) { vx -= vin * q[1] * (1 - k * k); vz -= vin * q[2] * (1 - k * k); }
       var push = 1.6 * clamp(1 - q[0] / (SOFT * 0.5), 0, 1); vx += q[1] * push; vz += q[2] * push;
       var nu = vx * fx + vz * fz; if (Math.abs(nu) < Math.abs(u)) u = nu;   // held back: the boat really slows (its wake and motor too)
     });
-    return moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, BOAT_GROUND);
+    return moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, boatGround(CITY));
   }
   /* version 11: the part of a step both vehicles share (the boat's code of version 10, unchanged): try the move; against an obstacle slide
      along it (the part of the motion into it dropped), else only turn, else stay (the old place fits); then the last guard. G is the ground
@@ -4225,16 +4288,23 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     st.x = cand.x; st.z = cand.z; st.yaw = cand.yaw; st.u = u; st.s = s; st.w = w;
     return res;
   }
-  var BOAT_GROUND = {
-    fits: function (v, p) { return boatFits(v, p); }, contacts: function (v, p) { return boatContacts(v, p); },
-    grad: function (x, z) { return seaField().grad(x, z); }, gap: HULL_GAP,
-    // last guard: the sea's north, east and south edges (the soft border keeps the boat well inside them); never onto land
-    guard: function (v, cand, st) {
-      var S = CITY.sea, hl = v.length / 2, gx = Math.min(cand.x, S.x + S.w - hl), gz = clamp(cand.z, S.z + hl, S.z + S.d - hl);
-      if (gx !== cand.x || gz !== cand.z) { var g2 = { x: gx, z: gz, yaw: cand.yaw }; cand = boatFits(v, g2) ? g2 : { x: st.x, z: st.z, yaw: st.yaw }; }
-      return cand;
-    }
-  };
+  var boatGrounds = {};
+  function boatGround(CITY) {
+    return boatGrounds[CITY.id] || (boatGrounds[CITY.id] = {
+      fits: function (v, p) { return boatFits(v, p, CITY); }, contacts: function (v, p) { return boatContacts(v, p, CITY); },
+      grad: function (x, z) { return seaField(CITY).grad(x, z); }, gap: HULL_GAP,
+      // last guard: the sea's soft edges (the soft border keeps the boat well inside them); never onto land
+      guard: function (v, cand, st) {
+        var S = CITY.sea, hl = v.length / 2, soft = S.soft || 'nes', gx = cand.x, gz = cand.z;
+        if (soft.indexOf('e') >= 0) gx = Math.min(gx, S.x + S.w - hl);
+        if (soft.indexOf('w') >= 0) gx = Math.max(gx, S.x + hl);
+        if (soft.indexOf('n') >= 0) gz = Math.max(gz, S.z + hl);
+        if (soft.indexOf('s') >= 0) gz = Math.min(gz, S.z + S.d - hl);
+        if (gx !== cand.x || gz !== cand.z) { var g2 = { x: gx, z: gz, yaw: cand.yaw }; cand = boatFits(v, g2, CITY) ? g2 : { x: st.x, z: st.z, yaw: st.yaw }; }
+        return cand;
+      }
+    });
+  }
 
   /* ---------------- version 11: the car's ground ----------------
      Where a car may go: streets, paths, the causeway and open grass or sand. Not into the sea or onto its rocky shore (the land within a
@@ -4242,14 +4312,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      footbridge or a landing stage, and not into a tree, a lamp post or an information board. The trees and lamp posts are placed by
      render.js (makeCity's `trees` and `lamps`); walk.js hands them over with setCityProps, the tests read the same list from a file.
      driveField() is a distance field like the sea's: at(x, z) = how far (studs) the nearest sample a car may not cover is. */
-  var props = { trees: [], lamps: [] }, propsKey = '', driveCache = null, CAR_GAP = 0.3, CAR_FLOOR = 0.25;
-  function setCityProps(o) {
-    o = o || {};
+  var props = {}, driveCache = {}, CAR_GAP = 0.3, CAR_FLOOR = 0.25;   // props and drive fields: per map (version 16)
+  function setCityProps(o, city) {
+    var id = cityArg(city).id; o = o || {};
     var trees = (o.trees || []).filter(function (t) { return t && t.shown !== false && isFinite(t.x) && isFinite(t.z); }).map(function (t) { return { x: +t.x, z: +t.z, r: (t.pine ? 2.1 : 1.9) * (isFinite(t.s) ? +t.s : 1) }; });
     var lamps = (o.lamps || []).map(function (l) { return Array.isArray(l) ? { x: +l[0], z: +l[1] } : { x: +l.x, z: +l.z }; }).filter(function (l) { return isFinite(l.x) && isFinite(l.z); });
     var key = JSON.stringify([trees, lamps]);
-    if (key === propsKey) return false;
-    props = { trees: trees, lamps: lamps }; propsKey = key; driveCache = null;
+    if (props[id] && key === props[id].key) return false;
+    props[id] = { trees: trees, lamps: lamps, key: key }; driveCache[id] = null;
     return true;
   }
   // the information boards that stand in the city (city studs, their turn): drawn 9.2 studs wide (render.js makeInfoBoard)
@@ -4261,15 +4331,18 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return out;
   }
   function inRect(r, x, z, m) { m = m || 0; return x >= r.x - m && x < r.x + r.w + m && z >= r.z - m && z < r.z + r.d + m; }
-  function roadAt(x, z) {   // a street, a path, the causeway or a driveway (not a pier or the footbridge)
-    for (var i = 0; i < CITY.road.length; i++) { var r = CITY.road[i]; if (!r.pier && !r.bridge && inRect(r, x, z)) return true; }
+  function carRoad(r) { return !r.pier && (!r.bridge || r.cars); }   // version 16: a bridge with cars: true (the Netherlands) is a street
+  function roadAt(x, z, city) {   // a street, a path, the causeway or a driveway (not a pier or the footbridge)
+    var CITY = cityArg(city);
+    for (var i = 0; i < CITY.road.length; i++) { var r = CITY.road[i]; if (carRoad(r) && inRect(r, x, z)) return true; }
     return false;
   }
-  function driveField() {
-    if (driveCache) return driveCache;
+  function driveField(city) {
+    var CITY = cityArg(city); if (driveCache[CITY.id]) return driveCache[CITY.id];
+    var pr = props[CITY.id] || { trees: [], lamps: [] };
     var RS = 2, M = 8, x0 = -M, z0 = -M, W = (CITY.size.w + 2 * M) * RS, D = (CITY.size.d + 2 * M) * RS, INF = 1e9, i, x, z;
-    var ok = new Uint8Array(W * D), f = new Float64Array(W * D), road = new Uint8Array(W * D), boards = cityBoards();
-    var bad = [].concat(CITY.hills, CITY.road.filter(function (r) { return r.pier || r.bridge; }), (CITY.landings || []).filter(function (l) { return l.steps; }).map(function (l) { return l.steps; }));
+    var ok = new Uint8Array(W * D), f = new Float64Array(W * D), road = new Uint8Array(W * D), boards = cityBoards(CITY);
+    var bad = [].concat(CITY.hills, CITY.benches || [], CITY.gate && CITY.gate.feet || [], CITY.road.filter(function (r) { return !carRoad(r); }), (CITY.landings || []).filter(function (l) { return l.steps; }).map(function (l) { return l.steps; }));
     // rasterised: the samples (centres at x0 + (i + 0.5) / RS) inside a rect, a disc, a turned board
     function fillRect(arr, r, m, val) {
       var ax = Math.max(0, Math.ceil((r.x - m - x0) * RS - 0.5)), bx = Math.min(W - 1, Math.floor((r.x + r.w + m - x0) * RS - 0.5 - 1e-9));
@@ -4283,7 +4356,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var wet = new Uint8Array(W * D);
     CITY.water.forEach(function (r) { fillRect(wet, r, 0, 1); });
     fillRect(wet, { x: CITY.size.w, z: -M, w: M, d: CITY.size.d + 2 * M }, 0, 1);
-    CITY.road.forEach(function (r) { if (!r.pier && !r.bridge) fillRect(road, r, 0, 1); });
+    CITY.road.forEach(function (r) { if (carRoad(r)) fillRect(road, r, 0, 1); });
     for (i = 0; i < W * D; i++) {
       x = i % W; z = (i - x) / W;
       var px = x0 + (x + 0.5) / RS, pz = z0 + (z + 0.5) / RS;
@@ -4298,9 +4371,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       }
     }
     CITY.plots.forEach(function (p) { fillRect(ok, p, p.water ? 0 : 1, 0); });     // a plot and its hedges (a plot in the sea has none)
-    bad.forEach(function (r) { fillRect(ok, r, 0, 0); });                           // the hill, the piers, the footbridge, the landing stages
-    props.trees.forEach(function (t) { each(t.x, t.z, t.r, function (j, dx, dz) { if (dx * dx + dz * dz < t.r * t.r) ok[j] = 0; }); });
-    props.lamps.forEach(function (l) { each(l.x, l.z, 0.6, function (j, dx, dz) { if (dx * dx + dz * dz < 0.36) ok[j] = 0; }); });
+    bad.forEach(function (r) { fillRect(ok, r, 0, 0); });                           // the hill, the piers, the footbridge, the landing stages; the benches and the gate's posts
+    pr.trees.forEach(function (t) { each(t.x, t.z, t.r, function (j, dx, dz) { if (dx * dx + dz * dz < t.r * t.r) ok[j] = 0; }); });
+    pr.lamps.forEach(function (l) { each(l.x, l.z, 0.6, function (j, dx, dz) { if (dx * dx + dz * dz < 0.36) ok[j] = 0; }); });
     boards.forEach(function (b) {
       var c = Math.cos(b.yaw), sn = Math.sin(b.yaw);
       each(b.x, b.z, 5.5, function (j, dx, dz) { var lx = dx * c - dz * sn, lz = dx * sn + dz * c; if (Math.abs(lx) <= b.hw && lz >= b.z0 && lz <= b.z1) ok[j] = 0; });
@@ -4330,12 +4403,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     }
     function grad(px, pz) { var e = 0.3, gx = at(px + e, pz) - at(px - e, pz), gz = at(px, pz + e) - at(px, pz - e), l = Math.hypot(gx, gz) || 1; return [gx / l, gz / l]; }
     function sample(px, pz, arr) { var ix = Math.floor((px - x0) * RS), iz = Math.floor((pz - z0) * RS); return ix < 0 || iz < 0 || ix >= W || iz >= D ? 0 : arr[ix + W * iz]; }
-    driveCache = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, ok: ok, at: at, grad: grad,
+    var out = { x0: x0, z0: z0, W: W, D: D, RS: RS, dist: dist, ok: ok, at: at, grad: grad,
       allowed: function (px, pz) { return sample(px, pz, ok) === 1; }, road: function (px, pz) { return sample(px, pz, road) === 1; }, wet: function (px, pz) { return sample(px, pz, wet) === 1; } };
-    return driveCache;
+    return (driveCache[CITY.id] = out);
   }
-  function carContacts(v, pose) {
-    var F = driveField(), out = [];
+  function carContacts(v, pose, city) {
+    var F = driveField(city), out = [];
     for (var k = 0; k < v.outline.length; k++) {
       var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
       if (d < CAR_GAP) out.push({ x: q[0], z: q[1], d: d });
@@ -4343,8 +4416,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return out;
   }
   // the car stands somewhere: every outline point at least CAR_FLOOR from ground it may not cover (it drives to keep CAR_GAP)
-  function carFits(v, pose) {
-    var F = driveField();
+  function carFits(v, pose, city) {
+    var F = driveField(city);
     for (var k = 0; k < v.outline.length; k++) { var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]); if (F.at(q[0], q[1]) < CAR_FLOOR) return false; }
     return true;
   }
@@ -4352,28 +4425,32 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
      comes no nearer (the field is interpolated: tiny wiggles of a few thousandths are let through) and stays outside CAR_FLOOR. So the car
      can always move away from what it touches, and never gets closer than CAR_FLOOR. */
   var carNow = null;
-  function carMoveFits(v, pose) {
-    var F = driveField();
+  function carMoveFits(v, pose, city) {
+    var F = driveField(city);
     for (var k = 0; k < v.outline.length; k++) {
       var q = vehiclePoint(v, pose, v.outline[k][0], v.outline[k][1]), d = F.at(q[0], q[1]);
       if (d < CAR_GAP && (d < CAR_FLOOR || !carNow || d < carNow[k] - 0.004)) return false;
     }
     return true;
   }
-  var CAR_GROUND = {
-    fits: carMoveFits, contacts: carContacts, grad: function (x, z) { return driveField().grad(x, z); }, gap: CAR_GAP,
-    guard: function (v, cand) { return cand; }   // the city's edge is in the field (no ground beyond it)
-  };
-  // how far the car's centre is inside the city's soft border (west, north and south edges; the east is the sea), less half its length
+  var carGrounds = {};
+  function carGround(CITY) {
+    return carGrounds[CITY.id] || (carGrounds[CITY.id] = {
+      fits: function (v, p) { return carMoveFits(v, p, CITY); }, contacts: function (v, p) { return carContacts(v, p, CITY); }, grad: function (x, z) { return driveField(CITY).grad(x, z); }, gap: CAR_GAP,
+      guard: function (v, cand) { return cand; }   // the city's edge is in the field (no ground beyond it)
+    });
+  }
+  // how far the car's centre is inside the city's soft border (west, north and south edges, and the east where it is land: map.softEast), less half its length
   var CAR_SOFT = 6;
   /* One physics step of a car. st = { x, z, yaw, u (forward speed), s (sideways speed: only while sliding along something), w (turn rate) },
      input = { f (-1..1 forward/back), r (-1..1 right/left) }. Car-like but forgiving: the speed eases toward f times the top speed of the
      ground under it (a street, or the slower grass), reversing is slower; it turns only while rolling, like a car (the turn rate is the
      speed over the tightest radius, at most v.turn; backing up turns the other way), and never drifts. Obstacles as the boat's.
      -> { hit, slide, road (the ground under its centre is a street) } */
-  function carStep(v, st, input, dt) {
+  function carStep(v, st, input, dt, city) {
+    var CITY = cityArg(city), F = driveField(CITY);
     var f = clamp(num(input && input.f, 0), -1, 1), r = clamp(num(input && input.r, 0), -1, 1);
-    var road = driveField().road(st.x, st.z), top = road ? v.speed : v.grass;
+    var road = F.road(st.x, st.z), top = road ? v.speed : v.grass;
     var target = f >= 0 ? f * top : f * v.back, u = st.u || 0, a;
     if (target > u) a = u < -0.05 ? v.brake : v.accel;
     else a = u > 0.05 ? (f < 0 ? v.brake : f > 0 ? v.coast * 1.5 : v.coast) : u < -0.05 && f === 0 ? v.coast : v.accel;
@@ -4385,15 +4462,15 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var vx = fx * u + rx * s, vz = fz * u + rz * s;
     // the soft border: near the west, north and south edges the motion outward fades and a gentle push turns the car back
     var h = v.length / 2, S = CITY.size;
-    [[st.x - h, 1, 0], [st.z - h, 0, 1], [S.d - st.z - h, 0, -1]].forEach(function (q) {
+    [[st.x - h, 1, 0], [st.z - h, 0, 1], [S.d - st.z - h, 0, -1]].concat(CITY.softEast ? [[S.w - st.x - h, -1, 0]] : []).forEach(function (q) {
       if (q[0] >= CAR_SOFT) return;
       var k = clamp(q[0] / CAR_SOFT, 0, 1), vin = vx * q[1] + vz * q[2];
       if (vin < 0) { vx -= vin * q[1] * (1 - k * k); vz -= vin * q[2] * (1 - k * k); }
       var push = 1.2 * clamp(1 - q[0] / (CAR_SOFT * 0.5), 0, 1); vx += q[1] * push; vz += q[2] * push;
       var nu = vx * fx + vz * fz; if (Math.abs(nu) < Math.abs(u)) u = nu;
     });
-    var F = driveField(); carNow = v.outline.map(function (o) { var q = vehiclePoint(v, st, o[0], o[1]); return F.at(q[0], q[1]); });
-    var res = moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, CAR_GROUND);
+    carNow = v.outline.map(function (o) { var q = vehiclePoint(v, st, o[0], o[1]); return F.at(q[0], q[1]); });
+    var res = moveVehicle(v, st, yaw, vx, vz, u, s, w, dt, carGround(CITY));
     carNow = null;
     res.road = road;
     return res;
@@ -4426,7 +4503,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
 
   /* the landing the boat is at: some part of the hull within `reach` studs (default 3) of a landing's land
      -> { landing, out: [x, z] (where the figure steps ashore: the point of that land nearest the helm), d } or null */
-  function landingNear(v, pose, reach) {
+  function landingNear(v, pose, reach, city) {
+    var CITY = cityArg(city);
     var hp = vehiclePoint(v, pose, v.seat.x, v.seat.z), pts = v.outline.map(function (q) { return vehiclePoint(v, pose, q[0], q[1]); }), best = null;
     (CITY.landings || []).forEach(function (L) {
       var R = L.land, ins = 0.85, d = 1e9;
@@ -4470,7 +4548,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     carNear: carNear, carDist: carDist, carBlocks: carBlocks, roadAt: roadAt, cityBoards: cityBoards, CAR_GAP: CAR_GAP, CAR_FLOOR: CAR_FLOOR, CAR_SOFT: CAR_SOFT, NEAR_CAR: NEAR_CAR,
     _makeCar: makeCar,
     // one step of either vehicle (by its type)
-    vehicleStep: function (v, st, input, dt) { return v && v.type === 'car' ? carStep(v, st, input, dt) : boatStep(v, st, input, dt); }
+    vehicleStep: function (v, st, input, dt, city) { return v && v.type === 'car' ? carStep(v, st, input, dt, city) : boatStep(v, st, input, dt, city); },
+    // version 16: where a vehicle rests in a map (the boat at the nearest landing, the car inside the gate), unfinished vehicles back home
+    vehicleRest: function (id, city, x, z) { var b = buildingById(id); return b && b.vehicle ? vehicleRest(b, city, x, z) : null; }, homeUnfinished: homeUnfinished
   };
 })();
 if (typeof module !== 'undefined') module.exports = BF.core;

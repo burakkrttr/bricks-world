@@ -258,6 +258,8 @@ window.BF = window.BF || {};
   // version 15: the map a walk is in: the one with plot (or set) `at`, else o.city, else the selected one, else Home Town
   function mapFor(o) {
     var c = C(), m = null;
+    // version 16: "Walk inside" from a finished vehicle's own building screen: the map the vehicle is in
+    if (o.at && c.vehicleState) { var vs = null; try { vs = c.vehicleState(o.state, o.at && o.at.id || o.at); } catch (e) {} if (vs && vs.city && vs.city !== 'home') return c.cityById(vs.city) || c.CITY; }
     if (o.at) c.CITIES.forEach(function (q) { if (!m && plotById(o.at, q)) m = q; });
     return m || c.cityById(o.city) || c.cityById(o.state && o.state.city) || c.CITY;
   }
@@ -347,7 +349,6 @@ window.BF = window.BF || {};
     if (s.cityMode) {
       s.dom.back.lastChild.textContent = backText(s);
       sp = citySpawn(s, o.at);
-      if (o.state && !o.resume) o.state.left = null;   // version 15: this walk begins on foot, not back from a journey
     } else {
       s.pieces = Array.isArray(o.pieces) ? o.pieces : (o.state && Array.isArray(o.state.pieces) ? o.state.pieces : []);
       s.building = o.building || (c && c.BUILDINGS && c.BUILDINGS[0]) || null;
@@ -425,6 +426,12 @@ window.BF = window.BF || {};
     var sp = s.spawn, x = sp.x, z = sp.z, yl = Math.round(sp.y);
     // find a free spot: straight up first, then rings around
     var found = false;
+    // version 16: a car parked on the spot: beside it on the ground, not on its roof
+    var c = C(), car = s.car && !s.car.aboard && c.carDist(s.car.v, s.car.st, x, z) < 1.6;
+    if (car) for (var rr = 1; rr <= 14 && !found; rr++) for (var aa = 0; aa < rr * 8 && !found; aa++) {
+      var an = aa / (rr * 8) * Math.PI * 2, x2 = x + Math.cos(an) * rr, z2 = z + Math.sin(an) * rr;
+      if (topAt(s, x2, z2) <= yl + 1 && !hits(s, x2, yl, z2)) { x = x2; z = z2; found = true; }
+    }
     for (var ring = 0; ring <= 6 && !found; ring++) {
       for (var a = 0; a < Math.max(1, ring * 8) && !found; a++) {
         var ang = a / Math.max(1, ring * 8) * Math.PI * 2, xx = x + Math.cos(ang) * ring, zz = z + Math.sin(ang) * ring;
@@ -768,15 +775,14 @@ window.BF = window.BF || {};
      the physics and its ground (core.boatStep on the sea, core.carStep on the streets and grass, both through core.vehicleStep), where
      getting out is possible (a boat at a landing; a car anywhere with room beside it), the camera's distance and how the figure sits.
      Near a parked vehicle, "E · Get in" puts the figure in it; "E · Get out" puts it ashore (boat) or on the ground beside the car.
-     Places are kept in state.vehicles[id]. Version 15: vehicles are in Home Town only. */
+     Places are kept in state.vehicles[id]. Version 16: a vehicle is in one map (state.vehicles[id].city); s.vehs holds those in this one. */
   function wrapA(a) { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; }
   function setupVehicles(s, resume) {
     var c = C();
     s.vehs = []; s.boat = null; s.car = null; s.ride = null;
-    if (s.map !== c.CITY) return;   // version 15: a country has no vehicles
     if (!s.cityMode || !c || !c.vehicleState || !s.world || typeof s.world.vehicle !== 'function') return;
     // the car's ground needs the trees and lamp posts render.js placed (version 11)
-    if (c.setCityProps) { try { c.setCityProps({ trees: s.world.trees || [], lamps: (s.world.lamps || []).map(function (l) { return [l.x, l.z]; }) }); } catch (e) {} }
+    if (c.setCityProps) { try { c.setCityProps({ trees: s.world.trees || [], lamps: (s.world.lamps || []).map(function (l) { return [l.x, l.z]; }) }, s.map); } catch (e) {} }
     (c.BUILDINGS || []).forEach(function (b) {
       if (!b.vehicle || (b.vehicle.type === 'car' && !c.carStep) || (b.vehicle.type !== 'car' && !c.boatStep)) return;
       var vh = setupVehicle(s, b, resume); if (!vh) return;
@@ -790,22 +796,25 @@ window.BF = window.BF || {};
       return base(x, y, z);
     };
   }
-  function fitsAt(vh, pose) { var c = C(); return vh.type === 'car' ? c.carFits(vh.v, pose) : c.boatFits(vh.v, pose); }
+  function fitsAt(s, vh, pose) { var c = C(); return vh.type === 'car' ? c.carFits(vh.v, pose, s.map) : c.boatFits(vh.v, pose, s.map); }
   function setupVehicle(s, b, resume) {
-    var c = C(), o = s.o, st = o.state, api = s.world.vehicle(b.id);
-    if (!api) {   // not finished: it stands on its plot. A place kept from before goes back home, so a vehicle finished again waits at home
-      if (st && st.vehicles && st.vehicles[b.id] && c.vehicleHome) { var h = c.vehicleHome(b.id), cur = st.vehicles[b.id]; if (cur.x !== h.x || cur.z !== h.z || cur.aboard) st.vehicles[b.id] = h; }
+    var c = C(), o = s.o, st = o.state, api = s.world.vehicle(b.id), vs = c.vehicleState(st, b.id), kept = st && st.vehicles && st.vehicles[b.id];
+    if (!vs) {   // not finished: it stands on its plot. A place kept from before goes back home, so a vehicle finished again waits at home
+      if (kept) { var h = c.vehicleHome(b.id); if (kept.x !== h.x || kept.z !== h.z || kept.aboard || (kept.city || 'home') !== 'home') st.vehicles[b.id] = h; }
       return null;
     }
-    var vs = c.vehicleState(st, b.id) || c.vehicleHome(b.id);
+    if ((vs.city || 'home') !== s.map.id) {   // version 16: it is in another map; left there with the player aboard (the walk was closed), it is moored or parked
+      if (kept && kept.aboard) st.vehicles[b.id] = b.vehicle.type === 'car' ? { city: vs.city, x: vs.x, z: vs.z, yaw: vs.yaw, dock: null, aboard: false } : c.vehicleRest(b.id, vs.city, vs.x, vs.z) || c.vehicleHome(b.id);
+      return null;
+    }
+    if (!api) return null;
     var vh = { b: b, id: b.id, v: b.vehicle, type: b.vehicle.type === 'car' ? 'car' : 'boat', api: api, st: { x: +vs.x, z: +vs.z, yaw: +vs.yaw, u: 0, s: 0, w: 0 }, aboard: false, dock: vs.dock || null, wantAboard: !!vs.aboard, hits: 0, steer: 0 };
-    if (!fitsAt(vh, vh.st)) { var hm = c.vehicleHome(b.id); vh.st.x = hm.x; vh.st.z = hm.z; vh.st.yaw = hm.yaw; vh.dock = hm.dock; }
+    function put(q) { vh.st.x = q.x; vh.st.z = q.z; vh.st.yaw = q.yaw; vh.dock = q.dock; }
+    if (!fitsAt(s, vh, vh.st)) put(s.map.id === 'home' ? c.vehicleHome(b.id) : c.vehicleRest(b.id, s.map, vh.st.x, vh.st.z));
     if (vh.type === 'boat' ? !vh.dock && !(resume && vh.wantAboard) : vh.wantAboard && !resume) {
-      // a walk begins on foot (version 15: always, but for a page reloaded aboard): a boat left at sea drifts to the nearest landing and waits there; a car stays where it was left
-      if (vh.type === 'boat') {
-        var best = null; (c.CITY.landings || []).forEach(function (L) { var dd = Math.hypot(L.berth.x - vh.st.x, L.berth.z - vh.st.z); if (!best || dd < best.d) best = { L: L, d: dd }; });
-        if (best) { vh.st.x = best.L.berth.x; vh.st.z = best.L.berth.z; vh.st.yaw = best.L.berth.yaw; vh.dock = best.L.id; }
-      }
+      // a walk begins on foot (version 15: always, but for a page reloaded aboard or an arrival in the vehicle): a boat left at sea drifts to the
+      // nearest landing and waits there; a car stays where it was left
+      if (vh.type === 'boat') { var rest = c.vehicleRest(b.id, s.map, vh.st.x, vh.st.z); if (rest) put(rest); }
       vh.wantAboard = false;
     }
     api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
@@ -815,7 +824,7 @@ window.BF = window.BF || {};
     var st = s.o.state; if (!s.vehs || !s.vehs.length || !st || typeof st !== 'object') return;
     if (!st.vehicles || typeof st.vehicles !== 'object') st.vehicles = {};
     s.vehs.forEach(function (vh) {
-      st.vehicles[vh.id] = { x: Math.round(vh.st.x * 100) / 100, z: Math.round(vh.st.z * 100) / 100, yaw: Math.round(wrapA(vh.st.yaw) * 1000) / 1000, dock: vh.aboard ? null : (vh.dock || null), aboard: !!vh.aboard };
+      st.vehicles[vh.id] = { city: s.map.id, x: Math.round(vh.st.x * 100) / 100, z: Math.round(vh.st.z * 100) / 100, yaw: Math.round(wrapA(vh.st.yaw) * 1000) / 1000, dock: vh.aboard ? null : (vh.dock || null), aboard: !!vh.aboard };
     });
   }
   function storeBoat(s) { storeVehicles(s); }
@@ -874,7 +883,7 @@ window.BF = window.BF || {};
       spot = carExitSpot(s, vh);
       if (!spot) { vh.aboard = true; s.dom.note.textContent = T('walk.noRoom'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
     } else {
-      near = c.landingNear(vh.v, vh.st);
+      near = c.landingNear(vh.v, vh.st, 0, s.map);
       if (!near) { s.dom.note.textContent = T('walk.dockHint'); s.dom.note.hidden = false; s.noteUntil = now() + 2600; return false; }
     }
     vh.aboard = false; s.ride = null; vh.dock = near ? near.landing.id : null; vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; vh.api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
@@ -899,7 +908,7 @@ window.BF = window.BF || {};
     var f = clamp((k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0) + s.touch.y, -1, 1);
     var r = clamp((k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0) + s.touch.x, -1, 1);
     var n = Math.ceil(dt / (1 / 120)), h = dt / n, hit = false, res = null;
-    for (var i = 0; i < n; i++) { res = c.vehicleStep(vh.v, vh.st, { f: f, r: r }, h); if (res.hit) hit = true; }
+    for (var i = 0; i < n; i++) { res = c.vehicleStep(vh.v, vh.st, { f: f, r: r }, h, s.map); if (res.hit) hit = true; }
     if (hit) { vh.hits++; if (!vh.touching && Math.abs(vh.st.u) + 1 > 2) snd('land', { level: 0.45 }); }
     vh.touching = hit; vh.road = res ? !!res.road : false;
     vh.steer += (-r - vh.steer) * (1 - Math.exp(-dt * 10));   // the front wheels follow the A / D keys (left positive)
@@ -941,24 +950,25 @@ window.BF = window.BF || {};
   function rideTick(s, tn) {
     if (s.noteUntil && tn > s.noteUntil) { s.noteUntil = 0; s.dom.note.hidden = true; }
     if (!s.cityMode) return;
-    var txt = null, c = C(), nearV = null, G = s.map.gate, atG = !!G && !s.ride && !s.infoOpen && s.grounded && s.p.y < 4 && Math.hypot(s.p.x - G.x, s.p.z - G.z) < 6.5;
-    s.atGate = atG;   // version 15: the arrival gate of a country
+    var txt = null, c = C(), nearV = null, G = s.map.gate || (s.map.exits && s.map.exits.car && s.map.exits.car.foot), atG = !!G && !s.ride && !s.infoOpen && s.grounded && s.p.y < 4 && Math.hypot(s.p.x - G.x, s.p.z - G.z) < (G.r || 6.5);
+    s.atGate = atG;   // version 15: the arrival gate of a country; version 16: Home Town's highway exit, by its sign
     if (s.trip) { atG = s.atGate = false; }
-    else if (s.ride) { if (s.ride.type === 'car' || c.landingNear(s.ride.v, s.ride.st)) txt = T('walk.getOut'); }
+    else if (s.ride) { if (s.ride.type === 'car' || c.landingNear(s.ride.v, s.ride.st, 0, s.map)) txt = T('walk.getOut'); }
     else if (!s.infoOpen && s.grounded) {
       var bd = 1e9;
       s.vehs.forEach(function (vh) { if (nearVehicle(s, vh)) { var d = Math.hypot(vh.st.x - s.p.x, vh.st.z - s.p.z); if (d < bd) { bd = d; nearV = vh; } } });
-      if (nearV) txt = T('walk.getIn'); else if (atG) txt = T('travel.go');
+      if (nearV) { txt = T('walk.getIn'); s.atGate = false; } else if (atG) txt = T('travel.go');
     }
     s.rideNear = nearV;
     if (txt !== s.rideText) { s.rideText = txt; s.dom.rideBtn.hidden = !txt; if (txt) s.dom.rideBtn.lastChild.textContent = txt; if (txt) s.dom.readBtn.hidden = true; }
   }
 
   /* ---------- version 15: travelling between the maps ----------
-     Home Town: driving the car into the highway exit's zone or sailing the boat into the sea exit's stops it and opens the "Where to?" card
-     (openTravel); on foot nothing opens it there. In a country E at the arrival gate opens the same card. Choosing a map starts a crossing:
-     s.trip.phase 'out' (fade to dark with one line), 'load' (the old map is taken away, the new one built), 'in'. Close / Esc: the vehicle is put
-     just inside the exit, turned toward the town. state.left keeps the vehicle he left in, state.city the map he is in. */
+     Driving the car into a map's road exit (Home Town's highway exit, a country's gate) or sailing the boat into its sea exit stops it and
+     opens the "Where to?" card (openTravel); on foot E at the gate (Home Town: by the highway exit's sign) opens the same card. Choosing a map
+     starts a crossing: s.trip.phase 'out' (fade to dark with one line), 'load' (the old map is taken away, the new one built), 'in'. Close /
+     Esc: the vehicle is put just inside the exit, turned back into the map. Version 16: the vehicle goes along: the player arrives in it, just
+     inside the exit of the new map; on foot he arrives at the gate (Home Town: its spawn) and the vehicles stay where they are. */
   var FADE = 420;
   function inRect(r, x, z) { return x >= r.x && x < r.x + r.w && z >= r.z && z < r.z + r.d; }
   function checkExit(s, vh) {
@@ -968,8 +978,8 @@ window.BF = window.BF || {};
     vh.st.u = vh.st.s = vh.st.w = 0; vh.steer = 0; vh.api.drive(vh.st.x, vh.st.z, vh.st.yaw, 0, 0, 0);
     openTravel(s, vh.type);
   }
-  function noWay(by, map) { return by === 'boat' && !map.seaRoute; }
-  // by: 'car', 'boat' or null (on foot, at a country's gate)
+  function noWay(by, map) { return !!by && (by === 'boat' && !map.seaRoute || !(map.exits && map.exits[by])); }
+  // by: 'car', 'boat' or null (on foot, at a gate)
   function openTravel(s, by, again) {
     var c = C(), box = s.dom.tripBox, first = null, was = again && document.activeElement && document.activeElement.getAttribute('data-map');
     if (s.photo || s.infoOpen || s.trip && !again) return;
@@ -1042,19 +1052,18 @@ window.BF = window.BF || {};
     return false;
   }
   function arrive(s, tr) {
-    var st = s.o.state, to = tr.to, home = to.id === 'home', G = to.gate;
-    if (tr.by && s.ride) { st.left = tr.by; putAtExit(s, s.ride); s.ride.aboard = false; s.ride.dock = null; storeVehicles(s); }   // it waits at the exit
-    unbuildMap(s); buildMap(s, to, false);
+    var st = s.o.state, to = tr.to, G = to.gate, by = tr.by && s.ride ? s.ride : null, id = by && by.id;
+    storeVehicles(s);
+    if (by) { var bk = to.exits[by.type].back; st.vehicles[id] = { city: to.id, x: bk.x, z: bk.z, yaw: bk.yaw, dock: null, aboard: true }; }   // it comes along
+    unbuildMap(s); buildMap(s, to, !!by);
     st.city = to.id;
-    var back = null; if (home && st.left) s.vehs.forEach(function (vh) { if (vh.type === st.left) back = vh; });
-    if (back && !fitsAt(back, to.exits[back.type].back)) back = null;
-    var a = !home && G ? G.at : to.spawn;
+    var vh = null; if (by) s.vehs.forEach(function (q) { if (q.id === id) vh = q; });
+    var a = G ? G.at : to.spawn;
     s.spawn = { x: a.x, y: a.y || 0, z: a.z, yaw: a.yaw || 0 }; s.pitch = -0.2; respawn(s);
     s.fig.group.matrixAutoUpdate = true; s.curDist = s.wantDist; s.figFade = null;
     s.placeText = null; s.placeAt = 0; s.rideText = undefined; s.hintGone = false; s.firstInput = 0; s.zoneArmed = false; s.groundDrop = 0;
-    if (back) { getIn(s, back, true); putAtExit(s, back); }
+    if (vh) { getIn(s, vh, true); putAtExit(s, vh); }
     else setHint(s);
-    if (home) st.left = null;
     if (s.o.onTravel) { try { s.o.onTravel(to.id); } catch (e) {} }
     saveNow(s);
   }
@@ -1218,12 +1227,12 @@ window.BF = window.BF || {};
       studs: s.world ? s.world.studCount : 0, spinT: s.spinT || 0, spin: s.world && s.world.stats ? s.world.stats().spin : null, clock: s.world && s.world.stats ? s.world.stats().clock : null,
       // version 9: the shear applied to what is drawn of the walker here (null off a leaning tower) and how far its feet were moved (studs)
       boat: s.boat ? { id: s.boat.id, aboard: s.boat.aboard, x: s.boat.st.x, z: s.boat.st.z, yaw: s.boat.st.yaw, u: s.boat.st.u, s: s.boat.st.s, w: s.boat.st.w, dock: s.boat.dock, hits: s.boat.hits,
-        near: (C().landingNear(s.boat.v, s.boat.st) || { landing: { id: null } }).landing.id, prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent,
+        fits: C().boatFits(s.boat.v, s.boat.st, s.map), near: (C().landingNear(s.boat.v, s.boat.st, 0, s.map) || { landing: { id: null } }).landing.id, prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent,
         fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist } : null,
       // version 11: the car (as the boat); prompt: the E prompt shown now (for whichever vehicle), near: Get in is offered for the car here
       car: s.car ? { id: s.car.id, aboard: s.car.aboard, x: s.car.st.x, z: s.car.st.z, yaw: s.car.st.yaw, u: s.car.st.u, s: s.car.st.s, w: s.car.st.w, hits: s.car.hits, road: !!s.car.road,
         near: !s.car.aboard && nearVehicle(s, s.car), prompt: s.rideText || null, note: s.dom.note.hidden ? null : s.dom.note.textContent, out: s.car.outSide || null, wheels: s.car.api.wheels ? s.car.api.wheels.map(function (w) { return [w.spin.rotation.z, w.steer.rotation.y]; }) : null,
-        fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist, fits: C().carFits(s.car.v, s.car.st) } : null,
+        fig: s.fig ? new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray() : null, camDist: s.curDist, fits: C().carFits(s.car.v, s.car.st, s.map) } : null,
       ride: s.ride ? s.ride.id : null,
       photo: s.photo ? { x: s.photo.x, y: s.photo.y, z: s.photo.z, yaw: s.photo.yaw, pitch: s.photo.pitch, zoom: s.photo.zoom, night: s.photo.night, fig: s.photo.fig, fov: s.cam.fov,
         figVisible: s.fig.group.visible, figPos: new THREE.Vector3().setFromMatrixPosition(s.fig.group.matrixWorld).toArray(), skyNight: s.sky.night(), fog: s.scene.fog ? [s.scene.fog.near, s.scene.fog.far] : null } : null,
@@ -1236,12 +1245,12 @@ window.BF = window.BF || {};
 
   // test hook (version 10): put the boat somewhere in the sea (x, z studs, yaw), at rest; refused where it does not fit
   function boatPose(x, z, yaw) {
-    var s = S, c = C(); if (!s || !s.boat || !c.boatFits(s.boat.v, { x: x, z: z, yaw: yaw })) return false;
+    var s = S, c = C(); if (!s || !s.boat || !c.boatFits(s.boat.v, { x: x, z: z, yaw: yaw }, s.map)) return false;
     var b = s.boat; b.st.x = x; b.st.z = z; b.st.yaw = yaw; b.st.u = b.st.s = b.st.w = 0; b.prevYaw = yaw; b.api.drive(x, z, yaw, 0, 0); return true;
   }
   // test hook (version 11): put the car somewhere (x, z studs, yaw), at rest; refused where it does not fit
   function carPose(x, z, yaw) {
-    var s = S, c = C(); if (!s || !s.car || !c.carFits(s.car.v, { x: x, z: z, yaw: yaw })) return false;
+    var s = S, c = C(); if (!s || !s.car || !c.carFits(s.car.v, { x: x, z: z, yaw: yaw }, s.map)) return false;
     var b = s.car; b.st.x = x; b.st.z = z; b.st.yaw = yaw; b.st.u = b.st.s = b.st.w = 0; b.prevYaw = yaw; b.api.drive(x, z, yaw, 0, 0, 0); return true;
   }
   // test hook (version 12): place the photo camera (x, y, z world units, yaw, pitch), only while photo mode is on

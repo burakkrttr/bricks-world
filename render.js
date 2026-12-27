@@ -2192,7 +2192,7 @@ window.BF = window.BF || {};
     if (g.sea.length) {
       var wq = new QuadBatch();
       g.sea.forEach(function (r) { wq.add(r.ex0, r.ez0, r.ex1, r.ez1, -0.16, 16); });
-      (CY.road || []).forEach(function (r) { if (r.pier) wq.add(r.x, r.z, r.x + r.w, r.z + r.d, -0.16, 16); });   // version 10: the sea runs on under a pier
+      (CY.road || []).forEach(function (r) { if (r.pier) wq.add(r.x, r.z, r.x + r.w, r.z + r.d, -0.24, 16); });   // version 10: the sea runs on under a pier (version 16: a little lower, or it covers the deck in the small pictures from far away)
       var wmat = keep(new THREE.MeshPhongMaterial({ map: tex.water, color: 0xffffff, shininess: 30, specular: 0x223344, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }));
       water = new THREE.Mesh(keep(wq.geometry()), wmat); water.receiveShadow = sh; water.name = 'water';
       root.add(water);
@@ -2259,7 +2259,7 @@ window.BF = window.BF || {};
       });
       for (var a4 = 3; a4 < len - 1; a4 += 5) {   // stone piers in the water
         if (alongX) deco.add(chamferBox(1.2, 1.2, wid + 0.4, 0.08), M(r.x + a4, -1.1, r.z - 0.2), '#9a968d');
-        else deco.add(chamferBox(wid + 0.4, 1.2, 1.2, 0.08), M(r.x - 0.2, -1.1, r.z + a4), '#9a968d');
+        else deco.add(chamferBox(wid + 0.4, 1.2, 1.2, 0.08), M(r.x - 0.2, r.cars ? -1.24 : -1.1, r.z + a4), '#9a968d');   // under the deck of a road bridge
       }
     });
     // version 10: a pier (a road rect with pier: true): a plank deck on posts over the water, bollards along its edges, a lamp at its end
@@ -2367,7 +2367,7 @@ window.BF = window.BF || {};
     // version 15: nothing grows near a board, the gate, the signs of the ways out, or on Home Town's lawn
     var cityBoards = (CY.plots || []).map(function (p) { var b = buildingFor(p.set); return b && b.board && b.board.city ? { x: b.board.x, z: b.board.z } : null; }).filter(function (q) { return q; });
     if (CY.gate) cityBoards.push({ x: CY.gate.x, z: CY.gate.z - CY.gate.w / 2 }, { x: CY.gate.x, z: CY.gate.z + CY.gate.w / 2 });
-    if (CY.exits && CY.exits.car) cityBoards.push(CY.exits.car.sign);
+    if (CY.exits && CY.exits.car && CY.exits.car.sign) cityBoards.push(CY.exits.car.sign);
     (CY.benches || []).forEach(function (b) { cityBoards.push({ x: b.x + 2, z: b.z + 0.8 }); });
     function onLawn(x, z, m) { return [CY.lawn, CY.bare].some(function (r) { return !!r && x > r.x - m && x < r.x + r.w + m && z > r.z - m && z < r.z + r.d + m; }); }
     function free(x, z, r, br) { return clear(x, z, r, true) && !boardNear(x, z, br) && !onLawn(x, z, r); }
@@ -2511,10 +2511,10 @@ window.BF = window.BF || {};
         solidPart(gr, bt); gr.position.set(G.x, 7.2, G.z); gr.rotation.y = PI / 2; gr.name = 'gate';
       }
       if (CY.exits && CY.exits.car) {
-        var E = CY.exits.car, cs = paintedSign(8, 4.6, function (cv) { drawWay(cv, 'car'); });
-        bt = new Batch(); bt.add(chamferBox(8.4, 5, 0.3, 0.05), M(-4.2, -2.5, -0.16), '#d9dde0');
+        var E = CY.exits.car, cs = E.sign ? paintedSign(8, 4.6, function (cv) { drawWay(cv, 'car'); }) : null;   // version 16: a country's way out is its gate: no sign, only the marks on the street
+        if (cs) { bt = new Batch(); bt.add(chamferBox(8.4, 5, 0.3, 0.05), M(-4.2, -2.5, -0.16), '#d9dde0');
         [-2.8, 2.4].forEach(function (x) { bt.add(chamferBox(0.5, 11, 0.5, 0.05), M(x, -8.95, -0.6), '#7b8288'); });   // high enough to be read over the lamp post before it
-        solidPart(cs, bt); cs.position.set(E.sign.x, 8.7, E.sign.z); cs.rotation.y = E.sign.yaw; cs.name = 'exit:car';
+        solidPart(cs, bt); cs.position.set(E.sign.x, 8.7, E.sign.z); cs.rotation.y = E.sign.yaw; cs.name = 'exit:car'; }
         // the marked zone: three white arrows on the paving, pointing out of town
         var zq = new Batch(), z0 = E.zone.z + E.zone.d / 2;
         [2.2, 6.2, 10.2].forEach(function (x) { [-1, 1].forEach(function (sd) { zq.add(chamferBox(3.2, 0.03, 0.8, 0.01), M(x + 1.1, 0.02, z0 + sd * 1.05, 1, 1, 1, 0, sd * -PI / 4, 0).multiply(M(-1.6, 0, -0.4)), '#f7f4ea'); }); });
@@ -2597,13 +2597,15 @@ window.BF = window.BF || {};
        pitch and bob) > the bricks (buildWorld, built once, moved as a whole). walk.js drives it through handle.vehicle(id). */
     var vehicles = {}, SEA_Y = -0.16;
     function vehicleSync(st) {
-      var C = core(); if (!C || !C.vehicleParts || !C.BUILDINGS || CY !== C.CITY) return false;   // version 15: vehicles only in Home Town
+      var C = core(); if (!C || !C.vehicleParts || !C.BUILDINGS) return false;
       var changed = false;
       C.BUILDINGS.forEach(function (b) {
         if (!b.vehicle) return;
         var cur = vehicles[b.id] || (vehicles[b.id] = { b: b, hash: 0, world: null, root: null, rocker: null, pose: null, wake: null, driven: false, t: 0 });
-        var ps = setPieces(st, b.id), vp = null;
-        try { vp = C.vehicleParts(b, ps); } catch (e) { vp = null; }
+        // version 16: a map has only the vehicles that are in it (state.vehicles[id].city)
+        var ps = setPieces(st, b.id), vp = null, vs = null;
+        try { vs = C.vehicleState(st, b.id); } catch (e) { vs = null; }
+        if (vs && (vs.city || 'home') === CY.id) try { vp = C.vehicleParts(b, ps); } catch (e) { vp = null; }
         var list = vp ? vp.idx.map(function (i) { var q = {}, o = ps[i]; for (var k in o) q[k] = o[k]; q.x -= vp.shift[0]; q.z -= vp.shift[1]; return q; }) : [];
         var h = list.length ? pieceHash(list) : 0;
         if (h !== cur.hash) {
@@ -2622,7 +2624,7 @@ window.BF = window.BF || {};
           }
           cur.hash = h;
         }
-        if (cur.root && !cur.driven) { var vs = null; try { vs = C.vehicleState(st, b.id); } catch (e) { vs = null; } if (vs) placeVehicle(cur, vs.x, vs.z, vs.yaw, 0, 0); }
+        if (cur.root && !cur.driven) { if (vs) placeVehicle(cur, vs.x, vs.z, vs.yaw, 0, 0); }
       });
       return changed;
     }
@@ -3200,7 +3202,7 @@ window.BF = window.BF || {};
     var night = !!(state && state.day === false);
     sig += night ? 'n' : 'd';
     sig += langNow();
-    if (mapId === 'home') try { sig += JSON.stringify(state && state.vehicles || null); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere
+    try { (C.BUILDINGS || []).forEach(function (b) { var q = b.vehicle && C.vehicleState(state, b.id); if (q && (q.city || 'home') === mapId) sig += b.id + JSON.stringify(q); }); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere; version 16: the vehicles in this map
     if (clockShown(state, CY)) { var ct = clockNow(); sig += 'c' + ct.h + ':' + ct.m; }   // version 13: a placed clock dial shows the time
     if (entry.sig === sig) return entry.cv;
     var rig = modelRig(), ctx = entry.cv.getContext('2d');

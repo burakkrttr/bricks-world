@@ -1732,7 +1732,10 @@ window.BF = window.BF || {};
       var s2 = night * night * (3 - 2 * night); lastDir = s2 < 0.5 ? sunDir : moonDir;
       sun.position.copy(lc).addScaledVector(lastDir, 120); sun.target.position.copy(lc); sun.target.updateMatrixWorld();
     }
-    return { setDay: setDay, update: update, follow: follow, night: function () { return night; }, isDay: function () { return target === 0; }, sun: sun, hemi: hemi, ambient: amb, fog: fog,
+    // version 15: the middle of another map (walk.js, a journey): the sky dome, the sun, the moon and the stars go there
+    var c0 = ctr.clone();
+    function center(x, z) { ctr.set(x, 0, z); dome.position.copy(ctr); stars.position.set(x - c0.x, 0, z - c0.z); apply(); }
+    return { setDay: setDay, update: update, follow: follow, center: center, night: function () { return night; }, isDay: function () { return target === 0; }, sun: sun, hemi: hemi, ambient: amb, fog: fog,
       dispose: function () { [dome, sunM, moonM, stars, hemi, sun, sun.target, amb].forEach(function (o) { if (o.parent) o.parent.remove(o); }); } };
   }
 
@@ -1818,7 +1821,12 @@ window.BF = window.BF || {};
      The plate studs are a texture; real studs are drawn only around the camera (a small instanced pool refilled as it moves).
      env = { night (0..1 or bool), camera (for culling and LOD), focus:{x,z} (the walker; default: the camera) }. */
   function numOr(v, d) { v = +v; return isFinite(v) ? v : d; }
-  function cityDef() { var C = core(); return C && C.CITY && Array.isArray(C.CITY.plots) ? C.CITY : null; }
+  // version 15: the map to draw: an id ('tr'), the map itself, or nothing (Home Town, core's CITY)
+  function cityDef(city) {
+    var C = core(), c = city && city.plots ? city : typeof city === 'string' && C && C.cityById ? C.cityById(city) : null;
+    if (!c) c = C && C.CITY;
+    return c && Array.isArray(c.plots) ? c : null;
+  }
   // how high (in layers) a plot's ground is: an explicit field from core, else 9 layers (3 bricks) for the reserved high plot
   function plotRaise(p) {
     if (!p) return 0;
@@ -1836,10 +1844,18 @@ window.BF = window.BF || {};
   }
   // the cell map of the city: kind per stud (0 grass, 1 road, 2 plot, 3 water, 4 sand), plot index, ground height (layers) of the mound
   var GK = { GRASS: 0, ROAD: 1, PLOT: 2, WATER: 3, SAND: 4, PIER: 5 };   // version 10: a pier (a road rect with pier: true) over the water
-  var gridCache = null;
-  function cityGrid() {
-    var CY = cityDef(); if (!CY) return null;
+  var gridCache = null, gridBefore = null;   // the grid of the map in use (one), and of the big city Home Town's trees come from
+  function cityGrid(city) {
+    var CY = cityDef(city); if (!CY) return null;
     if (gridCache && gridCache.src === CY) return gridCache;
+    var g = buildGrid(CY);
+    if (CY.before) {   // version 15: Home Town keeps its trees, rocks and lamp posts where the big city had them
+      var b = gridBefore || (gridBefore = buildGrid(CY.before));
+      if (b.W === g.W && b.D === g.D) { g.kind0 = b.kind0; g.sea0 = b.sea0; g.hgt0 = b.hgt; g.kindL = b.kind; g.hgtL = b.hgt; }
+    }
+    return (gridCache = g);
+  }
+  function buildGrid(CY) {
     var rects = [].concat(CY.road || [], CY.plots || [], CY.water || []);
     var x0 = 0, z0 = 0, x1 = numOr(CY.size && CY.size.w, 200), z1 = numOr(CY.size && CY.size.d, 200);
     rects.forEach(function (r) { x0 = Math.min(x0, Math.floor(numOr(r.x, 0))); z0 = Math.min(z0, Math.floor(numOr(r.z, 0))); x1 = Math.max(x1, Math.ceil(numOr(r.x, 0) + numOr(r.w, 0))); z1 = Math.max(z1, Math.ceil(numOr(r.z, 0) + numOr(r.d, 0))); });
@@ -1877,7 +1893,7 @@ window.BF = window.BF || {};
         fill({ x: p.x - m, z: p.z - m, w: p.w + 2 * m, d: p.d + 2 * m }, function (i) { if (kind[i] !== GK.WATER) hgt[i] = Math.max(hgt[i], top); });
       }
     });
-    (CY.road || []).forEach(function (r) { fill(r, function (i) { kind[i] = r.pier ? GK.PIER : GK.ROAD; }); });
+    (CY.road || []).concat(CY.stubs || []).forEach(function (r) { fill(r, function (i) { kind[i] = r.pier ? GK.PIER : GK.ROAD; }); });   // stubs: a street going on past the map's edge (version 15)
     (CY.plots || []).forEach(function (p, n) { fill(p, function (i) { kind[i] = GK.PLOT; pidx[i] = n + 1; }); });
     // version 7: the city as it was before Belém Tower's rock, footbridge and path (rects marked added / was). The random trees, flowers,
     // shore rocks and far hills are placed from this older map, so they stay exactly where the owner knows them.
@@ -1887,22 +1903,22 @@ window.BF = window.BF || {};
       was.forEach(function (r) { fill(r, function (i) { kind0[i] = r.was === 'water' ? GK.WATER : GK.GRASS; }); });
       sea0 = sea.concat(was.filter(function (r) { return r.was === 'water'; }).map(function (r) { return { x0: r.x, z0: r.z, x1: r.x + r.w, z1: r.z + r.d, ex0: r.x, ez0: r.z, ex1: r.x + r.w, ez1: r.z + r.d }; }));
     }
-    gridCache = { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt, kind0: kind0, sea0: sea0 };
-    return gridCache;
+    // kind0, sea0, hgt0: the map the trees are chosen on; kindL, hgtL: the map the lamp posts are chosen on (the map itself, but for Home Town)
+    return { src: CY, sea: sea, x0: x0, z0: z0, x1: x1, z1: z1, W: W, D: D, kind: kind, pidx: pidx, hgt: hgt, kind0: kind0, sea0: sea0, hgt0: hgt, kindL: kind, hgtL: hgt };
   }
   // what is at city stud (x, z): { kind, plot, top (layers of raised ground: the walker stands on it), drop (visual surface offset in cells) }
-  function cityGround(x, z) {
-    var g = cityGrid(); if (!g) return { kind: 'grass', plot: null, top: 0, drop: 0 };
+  function cityGround(x, z, city) {
+    var g = cityGrid(city); if (!g) return { kind: 'grass', plot: null, top: 0, drop: 0 };
     var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0;
     if (ix < 0 || iz < 0 || ix >= g.W || iz >= g.D) return { kind: 'grass', plot: null, top: 0, drop: -0.25 };
-    var i = ix + g.W * iz, k = g.kind[i], CY = cityDef();
+    var i = ix + g.W * iz, k = g.kind[i], CY = g.src;
     var name = ['grass', 'road', 'plot', 'water', 'sand', 'pier'][k];
     return { kind: name, plot: g.pidx[i] ? CY.plots[g.pidx[i] - 1] : null, top: g.hgt[i], drop: (k === GK.GRASS && !g.hgt[i]) ? -0.25 : k === GK.SAND ? -0.13 : k === GK.WATER ? -0.3 : 0 };
   }
 
   // fast lookups for walking: layers of raised ground at a stud (0 = none), and whether the stud is open sea
-  function cityTop(x, z) { var g = cityGrid(); if (!g) return 0; var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0; return ix < 0 || iz < 0 || ix >= g.W || iz >= g.D ? 0 : g.hgt[ix + g.W * iz]; }
-  function cityWet(x, z) { var g = cityGrid(); if (!g) return false; var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0; return ix >= 0 && iz >= 0 && ix < g.W && iz < g.D && g.kind[ix + g.W * iz] === GK.WATER; }
+  function cityTop(x, z, city) { var g = cityGrid(city); if (!g) return 0; var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0; return ix < 0 || iz < 0 || ix >= g.W || iz >= g.D ? 0 : g.hgt[ix + g.W * iz]; }
+  function cityWet(x, z, city) { var g = cityGrid(city); if (!g) return false; var ix = Math.floor(x) - g.x0, iz = Math.floor(z) - g.z0; return ix >= 0 && iz >= 0 && ix < g.W && iz < g.D && g.kind[ix + g.W * iz] === GK.WATER; }
   var cityTex = null;
   function cityTextures() {
     if (cityTex) return cityTex;
@@ -2115,11 +2131,46 @@ window.BF = window.BF || {};
         return { time: last, angles: angles, dials: out };
       } };
   }
+  /* version 15: the picture of a map for its buttons: a small drawn flag (inline SVG, 36 x 24), a little house for Home Town */
+  function mapIcon(id) {
+    var star = ''; for (var i = 0; i < 10; i++) { var a = PI + i * PI / 5, r = i % 2 ? 0.95 : 2.5; star += (i ? 'L' : 'M') + (20.4 + Math.cos(a) * r).toFixed(2) + ' ' + (12 + Math.sin(a) * r).toFixed(2); }
+    var F = {
+      home: '<rect width="36" height="24" fill="#bfe0f5"/><rect y="18" width="36" height="6" fill="#5f9a46"/><path d="M8 11.5L18 4l10 7.5z" fill="#c8321f"/><rect x="10.5" y="11" width="15" height="9" fill="#f6ecd2"/><rect x="16" y="14" width="4" height="6" fill="#6b4528"/><rect x="12" y="13" width="2.6" height="2.6" fill="#2a66b8"/><rect x="21.6" y="13" width="2.6" height="2.6" fill="#2a66b8"/>',
+      tr: '<rect width="36" height="24" fill="#e30a17"/><circle cx="13" cy="12" r="6" fill="#fff"/><circle cx="14.5" cy="12" r="4.8" fill="#e30a17"/><path d="' + star + 'z" fill="#fff"/>',
+      pt: '<rect width="36" height="24" fill="#da291c"/><rect width="14.4" height="24" fill="#046a38"/><circle cx="14.4" cy="12" r="5" fill="#ffe900"/><path d="M11.4 9h6v3.6a3 3 0 0 1-6 0z" fill="#da291c"/><path d="M12.7 10.2h3.4v2.4a1.7 1.7 0 0 1-3.4 0z" fill="#fff"/>',
+      nl: '<rect width="36" height="24" fill="#fff"/><rect width="36" height="8" fill="#ae1c28"/><rect y="16" width="36" height="8" fill="#21468b"/>',
+      it: '<rect width="36" height="24" fill="#fff"/><rect width="12" height="24" fill="#008c45"/><rect x="24" width="12" height="24" fill="#cd212a"/>',
+      en: '<rect width="36" height="24" fill="#fff"/><path d="M15.6 0h4.8v9.6H36v4.8H20.4V24h-4.8v-9.6H0V9.6h15.6z" fill="#ce1124"/>'
+    };
+    return '<svg class="mapicon" viewBox="0 0 36 24" aria-hidden="true" focusable="false">' + (F[id] || F.home) + '</svg>';
+  }
+  // the face of a way out of town: an arrow and a picture of the vehicle that goes there, no words
+  function drawWay(cv, kind) {
+    var g = cv.getContext('2d'), W = cv.width, H = cv.height, sea = kind === 'boat';
+    g.clearRect(0, 0, W, H); g.fillStyle = sea ? '#1f5f9e' : '#23713a'; g.fillRect(0, 0, W, H);
+    g.strokeStyle = '#fff'; g.lineWidth = 12; g.strokeRect(16, 16, W - 32, H - 32);
+    g.fillStyle = '#fff';
+    var ax = W * 0.8, ay = H / 2;   // the arrow points up: straight on
+    g.beginPath(); g.moveTo(ax, 62); g.lineTo(ax + 62, 150); g.lineTo(ax + 24, 150); g.lineTo(ax + 24, H - 62); g.lineTo(ax - 24, H - 62); g.lineTo(ax - 24, 150); g.lineTo(ax - 62, 150); g.closePath(); g.fill();
+    if (sea) {
+      g.beginPath(); g.moveTo(50, ay + 26); g.lineTo(350, ay + 26); g.lineTo(306, ay + 92); g.lineTo(92, ay + 92); g.closePath(); g.fill();   // hull
+      g.fillRect(118, ay - 34, 96, 52); g.fillRect(236, ay - 104, 10, 122);                                                                    // wheelhouse, mast
+      g.beginPath(); g.moveTo(246, ay - 104); g.lineTo(312, ay - 78); g.lineTo(246, ay - 52); g.closePath(); g.fill();                         // flag
+      g.fillStyle = '#1f5f9e'; g.fillRect(134, ay - 20, 26, 22); g.fillRect(172, ay - 20, 26, 22);
+      g.strokeStyle = '#fff'; g.lineWidth = 9; g.beginPath(); for (var x = 46; x <= 356; x += 4) { var y = ay + 116 + Math.sin(x / 12) * 7; if (x === 46) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
+    } else {
+      g.beginPath(); g.moveTo(52, ay + 62); g.lineTo(52, ay + 14); g.quadraticCurveTo(54, ay - 2, 78, ay - 6); g.lineTo(116, ay - 12); g.lineTo(152, ay - 66); g.lineTo(256, ay - 66); g.lineTo(298, ay - 10); g.lineTo(338, ay - 2); g.quadraticCurveTo(352, ay + 2, 352, ay + 20); g.lineTo(352, ay + 62); g.closePath(); g.fill();
+      g.fillStyle = '#23713a'; g.beginPath(); g.moveTo(138, ay - 14); g.lineTo(162, ay - 50); g.lineTo(196, ay - 50); g.lineTo(196, ay - 14); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(210, ay - 50); g.lineTo(246, ay - 50); g.lineTo(274, ay - 14); g.lineTo(210, ay - 14); g.closePath(); g.fill();
+      [120, 284].forEach(function (cx) { g.fillStyle = '#23713a'; g.beginPath(); g.arc(cx, ay + 62, 42, 0, PI * 2); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx, ay + 62, 30, 0, PI * 2); g.fill(); g.fillStyle = '#23713a'; g.beginPath(); g.arc(cx, ay + 62, 11, 0, PI * 2); g.fill(); });
+    }
+  }
+  var foamTex = null;   // the wake's foam, one texture for every map built (version 15: it was made again with each city)
   function makeCity(state, opts) {
     opts = opts || {};
-    var CY = cityDef(); if (!CY || typeof THREE === 'undefined') return null;
+    var CY = cityDef(opts.city); if (!CY || typeof THREE === 'undefined') return null;   // version 15: opts.city, the map (its id); without it Home Town
     var t0 = (window.performance && performance.now()) || Date.now();
-    var g = cityGrid(), m = mats(), tex = cityTextures(), ly = LYv(), rnd = seeded(91);
+    var g = cityGrid(CY), m = mats(), tex = cityTextures(), ly = LYv(), rnd = seeded(91);
     var sh = opts.shadows !== undefined ? !!opts.shadows : quality().shadows;
     var root = new THREE.Group(); root.name = 'city';
     var own = [];   // geometries / materials to dispose
@@ -2285,6 +2336,19 @@ window.BF = window.BF || {};
       }
       seg(x0 - 1, z0 - 1, x0 + w + 1, z0 - 1); seg(x0 - 1, z0, x0 - 1, z0 + d); seg(x0 + w, z0, x0 + w, z0 + d);
     });
+    (CY.benches || []).forEach(function (b) {   // version 15: a wooden bench beside a street, in the style of those on Galata Kulesi's square, with a back
+      var back = b.yaw ? b.z + b.d - 0.3 : b.z;
+      [b.x + 0.2, b.x + b.w - 0.7].forEach(function (x) { deco.add(chamferBox(0.5, 1.15, b.d - 0.2, 0.05), M(x, -0.25, b.z + 0.1), '#4a2f1c'); deco.add(chamferBox(0.4, 1.3, 0.3, 0.04), M(x + 0.05, 0.9, back), '#4a2f1c'); });
+      deco.add(chamferBox(b.w, 0.28, b.d, 0.05), M(b.x, 0.9, b.z), '#7a5232');
+      deco.add(chamferBox(b.w, 0.7, 0.24, 0.05), M(b.x, 1.6, back + 0.03), '#7a5232');
+    });
+    if (CY.lawn) {   // version 15: the reserved lawn: mown grass inside a flat stone edge, a low post at each corner
+      var LW = CY.lawn, ex = LW.x + LW.w, ez = LW.z + LW.d, li2;
+      for (li2 = 0; li2 < LW.w; li2 += 8) deco.add(chamferBox(8, 0.12, LW.d, 0.01), M(LW.x + li2, -0.33, LW.z), li2 % 16 ? '#79b257' : '#6ea64c');
+      for (li2 = 0; li2 < LW.w; li2 += 8) [LW.z - 1, ez].forEach(function (z) { deco.add(chamferBox(Math.min(8, LW.w - li2) - 0.06, 0.22, 1, 0.04), M(LW.x + li2, -0.3, z), li2 % 16 ? '#c9c2b2' : '#bbb4a4'); });
+      for (li2 = 0; li2 < LW.d; li2 += 8) [LW.x - 1, ex].forEach(function (x) { deco.add(chamferBox(1, 0.22, Math.min(8, LW.d - li2) - 0.06, 0.04), M(x, -0.3, LW.z + li2), li2 % 16 ? '#c9c2b2' : '#bbb4a4'); });
+      [[LW.x - 1, LW.z - 1], [ex, LW.z - 1], [LW.x - 1, ez], [ex, ez]].forEach(function (q) { deco.add(chamferBox(1, 1.1, 1, 0.08), M(q[0], -0.3, q[1]), '#a7a39b'); });
+    }
     hedge.forEach(function (hd) {
       var hy = hAt(Math.floor(hd[0]), Math.floor(hd[1])) * ly;
       deco.add(chamferBox(hd[2] - 0.1, 0.75, hd[3] - 0.1, 0.18), M(hd[0] + 0.05, hy - 0.25, hd[1] + 0.05), '#3d7f3a');
@@ -2294,14 +2358,19 @@ window.BF = window.BF || {};
     // (version 7: decided on the older map so every tree and flower stays where it was; one that the new path would cover is left out)
     function inSea(x, z, m, sea) { sea = sea || g.sea0; for (var i = 0; i < sea.length; i++) { var r = sea[i]; if (x > r.ex0 - m && x < r.ex1 + m && z > r.ez0 - m && z < r.ez1 + m) return true; } return false; }
     function clear(x, z, r, now) {
-      var kd = now ? g.kind : g.kind0;
+      var kd = now ? g.kind : g.kind0, hg = now ? g.hgt : g.hgt0;
       if (inSea(x, z, r + 1, now ? g.sea : g.sea0)) return false;
-      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cell(Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (kd[i] !== GK.GRASS || g.hgt[i])) return false; }
+      for (var dz = -r; dz <= r; dz += 2) for (var dx = -r; dx <= r; dx += 2) { var i = cell(Math.floor(x + dx), Math.floor(z + dz)); if (i >= 0 && (kd[i] !== GK.GRASS || hg[i])) return false; }
       return true;
     }
-    var keepAll = g.kind0 === g.kind;
     function boardNear(x, z, r) { return (cityBoards || []).some(function (q) { return Math.hypot(q.x - x, q.z - z) < r; }); }
-    var cityBoards = (CY.plots || []).map(function (p) { var b = buildingFor(p.set); return b && b.board && b.board.city ? { x: b.board.x, z: b.board.z } : null; }).filter(function (q) { return q && q.x > 200 && q.z > 150; });
+    // version 15: nothing grows near a board, the gate, the signs of the ways out, or on Home Town's lawn
+    var cityBoards = (CY.plots || []).map(function (p) { var b = buildingFor(p.set); return b && b.board && b.board.city ? { x: b.board.x, z: b.board.z } : null; }).filter(function (q) { return q; });
+    if (CY.gate) cityBoards.push({ x: CY.gate.x, z: CY.gate.z - CY.gate.w / 2 }, { x: CY.gate.x, z: CY.gate.z + CY.gate.w / 2 });
+    if (CY.exits && CY.exits.car) cityBoards.push(CY.exits.car.sign);
+    (CY.benches || []).forEach(function (b) { cityBoards.push({ x: b.x + 2, z: b.z + 0.8 }); });
+    function onLawn(x, z, m) { return [CY.lawn, CY.bare].some(function (r) { return !!r && x > r.x - m && x < r.x + r.w + m && z > r.z - m && z < r.z + r.d + m; }); }
+    function free(x, z, r, br) { return clear(x, z, r, true) && !boardNear(x, z, br) && !onLawn(x, z, r); }
     var greens = ['#2f7a3a', '#3b8b43', '#2a6b35', '#4a9a48'], trees = 0, tries = 0, treeLog = [];
     var area = (g.W + 60) * (g.D + 60), want = Math.round(area / 1800);
     while (trees < want && tries++ < want * 30) {
@@ -2309,8 +2378,11 @@ window.BF = window.BF || {};
       if (!clear(tx, tz, 4)) continue;
       trees++;
       var s2 = 0.8 + rnd() * 0.6, gr = greens[trees % 4], pine = rnd() < 0.45;
-      treeLog.push({ x: tx, z: tz, s: s2, pine: pine, shown: keepAll || (clear(tx, tz, 3, true) && !boardNear(tx, tz, 5)) });   // version 11: pine (the car keeps clear of its wider skirt)   // version 9: test hook (where every tree stands)
-      if (!keepAll && (!clear(tx, tz, 3, true) || boardNear(tx, tz, 5))) continue;
+      treeLog.push({ x: tx, z: tz, s: s2, pine: pine, shown: free(tx, tz, 3, 5) });   // version 11: pine (the car keeps clear of its wider skirt)   // version 9: test hook (where every tree stands)
+      if (!free(tx, tz, 3, 5)) continue;
+      drawTree(tx, tz, s2, gr, pine);
+    }
+    function drawTree(tx, tz, s2, gr, pine) {
       deco.add(chamferBox(1, 3 * s2, 1, 0.06), M(tx - 0.5, -0.25, tz - 0.5), '#6b4528');
       if (pine) { for (var l2 = 0; l2 < 3; l2++) deco.add(coneY(8), M(tx, -0.25 + (2.6 + l2 * 1.6) * s2, tz, (2.4 - l2 * 0.6) * s2, 2.6 * s2, (2.4 - l2 * 0.6) * s2), gr); }
       else {
@@ -2319,11 +2391,24 @@ window.BF = window.BF || {};
         deco.add(chamferBox(2 * s2, 1 * s2, 2 * s2, 0.2), M(tx - 1 * s2, -0.25 + 6.2 * s2, tz - 1 * s2), lighten(gr, 0.18));
       }
     }
+    // version 15: the ground of the sets that left Home Town is grass now: a few trees of their own there (a second random stream)
+    if (CY.before) {
+      var rnd15 = seeded(1505);
+      CY.before.plots.forEach(function (p) {
+        if (!p.set || p.water || CY.plots.indexOf(p) >= 0) return;
+        for (var n = 0, k = 0, many = Math.max(2, Math.round(p.w * p.d / 420)); n < many && k < 200; k++) {
+          var x = p.x + 3 + rnd15() * (p.w - 6), z = p.z + 3 + rnd15() * (p.d - 6), s = 0.8 + rnd15() * 0.5, pn = rnd15() < 0.45;
+          if (!free(x, z, 4, 6) || treeLog.some(function (t) { return t.shown && Math.hypot(t.x - x, t.z - z) < 8; })) continue;
+          n++; trees++; drawTree(x, z, s, greens[(n + k) % 4], pn);
+          treeLog.push({ x: x, z: z, s: s, pine: pn, shown: true, added: 15 });
+        }
+      });
+    }
     var flowers = ['#f2c230', '#ffffff', '#e8607a', '#b07ad8'];
     for (var fi = 0, ft = 0; fi < want * 1.5 && ft < want * 20; ft++) {
       var fx = g.x0 - 10 + rnd() * (g.W + 20), fz = g.z0 - 10 + rnd() * (g.D + 20);
       if (!clear(fx, fz, 1)) continue; fi++;
-      var show = keepAll || (clear(fx, fz, 1, true) && !boardNear(fx, fz, 2));
+      var show = clear(fx, fz, 1, true) && !boardNear(fx, fz, 2);
       if (rnd() < 0.55) { var bsx = 0.5 + rnd() * 0.6, bsy = 0.35 + rnd() * 0.3, bsz = 0.5 + rnd() * 0.6; if (show) deco.add(sphere(6, 4), M(fx, -0.25, fz, bsx, bsy, bsz), greens[fi % 4]); }
       else if (show) { deco.add(cylY(5), M(fx, -0.05, fz, 0.04, 0.45, 0.04), '#3b8b43'); deco.add(sphere(5, 4), M(fx, 0.2, fz, 0.14, 0.1, 0.14), flowers[fi % 4]); }
     }
@@ -2336,14 +2421,16 @@ window.BF = window.BF || {};
     }
     // lamp posts along the longest road, both sides, on grass
     var lamps = [];
+    function kindL(x, z) { var i = cell(x, z); return i < 0 ? GK.GRASS : g.kindL[i]; }
+    function hL(x, z) { var i = cell(x, z); return i < 0 ? 0 : g.hgtL[i]; }
     (CY.road || []).filter(function (r) { return Math.max(r.w, r.d) >= 60; }).forEach(function (main) {
       var alongX = main.w >= main.d, len = alongX ? main.w : main.d, step = 30;
       for (var li = 0, side = 0; li * step + 12 < len; li++, side ^= 1) {
         var a = (alongX ? main.x : main.z) + 12 + li * step, lx, lz;
         if (alongX) { lx = a; lz = side ? main.z + main.d + 1.2 : main.z - 1.2; } else { lz = a; lx = side ? main.x + main.w + 1.2 : main.x - 1.2; }
-        var k3 = kindAt(Math.floor(lx), Math.floor(lz));
-        if (k3 !== GK.GRASS) { if (alongX) lz = side ? main.z - 1.2 : main.z + main.d + 1.2; else lx = side ? main.x - 1.2 : main.x + main.w + 1.2; k3 = kindAt(Math.floor(lx), Math.floor(lz)); }
-        if (k3 !== GK.GRASS || hAt(Math.floor(lx), Math.floor(lz))) continue;
+        var k3 = kindL(Math.floor(lx), Math.floor(lz));
+        if (k3 !== GK.GRASS) { if (alongX) lz = side ? main.z - 1.2 : main.z + main.d + 1.2; else lx = side ? main.x - 1.2 : main.x + main.w + 1.2; k3 = kindL(Math.floor(lx), Math.floor(lz)); }
+        if (k3 !== GK.GRASS || hL(Math.floor(lx), Math.floor(lz)) || kindAt(Math.floor(lx), Math.floor(lz)) !== GK.GRASS) continue;
         if (lamps.some(function (q) { return Math.hypot(q.x - lx, q.z - lz) < 12; })) continue;
         var ph = 5.2;
         deco.add(chamferBox(0.8, 0.4, 0.8, 0.06), M(lx - 0.4, -0.25, lz - 0.4), '#3a3d42');
@@ -2386,8 +2473,68 @@ window.BF = window.BF || {};
 
     /* per plot: bricks, plate stud cover, sign */
     var plots = {}, signs = new THREE.Group(); signs.name = 'signs'; root.add(signs);
-    var boards = [];
+    var boards = [], gone = false;
     var lastFocus = null;
+    var extraSigns = [];
+    /* version 15: the ways between the maps: a country's arrival gate (an arch over the street with the country's name), Home Town's highway
+       exit (a big sign, arrows on the street) and sea exit (two buoys and a floating sign), and the stone edge of the reserved lawn */
+    function paintedSign(w, h, draw, both) {
+      var grp = new THREE.Group(), cv = document.createElement('canvas'); cv.width = 512; cv.height = Math.round(512 * h / w);
+      var tx = new THREE.CanvasTexture(cv); tx.anisotropy = 4;
+      var mt = new THREE.MeshLambertMaterial({ map: tx, emissive: 0xffffff, emissiveMap: tx, emissiveIntensity: 0.28 });
+      var redraw = function () { draw(cv); tx.needsUpdate = true; }; redraw();
+      var f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mt); f.position.z = 0.17; grp.add(f);
+      if (both) { var f2 = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mt); f2.position.z = -0.17; f2.rotation.y = PI; grp.add(f2); }
+      grp.userData.tex = tx; grp.userData.redraw = redraw;
+      signs.add(grp); extraSigns.push(grp); return grp;
+    }
+    function solidPart(grp, bt) { var o = new THREE.Mesh(bt.geometry(), m.plastic); o.castShadow = sh; o.receiveShadow = sh; grp.add(o); }
+    function makeWays() {
+      var bt = null;
+      if (CY.gate) {   // the arch: two brick posts beside the street and a beam with the country's name on both sides
+        var G = CY.gate, hw = G.w / 2 + 1.4, gr = paintedSign(8, 1.9, function (cv) {
+          var c = cv.getContext('2d'), W = cv.width, H = cv.height, fs = 78, name = DL(CY, 'name');
+          c.fillStyle = '#2a66b8'; c.fillRect(0, 0, W, H); c.strokeStyle = '#fff6e0'; c.lineWidth = 7; c.strokeRect(9, 9, W - 18, H - 18);
+          c.fillStyle = '#fff6e0'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.font = dispW(600) + ' ' + fs + 'px ' + dispFont(); while (fs > 30 && c.measureText(name).width > W - 60) { fs -= 4; c.font = dispW(600) + ' ' + fs + 'px ' + dispFont(); }
+          c.fillText(name, W / 2, H / 2 + 4);
+        }, true);
+        bt = new Batch();
+        [-1, 1].forEach(function (sd) {
+          bt.add(chamferBox(2, 0.7, 2, 0.06), M(sd * hw - 1, -7.45, -1), '#8f897c');
+          for (var k = 0; k < 6; k++) bt.add(chamferBox(1.5, 1, 1.5, 0.06), M(sd * hw - 0.75, -6.75 + k, -0.75), k % 2 ? '#d8c39a' : '#c8b283');
+          bt.add(chamferBox(2, 0.4, 2, 0.06), M(sd * hw - 1, -0.75 + 0, -1), '#8f897c');
+        });
+        bt.add(chamferBox(2 * hw + 2.4, 0.35, 1.2, 0.06), M(-hw - 1.2, -1.32, -0.6), '#a7a39b');
+        bt.add(chamferBox(8.5, 2.2, 0.3, 0.05), M(-4.25, -1.1, -0.15), '#1d3f73');
+        bt.add(chamferBox(9.2, 0.35, 1, 0.06), M(-4.6, 1.1, -0.5), '#c8321f');
+        solidPart(gr, bt); gr.position.set(G.x, 7.2, G.z); gr.rotation.y = PI / 2; gr.name = 'gate';
+      }
+      if (CY.exits && CY.exits.car) {
+        var E = CY.exits.car, cs = paintedSign(8, 4.6, function (cv) { drawWay(cv, 'car'); });
+        bt = new Batch(); bt.add(chamferBox(8.4, 5, 0.3, 0.05), M(-4.2, -2.5, -0.16), '#d9dde0');
+        [-2.8, 2.4].forEach(function (x) { bt.add(chamferBox(0.5, 11, 0.5, 0.05), M(x, -8.95, -0.6), '#7b8288'); });   // high enough to be read over the lamp post before it
+        solidPart(cs, bt); cs.position.set(E.sign.x, 8.7, E.sign.z); cs.rotation.y = E.sign.yaw; cs.name = 'exit:car';
+        // the marked zone: three white arrows on the paving, pointing out of town
+        var zq = new Batch(), z0 = E.zone.z + E.zone.d / 2;
+        [2.2, 6.2, 10.2].forEach(function (x) { [-1, 1].forEach(function (sd) { zq.add(chamferBox(3.2, 0.03, 0.8, 0.01), M(x + 1.1, 0.02, z0 + sd * 1.05, 1, 1, 1, 0, sd * -PI / 4, 0).multiply(M(-1.6, 0, -0.4)), '#f7f4ea'); }); });
+        zq.add(chamferBox(0.6, 0.03, E.zone.d - 0.8, 0.01), M(E.zone.x + E.zone.w - 0.8, 0.02, E.zone.z + 0.4), '#f7f4ea');
+        var zg = new THREE.Group(); solidPart(zg, zq); zg.children[0].castShadow = false; zg.name = 'exit:zone'; signs.add(zg); extraSigns.push(zg);
+      }
+      if (CY.exits && CY.exits.boat) {
+        var S = CY.exits.boat, fs2 = paintedSign(8, 4.6, function (cv) { drawWay(cv, 'boat'); });
+        bt = new Batch(); bt.add(chamferBox(8.4, 5, 0.3, 0.05), M(-4.2, -2.5, -0.16), '#d9dde0');
+        [-2.8, 2.4].forEach(function (x) { bt.add(chamferBox(0.4, 4.4, 0.4, 0.05), M(x, -4.6, -0.5), '#7b8288'); });
+        bt.add(chamferBox(8, 0.7, 2.8, 0.1), M(-4, -4.95, -1.6), '#c8321f'); bt.add(chamferBox(7.6, 0.2, 2.4, 0.05), M(-3.8, -4.25, -1.4), '#e9e4da');
+        solidPart(fs2, bt); fs2.position.set(S.sign.x, 4.4, S.sign.z); fs2.rotation.y = S.sign.yaw; fs2.name = 'exit:boat';
+        S.buoys.forEach(function (b, i) {
+          var bb = new Batch(), col = i ? '#3a8f4b' : '#c8321f';
+          bb.add(cylY(16), M(0, 0.15, 0, 1.25, 0.9, 1.25), col); bb.add(cylY(16), M(0, 0.7, 0, 1.05, 0.25, 1.05), '#f7f4ea');
+          bb.add(frustY(12, 0.45), M(0, 1.9, 0, 0.8, 2.2, 0.8), col); bb.add(cylY(8), M(0, 3.3, 0, 0.12, 0.8, 0.12), '#3a3d42'); bb.add(sphere(10, 8), M(0, 3.9, 0, 0.42, 0.42, 0.42), '#ffe9a8');
+          var o = new THREE.Group(); solidPart(o, bb); o.position.set(b.x, 0, b.z); o.name = 'buoy'; signs.add(o); extraSigns.push(o);
+        });
+      }
+    }
     function pieceHash(arr) {
       var h = 2166136261 >>> 0;
       function mix(v) { h ^= (v | 0) & 0xffff; h = Math.imul(h, 16777619) >>> 0; }
@@ -2397,7 +2544,7 @@ window.BF = window.BF || {};
     }
     function entries(st) {
       var C = core(), list = [];
-      try { list = C && C.cityPieces ? C.cityPieces(st) || [] : []; } catch (e) { list = []; }
+      try { list = C && C.cityPieces ? C.cityPieces(st, CY) || [] : []; } catch (e) { list = []; }
       var by = {};
       list.forEach(function (e) { if (e && e.plot) by[e.plot.id] = e; });
       return by;
@@ -2437,7 +2584,7 @@ window.BF = window.BF || {};
         var bb = buildingFor(p.set);
         if (bb && bb.info && bb.board && !cur.board) { cur.board = makeInfoBoard(p, bb); signs.add(cur.board); boards.push({ id: p.id, building: bb, x: (bb.board.city ? 0 : p.x) + bb.board.x, z: (bb.board.city ? 0 : p.z) + bb.board.z }); }
         // signpost while the plot has no bricks; a real place has its information board instead
-        var wantSign = !pcs.length && !(bb && bb.info && bb.board);
+        var wantSign = !pcs.length && !p.plain && !(bb && bb.info && bb.board);   // version 15: a plain plate has no sign
         if (wantSign && !cur.sign) { cur.sign = makeSign(p); signs.add(cur.sign); }
         if (!wantSign && cur.sign) { disposeSign(cur.sign); cur.sign = null; }
       });
@@ -2450,7 +2597,7 @@ window.BF = window.BF || {};
        pitch and bob) > the bricks (buildWorld, built once, moved as a whole). walk.js drives it through handle.vehicle(id). */
     var vehicles = {}, SEA_Y = -0.16;
     function vehicleSync(st) {
-      var C = core(); if (!C || !C.vehicleParts || !C.BUILDINGS) return false;
+      var C = core(); if (!C || !C.vehicleParts || !C.BUILDINGS || CY !== C.CITY) return false;   // version 15: vehicles only in Home Town
       var changed = false;
       C.BUILDINGS.forEach(function (b) {
         if (!b.vehicle) return;
@@ -2518,7 +2665,7 @@ window.BF = window.BF || {};
       cur.pose = { x: x, z: z, yaw: yaw, u: u || 0, w: w || 0, steer: steer || 0 };
       var y = SEA_Y;
       if (cur.b.vehicle.type === 'car') {   // version 11: a car stands on the ground there (the grass is drawn a little lower than a street)
-        var gd = cityGround(x, z), want = (gd.top || 0) * ly + (gd.drop || 0);
+        var gd = cityGround(x, z, CY), want = (gd.top || 0) * ly + (gd.drop || 0);
         if (cur.dropY === null || cur.dropY === undefined || Math.abs(want - cur.dropY) > 1) cur.dropY = want;
         cur.dropWant = want; y = cur.dropY;
       }
@@ -2557,7 +2704,6 @@ window.BF = window.BF || {};
     }
     function clampV(v, a, b) { return v < a ? a : v > b ? b : v; }
     // the wake: soft foam puffs on the water behind the stern and beside the bow, spreading and fading (one instanced mesh)
-    var foamTex = null;
     function makeWake() {
       if (!foamTex) {
         foamTex = canvasTex(64, 64, function (cx, W) {
@@ -2625,11 +2771,11 @@ window.BF = window.BF || {};
       var tx = new THREE.CanvasTexture(cv); tx.anisotropy = 8;
       infoBoardDraw(cv, b, null); tx.needsUpdate = true;
       grp.userData.redraw = function () { infoBoardDraw(cv, b, grp.userData.img || null); tx.needsUpdate = true; };
-      if (b.info.photo) { var im = new Image(); im.onload = function () { grp.userData.img = im; infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
+      if (b.info.photo) { var im = new Image(); im.onload = function () { if (gone) return; grp.userData.img = im; infoBoardDraw(cv, b, im); tx.needsUpdate = true; }; im.src = b.info.photo; }
       var face = new THREE.Mesh(new THREE.PlaneGeometry(8.0, 5.0), new THREE.MeshBasicMaterial({ map: tx }));
       face.position.set(0, 4.0, -0.08); grp.add(face);
       var bx = (b.board.city ? 0 : p.x) + b.board.x, bz = (b.board.city ? 0 : p.z) + b.board.z;
-      if (b.board.city) { h = 0; try { var gg = cityGround(bx, bz); h = (gg.top || 0) * ly + (gg.drop || 0); } catch (e) { h = 0; } }
+      if (b.board.city) { h = 0; try { var gg = cityGround(bx, bz, CY); h = (gg.top || 0) * ly + (gg.drop || 0); } catch (e) { h = 0; } }
       grp.position.set(bx, h, bz); grp.rotation.y = b.board.yaw || 0;
       grp.userData.tex = tx; grp.name = 'board:' + p.id;
       return grp;
@@ -2654,12 +2800,14 @@ window.BF = window.BF || {};
     // version 6: a language switch redraws the board faces and the signs
     function relabel() {
       for (var id in plots) { var c = plots[id]; [c.board, c.sign].forEach(function (o) { if (o && o.userData.redraw) o.userData.redraw(); }); }
+      extraSigns.forEach(function (o) { if (o.userData.redraw) o.userData.redraw(); });
     }
     function disposeSign(sg) {
       sg.traverse(function (o) { if (o.isMesh) { o.geometry.dispose(); if (o.material !== m.plastic) o.material.dispose(); } });
       if (sg.userData.tex) sg.userData.tex.dispose();
       if (sg.parent) sg.parent.remove(sg);
     }
+    makeWays();
     rebuild(state);
 
     // plate studs near the focus
@@ -2726,7 +2874,9 @@ window.BF = window.BF || {};
       }
     }
     function dispose() {
-      for (var id in plots) { if (plots[id].hands) plots[id].hands.dispose(); if (plots[id].world) plots[id].world.dispose(); if (plots[id].sign) disposeSign(plots[id].sign); }
+      gone = true;   // version 15: everything the map owns goes, the boards with their textures too
+      for (var id in plots) { if (plots[id].hands) plots[id].hands.dispose(); if (plots[id].world) plots[id].world.dispose(); if (plots[id].sign) disposeSign(plots[id].sign); if (plots[id].board) disposeSign(plots[id].board); }
+      extraSigns.forEach(disposeSign);
       for (var vid in vehicles) disposeVehicle(vehicles[vid]);
       pools.forEach(function (q) { if (q) q.dispose(); });
       own.forEach(function (o) { try { o.dispose(); } catch (e) {} });
@@ -2740,7 +2890,7 @@ window.BF = window.BF || {};
     }
     var buildMs = ((window.performance && performance.now()) || Date.now()) - t0;
     update(0, { night: envNight(undefined), focus: CY.spawn || { x: 0, z: 0 } });
-    return { group: root, update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs, vehicle: vehicleApi,
+    return { group: root, map: CY.id || 'home', update: update, rebuild: rebuild, relabel: relabel, dispose: dispose, stats: stats, buildMs: buildMs, vehicle: vehicleApi,
       bounds: { x0: g.x0, z0: g.z0, x1: g.x1, z1: g.z1 }, lamps: lamps, boards: boards, trees: treeLog };
   }
 
@@ -3036,29 +3186,31 @@ window.BF = window.BF || {};
      again; it is redrawn (in place) only when some set's pieces or the day/night setting changed. */
   var cpic = { city: null, byKey: {} };
   // does any set of the city have a clock dial in its place (so its picture changes with the time)?
-  function clockShown(state) {
+  function clockShown(state, city) {
     var C = core(); if (!C || !C.clockDials || !C.cityPieces) return false;
-    try { return C.cityPieces(state).some(function (e) { return e.building.clock && C.clockDials(e.building, e.pieces).length > 0; }); } catch (e) { return false; }
+    try { return C.cityPieces(state, cityDef(city)).some(function (e) { return e.building.clock && C.clockDials(e.building, e.pieces).length > 0; }); } catch (e) { return false; }
   }
-  function cityPicture(state, w, h) {
+  function cityPicture(state, w, h, city) {
     w = Math.max(16, w | 0 || 640); h = Math.max(16, h | 0 || 400);
-    var CY = cityDef(), sizeKey = w + 'x' + h;
+    var CY = cityDef(city), mapId = CY && CY.id || 'home', sizeKey = mapId + ':' + w + 'x' + h;   // version 15: one picture per map and size
     var entry = cpic.byKey[sizeKey];
     if (!entry) { var cv = document.createElement('canvas'); cv.width = w; cv.height = h; entry = cpic.byKey[sizeKey] = { cv: cv, sig: null }; }
     var C = core(), sig = '';
-    try { (C && C.cityPieces ? C.cityPieces(state) || [] : []).forEach(function (e) { sig += (e.plot && e.plot.id) + ':' + picHash(e.pieces || [], []) + ';'; }); } catch (er) { sig = 'x'; }
+    try { (C && C.cityPieces ? C.cityPieces(state, CY) || [] : []).forEach(function (e) { sig += (e.plot && e.plot.id) + ':' + picHash(e.pieces || [], []) + ';'; }); } catch (er) { sig = 'x'; }
     var night = !!(state && state.day === false);
     sig += night ? 'n' : 'd';
     sig += langNow();
-    try { sig += JSON.stringify(state && state.vehicles || null); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere
-    if (clockShown(state)) { var ct = clockNow(); sig += 'c' + ct.h + ':' + ct.m; }   // version 13: a placed clock dial shows the time
+    if (mapId === 'home') try { sig += JSON.stringify(state && state.vehicles || null); } catch (er) { sig += 'v'; }   // version 10: a boat moored elsewhere
+    if (clockShown(state, CY)) { var ct = clockNow(); sig += 'c' + ct.h + ':' + ct.m; }   // version 13: a placed clock dial shows the time
     if (entry.sig === sig) return entry.cv;
     var rig = modelRig(), ctx = entry.cv.getContext('2d');
     if (!CY || !rig.ok) {
       ctx.fillStyle = '#7fb069'; ctx.fillRect(0, 0, w, h); entry.sig = sig; return entry.cv;
     }
+    if (cpic.city && cpic.map !== mapId) { cpic.scene.remove(cpic.city.group); cpic.city.dispose(); cpic.city = null; }   // only one map is kept built
     if (!cpic.city) {
-      cpic.city = makeCity(state, { shadows: false, lights: false, nearStuds: false });
+      cpic.city = makeCity(state, { shadows: false, lights: false, nearStuds: false, city: CY });
+      cpic.map = mapId;
       cpic.scene = new THREE.Scene();
       cpic.scene.add(cpic.city.group);
       cpic.hemi = new THREE.HemisphereLight(0xeaf4ff, 0x6a8a52, 0.7); cpic.scene.add(cpic.hemi);
@@ -3069,7 +3221,7 @@ window.BF = window.BF || {};
     if (cpic.lang !== langNow()) { cpic.city.relabel(); cpic.lang = langNow(); }
     // frame the plots and roads (not the whole sea), seen from the south, high up, looking down at about 55 degrees
     var bx0 = 1e9, bz0 = 1e9, bx1 = -1e9, bz1 = -1e9;
-    [].concat(CY.plots || [], CY.road || []).forEach(function (r) { bx0 = Math.min(bx0, r.x); bz0 = Math.min(bz0, r.z); bx1 = Math.max(bx1, r.x + r.w); bz1 = Math.max(bz1, r.z + r.d); });
+    [].concat(CY.plots || [], CY.road || [], CY.lawn || []).forEach(function (r) { bx0 = Math.min(bx0, r.x); bz0 = Math.min(bz0, r.z); bx1 = Math.max(bx1, r.x + r.w); bz1 = Math.max(bz1, r.z + r.d); });
     bx0 -= 6; bz0 -= 6; bx1 += 6; bz1 += 6;
     var cx = (bx0 + bx1) / 2, cz = (bz0 + bz1) / 2, cam = cpic.cam;
     cam.aspect = w / h;
@@ -3098,7 +3250,7 @@ window.BF = window.BF || {};
     infoPicture: infoPicture,
     buildWorld: buildWorld, makePiece: makePiece, drawIcon: drawIcon, makeGround: makeGround, makeSky: makeSky,
     setQuality: setQuality, quality: quality, modelPicture: modelPicture,
-    makeCity: makeCity, cityPicture: cityPicture, clockShown: clockShown, _clockAt: clockAt, leanOf: leanOf, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
+    makeCity: makeCity, cityPicture: cityPicture, clockShown: clockShown, mapIcon: mapIcon, _clockAt: clockAt, leanOf: leanOf, cityGround: cityGround, plotRaise: plotRaise, _cityTop: cityTop, _cityWet: cityWet,
     _autoDown: _autoDown, _cellsOf: cellsOf, _colorHex: colorHex, _studGeometry: studGeometry, _chamferBox: chamferBox, _mats: mats, _gateInfo: gateInfo
   };
 })();

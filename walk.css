@@ -84,6 +84,30 @@
 .bw-lang[aria-pressed="true"] { background: var(--ink, #1d2430); color: #fff; }
 html[lang="tr"] .bw-btn, html[lang="tr"] .bw-hint b, html[lang="tr"] .bw-place, html[lang="tr"] .bw-tx h2 { font-weight: 800; }
 
+/* version 15: "Where to?" (the card), its map buttons, and the dark crossing with one line */
+.mapicon { display: block; width: 100%; height: auto; border-radius: 4px; box-shadow: 0 0 0 1px rgba(29, 36, 48, .25); }
+.bw-trip[hidden], .bw-fadeout[hidden] { display: none; }
+.bw-tripcard { position: relative; width: min(620px, 100%); max-height: 100%; overflow: auto; background: #fbf6e8; color: #1d2430; border: 5px solid #4a2f1c; border-radius: 14px; padding: 20px; box-shadow: 0 16px 40px rgba(0,0,0,.4); }
+.bw-tripcard h2 { margin: 0 40px 14px 0; font: 600 32px/1.05 var(--display, 'Fredoka', sans-serif); }
+.bw-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.bw-map { display: flex; flex-direction: column; align-items: center; gap: 7px; min-height: 118px; padding: 12px 8px 9px; border: 3px solid #cfc8ba; border-radius: 12px; background: #fff; color: inherit; font: 700 15px/1.15 var(--body, 'Nunito', sans-serif); cursor: pointer; text-align: center; }
+.bw-map .mapicon { width: 84px; flex: none; }
+.bw-map b { font: 600 18px/1.12 var(--display, 'Fredoka', sans-serif); overflow-wrap: anywhere; }
+.bw-map small { font-size: 13px; font-weight: 800; color: #6b6253; }
+.bw-map:hover:not(:disabled) { border-color: var(--green, #3a8f4b); }
+.bw-map:focus-visible, .bw-tripcard .bw-btn:focus-visible { outline: 4px solid var(--blue, #2a66b8); outline-offset: 2px; }
+.bw-map:disabled { cursor: default; background: #efe8d8; }
+.bw-map:disabled .mapicon { opacity: .5; }
+.bw-map.bw-here { border-color: var(--yellow, #f2c230); }
+.bw-map.bw-here .mapicon { opacity: 1; }
+.bw-tripclose { display: block; margin: 14px auto 0; min-width: 130px; min-height: 44px; }
+.bw-trip .bw-x { width: 44px; height: 44px; }
+.bw-fadeout { position: absolute; inset: 0; z-index: 60; background: #10151f; color: #fff; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+.bw-fadeout p { margin: 0; font: 600 34px/1.25 var(--display, 'Fredoka', sans-serif); }
+html[lang="tr"] .bw-tripcard h2, html[lang="tr"] .bw-map b, html[lang="tr"] .bw-fadeout p { font-weight: 800; }
+@media (max-width: 520px) { .bw-tripcard { padding: 14px; } .bw-maps { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .bw-map { min-height: 92px; padding: 9px 5px 7px; } .bw-map .mapicon { width: 60px; } .bw-map b { font-size: 16px; } .bw-fadeout p { font-size: 25px; } }
+@media (max-height: 460px) { .bw-tripcard { padding: 10px 14px; } .bw-tripcard h2 { font-size: 24px; line-height: 38px; margin-bottom: 12px; } .bw-map { min-height: 74px; padding: 7px 5px; gap: 4px; } .bw-map .mapicon { width: 48px; } .bw-map b { font-size: 15px; } .bw-tripclose { display: none; } }
+
 /* version 12: photo mode (photo.js; the bar's look is in style.css). The Photo button sits with the other small buttons; in photo mode
    everything but the 3D view and the photo layer goes away. */
 .bw-photobtn { display: inline-flex; align-items: center; gap: 7px; }

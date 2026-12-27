@@ -198,7 +198,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'start.k1': '<b>Booklet:</b> the arrows (or <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) turn the pages; click a step to work on it. "Chapters" opens the list of chapters. Click a castle picture to see it large.',
     'start.k2': '<b>Building:</b> drag to turn the view, wheel or pinch to zoom, middle-drag or two fingers to slide. <kbd>R</kbd> turns the brick in your hand, <kbd>F</kbd> flips it, the arrow keys slide it one stud (on a touch screen, small arrows slide the brick you just placed), <kbd>E</kbd> removes bricks (right-click also removes), <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes. Hold <kbd>Alt</kbd> and click a brick to take another of the same from the box.',
     'start.k3': '<b>Wrong brick?</b> That is allowed. "Compare with the guide" shows what differs.',
-    'start.k4': '<b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings.',
+    'start.k4': '<b>Your city:</b> "City" at the top left goes back to all your sets. "Walk in the city" and "Walk inside" let you walk among your buildings. The country buttons over the picture show the other maps; from Home Town your finished car and boat can take you there too.',
     'start.start': 'Start building',
     'start.build': 'Build the {name}',
     'start.back': 'Back to building',
@@ -283,6 +283,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.failed': 'The picture could not be made on this device.',
     'photo.opened': 'The picture opened in a new tab: press and hold it to save it.',
     'photo.longPress': 'Press and hold the picture to save it.',
+    // ---- version 15: six maps, travelling between them
+    'home.maps': 'Countries', 'travel.title': 'Where to?', 'travel.go': 'Travel', 'travel.here': 'You are here', 'travel.noSea': 'No sea route',
+    'travel.arrow': '{from} → {to}',
     // ---- the city (render.js)
     'city.soon': 'Coming soon',
     'board.more': 'E · Read more'
@@ -468,7 +471,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'start.k1': '<b>Kılavuz:</b> oklar (ya da <kbd>Page Up</kbd> / <kbd>Page Down</kbd>) sayfaları çevirir; üzerinde çalışmak için bir adıma tıkla. “Bölümler” bölüm listesini açar. Büyük görmek için bir bina resmine tıkla.',
     'start.k2': '<b>Kurma:</b> görünümü çevirmek için sürükle; yakınlaştırmak için tekerleği çevir ya da iki parmağınla sıkıştır; kaydırmak için orta tuşla ya da iki parmakla sürükle. <kbd>R</kbd> elindeki tuğlayı çevirir, <kbd>F</kbd> ters çevirir, ok tuşları onu bir birim kaydırır (dokunmatik ekranda küçük oklar az önce koyduğun tuğlayı kaydırır), <kbd>E</kbd> tuğla kaldırır (sağ tık da kaldırır), <kbd>Ctrl</kbd>+<kbd>Z</kbd> geri alır. <kbd>Alt</kbd> tuşunu basılı tutup bir tuğlaya tıklarsan kutudan aynısından bir tane daha alırsın.',
     'start.k3': '<b>Yanlış tuğla mı?</b> Sorun değil. “Kılavuzla karşılaştır” neyin farklı olduğunu gösterir.',
-    'start.k4': '<b>Şehrin:</b> sol üstteki “Şehir” seni tüm setlerine geri götürür. “Şehirde gez” ve “İçinde gez” ile binalarının arasında dolaşabilirsin.',
+    'start.k4': '<b>Şehrin:</b> sol üstteki “Şehir” seni tüm setlerine geri götürür. “Şehirde gez” ve “İçinde gez” ile binalarının arasında dolaşabilirsin. Resmin üstündeki ülke düğmeleri öbür haritaları gösterir; bitirdiğin araba ve tekneyle Başlangıç Kasabası’ndan oralara gidebilirsin de.',
     'start.start': 'Kurmaya başla',
     'start.build': '{name} kur',
     'start.back': 'Kurmaya dön',
@@ -549,6 +552,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     'photo.failed': 'Resim bu cihazda oluşturulamadı.',
     'photo.opened': 'Resim yeni bir sekmede açıldı: kaydetmek için üzerine basılı tut.',
     'photo.longPress': 'Kaydetmek için resme basılı tut.',
+    // ---- version 15: six maps, travelling between them
+    'home.maps': 'Ülkeler', 'travel.title': 'Nereye?', 'travel.go': 'Yolculuk', 'travel.here': 'Buradasın', 'travel.noSea': 'Deniz yolu yok',
+    'travel.arrow': '{from} → {to}',
     'city.soon': 'Yakında',
     'board.more': 'E · Devamını oku'
   };

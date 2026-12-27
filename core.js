@@ -3308,12 +3308,12 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
 
   /* ---------------- state (version 2) ----------------
-     { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city:{x,y,z,yaw}|null }
+     { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city: map id, left, vehicles }
      A version 1 state (top-level building, step, pieces, cam) is moved into sets[its building] with every brick. */
   function emptySet() { return { step: 0, page: 0, pieces: [], cam: null, done: false }; }
   function defaultState() {
     var sets = {}; BUILDINGS.forEach(function (b) { sets[b.id] = emptySet(); });
-    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: null, vehicles: defaultVehicles() };
+    return { v: 2, current: 'gatehouse', sets: sets, seenStart: false, sound: true, gfx: 'auto', day: true, city: 'home', vehicles: defaultVehicles(), left: null };
   }
   function cleanPieces(arr) {
     var out = []; if (!Array.isArray(arr)) return out;
@@ -3355,12 +3355,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     extras(q, o, SET_KNOWN, 2000);
     return o;
   }
-  function cleanCity(c) {
-    if (!c || typeof c !== 'object') return null;
-    var v = [num(c.x, NaN), num(c.y, NaN), num(c.z, NaN), num(c.yaw, NaN)];
-    if (!v.every(isFinite)) return null;
-    return { x: clamp(v[0], -50, CITY.size.w + 50), y: clamp(v[1], 0, GY), z: clamp(v[2], -50, CITY.size.d + 50), yaw: v[3] % (2 * Math.PI) };
-  }
+  /* version 15: state.city is the id of the selected map (before, it was the last walking position { x, y, z, yaw }: dropped, a walk starts at
+     the map's spawn). state.left: the vehicle the player left Home Town in ('car' | 'boat'), null when he came on foot. */
+  function cleanCity(c) { return typeof c === 'string' && cityById(c) ? c : 'home'; }
   /* version 10: where each vehicle is: { [building id]: { x, z, yaw, dock (a landing id or null), aboard } } (studs, walk.js yaw).
      An old save gets every vehicle at its home landing (the boat at the boatyard's pier). */
   function homeOf(b) {
@@ -3375,6 +3372,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     }
     var L = homeOf(b); return L ? { x: L.berth.x, z: L.berth.z, yaw: L.berth.yaw, dock: L.id, aboard: false } : { x: 0, z: 0, yaw: 0, dock: null, aboard: false };
   }
+  // version 15: may a car stand here at all? No part of it off the map, in the sea or on a plot (the causeway to Kiz Kulesi is sea now)
+  function carPlace(v, pose) {
+    return v.outline.every(function (o) {
+      var q = vehiclePoint(v, pose, o[0], o[1]);
+      function inside(r) { return q[0] >= r.x && q[0] < r.x + r.w && q[1] >= r.z && q[1] < r.z + r.d; }
+      return q[0] >= 0 && q[1] >= 0 && q[0] < CITY.size.w && q[1] < CITY.size.d && !CITY.water.some(inside) && !CITY.plots.some(inside);
+    });
+  }
   function defaultVehicles() { var o = {}; BUILDINGS.forEach(function (b) { if (b.vehicle) o[b.id] = vehicleHome(b); }); return o; }
   function cleanVehicles(v) {
     var o = defaultVehicles();
@@ -3383,14 +3388,15 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       var q = v[id]; if (!q || typeof q !== 'object') return;
       var x = num(q.x, NaN), z = num(q.z, NaN), yaw = num(q.yaw, NaN), sea = CITY.sea, b = buildingById(id), car = b && b.vehicle.type === 'car';
       if (!isFinite(x) || !isFinite(z) || !isFinite(yaw)) return;
-      if (car) { if (x < 0 || z < 0 || x > CITY.size.w || z > CITY.size.d) return; }   // version 11: a car stays in the city (walk.js checks the ground)
+      if (car) { if (!carPlace(b.vehicle, { x: x, z: z, yaw: yaw })) return; }   // version 11: a car stays in the city (walk.js checks the ground again, with the trees)
       else if (x < sea.x || z < sea.z || x > sea.x + sea.w || z > sea.z + sea.d) return;
       var dock = typeof q.dock === 'string' && (CITY.landings || []).some(function (l) { return l.id === q.dock; }) ? q.dock : null;
+      if (!car && !dock && q.aboard !== true) return;   // version 15: moored at a landing that left the map (Kiz Kulesi's, Belém Tower's): back to its pier
       o[id] = { x: x, z: z, yaw: yaw % (2 * Math.PI), dock: car ? null : dock, aboard: q.aboard === true };
     });
     return o;
   }
-  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1, vehicles: 1 };
+  var KNOWN = { v: 1, current: 1, sets: 1, seenStart: 1, sound: 1, gfx: 1, day: 1, city: 1, building: 1, step: 1, pieces: 1, cam: 1, page: 1, lang: 1, vehicles: 1, left: 1 };
   function validId(id) { return typeof id === 'string' && id.length > 0 && id.length <= 40 && /^[A-Za-z0-9_-]+$/.test(id); }
   function sanitize(s) {
     var d = defaultState();
@@ -3417,6 +3423,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     o.city = cleanCity(s.city);
     if (s.lang === 'tr' || s.lang === 'en') o.lang = s.lang;   // version 6: the player's language (absent: the game follows the browser)
     o.vehicles = cleanVehicles(s.vehicles);   // version 10: where each vehicle is (an old save: at its home landing)
+    o.left = s.left === 'car' || s.left === 'boat' ? s.left : null;   // version 15
     extras(s, o, KNOWN, 8000);
     return o;
   }
@@ -3435,11 +3442,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   }
 
   /* ---------------- the city (version 3) ----------------
+     Version 15: this one big map is no longer walked. It is kept as the source of Home Town (below: the same streets, sea and plots, less
+     what moved to the country maps) and as the map from which render.js places Home Town's trees and lamp posts, so that they stay
+     where they were. The six maps are CITIES, further down.
      City studs: x east, z south, 320 x 232. A main street runs west to east (z 124..131) with three plots north of it; a cross street at the east
      end leads to a south street (z 204..211) with two more plots north of it, the second on a hill (6 layers up). East of x = 248 is the sea,
      with Kiz Kulesi's islet (x 264..311, z 76..123) joined to the main street by a causeway (the street's last 44 studs, over the water).
      Every plot's gate faces +Z (south) toward its street; plot.gate = { x, z } is where its short path meets the plot edge (city studs). */
-  var CITY = (function () {
+  var TOWN14 = (function () {
     function plot(id, set, name, x, z, w, d, gx, extra) {
       var p = { id: id, set: set, name: name, x: x, z: z, w: w, d: d, yaw: 0, y: 0, gate: { x: x + gx, z: z + d } };
       for (var k in extra) p[k] = extra[k];
@@ -3521,6 +3531,119 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       parking: [{ id: 'garage', plot: 'garage', x: 204, z: 116, yaw: Math.PI }]
     };
   })();
+  /* ---------------- version 15: six maps, one per country ----------------
+     Each map has the fields the one city had (size, road, plots, spawn, water, hills, islets, landings, waterWall) and:
+     id, name (tr: Turkish), gate (countries: the arch on the street at the map's entrance; { x, z } its middle, at: { x, z, yaw } where a
+     traveller arrives), benches, seaRoute: whether a boat can get there, stubs (the street going on past the map's edge: drawn only), and plots with
+     `plain: true`: empty, bordered plates for sets to come, each with its path. A set keeps its plate, its path to the door and its board
+     exactly as they lay round it in the big city; only the whole group moved (country()). Only Home Town has vehicles. */
+  function r4(x, z, w, d, extra) { var r = { x: x, z: z, w: w, d: d }; for (var k in extra) r[k] = extra[k]; return r; }
+  function old14(id) { for (var i = 0; i < TOWN14.plots.length; i++) if (TOWN14.plots[i].id === id) return TOWN14.plots[i]; return null; }
+  var HOME = (function () {
+    var KEEP = { gatehouse: 1, castle: 1, boatyard: 1, garage: 1 }, T = TOWN14;
+    var town = {
+      id: 'home', name: 'Home Town', seaRoute: true, sea: T.sea,
+      size: T.size, spawn: T.spawn, waterWall: T.waterWall,
+      plots: T.plots.filter(function (p) { return KEEP[p.id]; }),
+      // the streets, and the paths of the four plots that stay; the causeway (T.road[1]) went with Kiz Kulesi
+      road: T.road.filter(function (r, i) { return r.plot ? KEEP[r.plot] : i !== 1; }),
+      // open sea all the way from the shore; only the pier is cut out of it
+      water: [r4(248, 0, 72, 138), r4(268, 138, 52, 4), r4(248, 142, 72, 90)],
+      hills: [], islets: [],
+      landings: T.landings.filter(function (l) { return l.id === 'city'; }),
+      parking: T.parking,
+      /* where the fortress hill was: one flat, empty lawn with a stone edge, kept free of trees, lamp posts and streets
+         (reserved for a "free building" plot in a later version; it is not a plot yet) */
+      lawn: r4(72, 140, 80, 56),
+      // nothing new grows where Belém Tower's path ran: the car's grass route of version 11 passes there
+      bare: r4(214, 166, 34, 16),
+      stubs: [r4(-12, 124, 12, 8)],
+      /* the ways out of town, for the two vehicles. zone: the vehicle's centre in it opens the "Where to?" card; back: where the vehicle
+         stands when it comes back (and after "Close"), turned toward the town; sign: the road sign / the floating sign.
+         The road one is the west end of the main street; the sea one lies in the north-east, clear of every route of versions 10 and 11. */
+      exits: {
+        car: { zone: r4(0, 124, 13, 8), back: { x: 22, z: 128, yaw: -Math.PI / 2 }, sign: { x: 3, z: 118.4, yaw: Math.PI / 2 } },
+        boat: { zone: r4(304, 62, 22, 16), back: { x: 291, z: 80, yaw: Math.atan2(291 - 268, 80 - 140) }, sign: { x: 311, z: 52.5, yaw: -Math.PI / 2 },
+          buoys: [{ x: 311, z: 59 }, { x: 311, z: 81 }] }
+      }
+    };
+    return town;
+  })();
+  // what stands in the water at the sea exit (the buoys, the sign's raft): the boat goes round it
+  HOME.floats = HOME.exits.boat.buoys.map(function (b) { return r4(b.x - 1, b.z - 1, 2, 2); }).concat([r4(HOME.exits.boat.sign.x - 1, Math.floor(HOME.exits.boat.sign.z) - 4, 3, 9)]);
+  Object.defineProperty(HOME, 'before', { value: TOWN14 });   // the big city its trees and lamp posts were placed in (render.js)
+  function country(o) {
+    var c = { id: o.id, name: o.name, seaRoute: !!o.seaRoute, size: { w: o.size[0], d: o.size[1] }, spawn: o.spawn, waterWall: TOWN14.waterWall, plots: [], road: o.streets.slice(), water: o.water || [], hills: [], islets: o.islets || [], landings: o.landings || [], stubs: [] };
+    (o.sets || []).forEach(function (q) {
+      var was = old14(q[0]), p = {}, k; for (k in was) if (k !== 'added' && k !== 'was') p[k] = was[k];
+      var dx = q[1] - was.x, dz = q[2] - was.z;
+      p.x = q[1]; p.z = q[2]; p.gate = {}; for (k in was.gate) p.gate[k] = was.gate[k]; p.gate.x += dx; p.gate.z += dz;
+      c.plots.push(p);
+      // its own paths and bridge, where they were round it
+      TOWN14.road.forEach(function (r) { if (r.plot === p.id) { var n = r4(r.x + dx, r.z + dz, r.w, r.d, { plot: p.id }); if (r.bridge) n.bridge = true; c.road.push(n); } });
+    });
+    (o.empty || []).forEach(function (q, i) {   // [x, z, w, d, length of the path south to its street]
+      var id = o.id + '-empty' + (i + 1), p = { id: id, set: null, name: 'Empty plot', x: q[0], z: q[1], w: q[2], d: q[3], yaw: 0, y: 0, gate: { x: q[0] + q[2] / 2, z: q[1] + q[3] }, plain: true };
+      c.plots.push(p); c.road.push(r4(p.gate.x - 3, p.gate.z, 6, q[4], { plot: id }));
+    });
+    var st = o.streets[0];   // the gate stands near the west end of the main street
+    c.gate = { x: 5, z: st.z + st.d / 2, w: st.d, at: { x: 8.5, y: 0, z: st.z + st.d / 2, yaw: -Math.PI / 2 } };
+    c.stubs.push(r4(-12, st.z, 12, st.d));
+    // benches beside the two streets, half way between the lamp posts (render.js: every 30 studs from the 12th), looking at the street
+    c.benches = [];
+    o.streets.forEach(function (r) {
+      if (r.w < 60) return;
+      for (var i = 0; 27 + i * 30 < r.w - 4; i++) {
+        var north = i % 2 === 1, b = r4(r.x + 25 + i * 30, north ? r.z - 3 : r.z + r.d + 1.4, 4, 1.6, { yaw: north ? 0 : Math.PI });
+        var near = function (q, m) { return b.x < q.x + q.w + m && q.x - m < b.x + b.w && b.z < q.z + q.d + m && q.z - m < b.z + b.d; };
+        var brd = o.sets.some(function (q) { var was = old14(q[0]), bd = buildingById(was.set).board; return near(r4(bd.x + q[1] - was.x - 5, bd.z + q[2] - was.z - 2, 10, 4), 1.5); });
+        if (!brd && !c.plots.some(function (q) { return near(q, 1.5); }) && !c.road.some(function (q) { return near(q, q === r ? 0 : 1.5); }) && !c.water.some(function (q) { return near(q, 2); })) c.benches.push(b);
+      }
+    });
+    return c;
+  }
+  var CITIES = [HOME,
+    // Galata Kulesi by the street, Kiz Kulesi on its islet at the end of the causeway: the big city's neighbourhood moved by (-144, -40)
+    country({ id: 'tr', name: 'Türkiye', seaRoute: true, size: [176, 168], spawn: { x: 64, y: 0, z: 90, yaw: 0.8 },
+      streets: [r4(0, 84, 104, 8), r4(104, 84, 44, 8), r4(49, 92, 8, 56), r4(0, 148, 104, 8)],
+      sets: [['plot3', 8, 40], ['kizkulesi', 124, 40]], empty: [[4, 100, 40, 40, 8], [62, 100, 40, 40, 8]],
+      water: [r4(104, 0, 72, 36), r4(104, 36, 16, 48), r4(168, 36, 8, 48), r4(148, 84, 28, 8), r4(104, 92, 72, 76)], islets: [r4(120, 36, 48, 48)],
+      landings: [{ id: 'kizkulesi', plot: 'kizkulesi', steps: r4(165, 56, 3, 8, { side: 'east' }) }] }),
+    // Belém Tower on its rock by the shore, its path and footbridge in line with the main street: moved by (-144, -91)
+    country({ id: 'pt', name: 'Portugal', seaRoute: true, size: [176, 168], spawn: { x: 50, y: 0, z: 87, yaw: -1.45 },
+      streets: [r4(0, 83, 72, 8), r4(49, 91, 8, 57), r4(0, 148, 104, 8)],
+      sets: [['belem', 120, 69]], empty: [[4, 34, 40, 40, 9], [4, 100, 40, 40, 8], [62, 100, 40, 40, 8]],
+      water: [r4(104, 0, 72, 67), r4(104, 67, 14, 18), r4(104, 89, 14, 14), r4(162, 67, 14, 36), r4(104, 103, 72, 65)], islets: [r4(118, 67, 44, 36)],
+      landings: [{ id: 'belem', plot: 'belem', steps: r4(160, 81, 2, 8, { side: 'east' }) }] }),
+    // the windmill north of the street; a canal from edge to edge, crossed by a footbridge
+    country({ id: 'nl', name: 'Netherlands', seaRoute: true, size: [168, 168], spawn: { x: 64, y: 0, z: 70, yaw: 0.6 },
+      streets: [r4(0, 64, 168, 8), r4(80, 72, 8, 12), r4(81, 84, 6, 12, { bridge: true }), r4(80, 96, 8, 52), r4(0, 148, 168, 8)],
+      sets: [['plot4', 16, 8]], empty: [[108, 16, 40, 40, 8], [20, 100, 40, 40, 8], [108, 100, 40, 40, 8]],
+      water: [r4(0, 84, 81, 12), r4(87, 84, 81, 12)] }),
+    // the Leaning Tower in the middle of the north side; no water
+    country({ id: 'it', name: 'Italy', seaRoute: false, size: [152, 152], spawn: { x: 90, y: 0, z: 81, yaw: 0.6 },
+      streets: [r4(0, 76, 152, 8), r4(84, 84, 8, 52), r4(0, 136, 152, 8)],
+      sets: [['pisa', 52, 36]], empty: [[4, 28, 40, 40, 8], [100, 28, 40, 40, 8], [28, 88, 40, 40, 8]] }),
+    // Big Ben between the street and the river that runs along the north edge
+    country({ id: 'en', name: 'England', seaRoute: true, size: [160, 152], spawn: { x: 64, y: 0, z: 77, yaw: -0.68 },
+      streets: [r4(0, 72, 160, 8), r4(84, 80, 8, 52), r4(0, 132, 160, 8)],
+      sets: [['bigben', 84, 40]], empty: [[28, 28, 40, 40, 4], [108, 28, 40, 40, 4], [28, 84, 40, 40, 8]],
+      water: [r4(0, 4, 160, 18)] })
+  ];
+  /* BF.core.CITY points at Home Town: callers from before version 15 (film.html, the phone project) keep working and see that map. The
+     vehicles' ground and sea (seaField, driveField) are Home Town's too. */
+  var CITY = HOME;
+  function cityById(id) { for (var i = 0; i < CITIES.length; i++) if (CITIES[i].id === id) return CITIES[i]; return null; }
+  // the map a set stands on (its building.city)
+  function cityOf(setId) { for (var i = 0; i < CITIES.length; i++) for (var j = 0; j < CITIES[i].plots.length; j++) if (CITIES[i].plots[j].set === setId) return CITIES[i]; return null; }
+  // a map given as its id, the map itself, or nothing (Home Town)
+  function cityArg(c) { return typeof c === 'string' ? cityById(c) || HOME : c && c.plots ? c : HOME; }
+  BUILDINGS.forEach(function (b) {
+    var c = cityOf(b.id); b.city = c.id;
+    // a board that stands in the city keeps its place beside its plot (b.board is given in the studs of the big city)
+    if (b.board && b.board.city) { var was = null, now = null; TOWN14.plots.forEach(function (p) { if (p.set === b.id) was = p; }); c.plots.forEach(function (p) { if (p.set === b.id) now = p; });
+      b.board.x = Math.round((b.board.x + now.x - was.x) * 1000) / 1000; b.board.z = Math.round((b.board.z + now.z - was.z) * 1000) / 1000; }
+  });
   /* ---------------- Turkish (version 6) ----------------
      Every text of the game data has a Turkish form beside it in `obj.tr` (read through BF.i18n.d(obj, field)).
      `tr` is not enumerable, so the data still serialises exactly as before (the tests compare it with earlier versions). */
@@ -3855,10 +3978,14 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
   });
   var PLOT_TR = { 'Castle gatehouse': 'Kale kapısı', 'Small castle': 'Küçük kale', 'Galata Kulesi': 'Galata Kulesi', 'Kız Kulesi': 'Kız Kulesi',
     'Coming soon': 'Yakında', 'Fortress hill (coming later)': 'Kale tepesi (daha sonra gelecek)', 'Belém Tower': 'Belém Kulesi',
-    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj', 'Big Ben': 'Big Ben' };
-  CITY.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); });
+    'Kinderdijk windmill': 'Kinderdijk yel değirmeni', 'Leaning Tower of Pisa': 'Pisa Kulesi', 'Boatyard': 'Tersane', 'Garage': 'Garaj', 'Big Ben': 'Big Ben', 'Empty plot': 'Boş arsa' };
+  [TOWN14].concat(CITIES).forEach(function (c) { c.plots.forEach(function (p) { if (PLOT_TR[p.name]) setTr(p, { name: PLOT_TR[p.name] }); }); });
+  var CITY_TR = { home: 'Başlangıç Kasabası', tr: 'Türkiye', pt: 'Portekiz', nl: 'Hollanda', it: 'İtalya', en: 'İngiltere' };
+  CITIES.forEach(function (c) { setTr(c, { name: CITY_TR[c.id] }); });
 
-  function plotAt(x, z) {
+  // version 15: cityPieces, cityOccupancy and plotAt take the map (its id or the map; without one: Home Town)
+  function plotAt(x, z, city) {
+    var CITY = cityArg(city);
     for (var i = 0; i < CITY.plots.length; i++) { var p = CITY.plots[i]; if (x >= p.x && x < p.x + p.w && z >= p.z && z < p.z + p.d) return p; }
     return null;
   }
@@ -3870,8 +3997,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return [];
   }
   // [{ plot, building, pieces, ox, oy, oz }] for the plots whose set has at least one brick (piece coordinates + (ox, oy, oz) = city studs / layers)
-  function cityPieces(state) {
-    var out = [];
+  function cityPieces(state, city) {
+    var out = [], CITY = cityArg(city);
     CITY.plots.forEach(function (p) {
       if (!p.set) return;
       var b = buildingById(p.set), ps = plotPieces(state, p);
@@ -3880,8 +4007,8 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return out;
   }
   // collision over the whole city, built once per change of the sets' bricks and answered from typed arrays
-  var cityCache = null;
-  function cityKey(state) {
+  var cityCache = {};   // per map (version 15)
+  function cityKey(state, CITY) {
     return CITY.plots.map(function (p) {
       if (!p.set) return null;
       var ps = setPieces(state, p.set), last = ps[ps.length - 1];
@@ -3892,9 +4019,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     for (var i = 0; i < a.length; i++) { var x = a[i], y = b[i]; if (!x !== !y) return false; if (x && (x.ref !== y.ref || x.n !== y.n || x.last !== y.last)) return false; }
     return true;
   }
-  function cityOccupancy(state, force) {
-    var key = cityKey(state);
-    if (!force && cityCache && sameKey(cityCache.key, key)) return cityCache.api;
+  function cityOccupancy(state, force, city) {
+    var CITY = cityArg(city), key = cityKey(state, CITY), had = cityCache[CITY.id];
+    if (!force && had && sameKey(had.key, key)) return had.api;
     var W = CITY.size.w, D = CITY.size.d, WW = CITY.waterWall;
     var ground = new Int16Array(W * D), wet = new Uint8Array(W * D), plotIx = new Int8Array(W * D).fill(-1), top = new Int16Array(W * D).fill(-1);
     function fill(r, f) { for (var z = Math.max(0, r.z); z < Math.min(D, r.z + r.d); z++) for (var x = Math.max(0, r.x); x < Math.min(W, r.x + r.w); x++) f(x + W * z); }
@@ -3934,9 +4061,9 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
       top: function (x, z) { x = Math.floor(x); z = Math.floor(z); if (x < 0 || z < 0 || x >= W || z >= D) return -1; return top[x + W * z]; },
       water: function (x, z) { x = Math.floor(x); z = Math.floor(z); return x >= 0 && z >= 0 && x < W && z < D && wet[x + W * z] === 1; },
       ground: function (x, z) { x = Math.floor(x); z = Math.floor(z); return x >= 0 && z >= 0 && x < W && z < D ? ground[x + W * z] : 0; },
-      plotAt: plotAt
+      plotAt: function (x, z) { return plotAt(x, z, CITY); }
     };
-    cityCache = { key: key, api: api };
+    cityCache[CITY.id] = { key: key, api: api };
     return api;
   }
 
@@ -3985,6 +4112,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     var wet = new Uint8Array(W * D), f = new Float64Array(W * D), i, x, z;
     function water(cx, cz) {
       if (cx < SA.x) return false;
+      for (var f = 0; f < CITY.floats.length; f++) { var q = CITY.floats[f]; if (cx >= q.x && cx < q.x + q.w && cz >= q.z && cz < q.z + q.d) return false; }   // version 15: the buoys and the sign at the sea exit
       if (cx >= CITY.size.w || cz < 0 || cz >= CITY.size.d) return true;
       for (var k = 0; k < CITY.water.length; k++) { var r = CITY.water[k]; if (cx >= r.x && cx < r.x + r.w && cz >= r.z && cz < r.z + r.d) return true; }
       return false;
@@ -4125,9 +4253,11 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     return true;
   }
   // the information boards that stand in the city (city studs, their turn): drawn 9.2 studs wide (render.js makeInfoBoard)
-  function cityBoards() {
-    var out = [];
-    BUILDINGS.forEach(function (b) { var bd = b.board; if (bd && bd.city) out.push({ x: bd.x, z: bd.z, yaw: bd.yaw || 0, hw: 4.7, z0: -0.65, z1: 0.45 }); });
+  // version 15: of one map (Home Town has none; its highway sign stands there like a board)
+  function cityBoards(city) {
+    var out = [], c = cityArg(city), sg = c.exits && c.exits.car && c.exits.car.sign;
+    if (sg) out.push({ x: sg.x, z: sg.z, yaw: sg.yaw, hw: 4.7, z0: -0.65, z1: 0.45, exit: true });
+    BUILDINGS.forEach(function (b) { var bd = b.board; if (bd && bd.city && b.city === c.id) out.push({ x: bd.x, z: bd.z, yaw: bd.yaw || 0, hw: 4.7, z0: -0.65, z1: 0.45 }); });
     return out;
   }
   function inRect(r, x, z, m) { m = m || 0; return x >= r.x - m && x < r.x + r.w + m && z >= r.z - m && z < r.z + r.d + m; }
@@ -4318,7 +4448,7 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
     // version 2: the brick box
     partKey: partKey, inventory: inventory, remaining: remaining,
     // version 3: sets, state v2, the city
-    setState: setState, CITY: CITY, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt,
+    setState: setState, CITY: CITY, CITIES: CITIES, cityById: cityById, cityOf: cityOf, TOWN14: TOWN14, cityPieces: cityPieces, cityOccupancy: cityOccupancy, plotAt: plotAt,
     // version 4: the generator behind the Kiz Kulesi data (tests try layouts with it)
     _makeKizKulesi: makeKizKulesi,
     // version 5: curved pieces (render draws them from these specs)

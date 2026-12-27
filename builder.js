@@ -1,5 +1,6 @@
 /* Bricks World: the home screen (the city) and the building screen (Agent C): booklet, brick box, placing bricks, camera, start card, persistence.
-   Version 3: several sets. state = { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city }.
+   Version 3: several sets. state = { v:2, current, sets:{ [id]: { step, page, pieces, cam, done } }, seenStart, sound, gfx, day, city, left, vehicles }.
+   Version 15: state.city is the id of the selected map (BF.core.CITIES): the row of country buttons, the picture and the cards show that map.
    Everything on the building screen reads and writes the current set (`sub`); each set keeps its own undo history, brick in hand and pictures. */
 window.BF = window.BF || {};
 (function () {
@@ -269,7 +270,7 @@ window.BF = window.BF || {};
     if (!(s.sets && typeof s.sets === 'object' && !Array.isArray(s.sets))) {
       var g = { step: s.step | 0, page: 0, pieces: Array.isArray(s.pieces) ? s.pieces : [], cam: s.cam || null, done: false };
       s = { v: 2, current: 'gatehouse', sets: { gatehouse: g }, seenStart: !!s.seenStart, sound: s.sound !== false, gfx: s.gfx || 'auto', day: s.day !== false,
-        city: s.city && typeof s.city === 'object' ? s.city : null };
+        city: 'home' };
     }
     if (!buildingById(s.current)) s.current = buildings().length ? buildings()[0].id : 'gatehouse';
     buildings().forEach(function (b) { var q = subOf(s, b.id); q.pieces = q.pieces.filter(function (p) { return p && kind(p.k); }); });
@@ -283,7 +284,7 @@ window.BF = window.BF || {};
     var s = null;
     if (has(C, 'sanitize')) { try { s = C.sanitize(raw); } catch (e) { s = null; } }
     if (!s && has(C, 'defaultState')) { try { s = C.defaultState(); } catch (e) { s = null; } }
-    if (!s || typeof s !== 'object') s = { v: 2, current: 'gatehouse', sets: {}, seenStart: false, sound: true, gfx: 'auto', day: true, city: null };
+    if (!s || typeof s !== 'object') s = { v: 2, current: 'gatehouse', sets: {}, seenStart: false, sound: true, gfx: 'auto', day: true, city: 'home' };
     state = toV2(s);
     // version 6: the player's language, else the browser's (an old save has no lang)
     if (I) I.setLang(state.lang === 'tr' || state.lang === 'en' ? state.lang : I.browserLang(), true);
@@ -2511,7 +2512,7 @@ window.BF = window.BF || {};
     try { el.view.focus({ preventScroll: true }); } catch (e) {}
   }
   function goHome() {
-    if (screen === 'build') { stashSet(); hideHover(); closeLightbox(); closeChapters(); closeMenu(); }
+    if (screen === 'build') { stashSet(); hideHover(); closeLightbox(); closeChapters(); closeMenu(); var hm = C.cityOf && C.cityOf(curId); if (hm) state.city = hm.id; }   // version 15: the map this set stands on
     showScreen('home');
     renderHome();
     saveNow();
@@ -2519,14 +2520,36 @@ window.BF = window.BF || {};
   }
 
   // ---- the home screen: the city picture, a card per plot, "Walk in the city"
-  var homePics = {}, homeQueue = [], homeTimer = 0, cityKey = '';
+  var homePics = {}, homeQueue = [], homeTimer = 0, mapTimer = 0;
+  // version 15: the maps, the selected one (state.city) and the one a set stands on
+  function mapNow() { return C && C.cityById && state ? C.cityById(state.city) || C.CITY : C && C.CITY || null; }
+  function selectMap(id, quiet) {
+    if (!C || !C.cityById || !C.cityById(id)) return;
+    var same = state.city === id; state.city = id;
+    if (screen !== 'home') return;
+    if (!same) { renderHome(true); el.plots.scrollTop = 0; saveSoon(); }
+    if (!quiet) snd('click');
+  }
+  function renderMapRow() {
+    if (!el.mapRow) return;
+    var maps = C && C.CITIES || [], now = mapNow(), had = document.activeElement && el.mapRow.contains(document.activeElement) ? document.activeElement.dataset.map : null;
+    el.mapRow.hidden = maps.length < 2; el.mapRow.innerHTML = '';
+    maps.forEach(function (m) {
+      var b = mk('button', 'mapbtn'); b.type = 'button'; b.dataset.map = m.id; b.setAttribute('aria-pressed', String(m === now));
+      if (has(R, 'mapIcon')) b.innerHTML = R.mapIcon(m.id);
+      b.appendChild(mk('span', null, D(m, 'name')));
+      b.addEventListener('click', function () { soundUnlock(); selectMap(m.id); });
+      el.mapRow.appendChild(b); if (had === m.id) b.focus();
+    });
+  }
   function plotsList() {
-    var CI = C && C.CITY && Array.isArray(C.CITY.plots) ? C.CITY.plots : null;
+    var m = mapNow(), CI = m && Array.isArray(m.plots) ? m.plots.filter(function (p) { return !p.plain; }) : null;
     if (CI) return CI;
     return buildings().map(function (b, i) { return { id: 'plot' + (i + 1), set: b.id, name: b.name }; });   // before the city exists: one plot per set
   }
-  function renderHome() {
+  function renderHome(later) {
     if (!state) return;
+    renderMapRow();
     var list = el.plots; list.innerHTML = '';
     var seen = {};
     plotsList().forEach(function (pl) {
@@ -2564,7 +2587,9 @@ window.BF = window.BF || {};
       list.appendChild(card);
       if (!homePics[b.id] && homeQueue.indexOf(b.id) < 0) homeQueue.push(b.id);
     });
-    drawCity();
+    // another map: the cards and the pressed button show at once, its picture (which has to be built) a moment later
+    clearTimeout(mapTimer); mapTimer = 0;
+    if (later) { el.cityPic.classList.add('changing'); mapTimer = setTimeout(drawCity, 40); } else drawCity();
     if (homeQueue.length && !homeTimer) homeTimer = setTimeout(homePicTick, 60);
     if (!clockTimer) clockTimer = setInterval(clockTick, 5000);
   }
@@ -2574,7 +2599,7 @@ window.BF = window.BF || {};
   function clockTick() {
     if (screen !== 'home' || document.hidden) return;
     var m = new Date().getMinutes(); if (m === clockMin) return;
-    if (has(R, 'clockShown') && R.clockShown(state)) drawCity(); else clockMin = m;
+    if (has(R, 'clockShown') && R.clockShown(state, mapNow())) drawCity(); else clockMin = m;
   }
   // the box picture of a set: the finished model, as on the lid of a real box
   function homePicTick() {
@@ -2598,7 +2623,8 @@ window.BF = window.BF || {};
     clockMin = new Date().getMinutes();
     var w = Math.max(50, box.clientWidth), h = Math.max(50, box.clientHeight), k = Math.min(2, window.devicePixelRatio || 1);
     var W = Math.round(w * k), H = Math.round(h * k), src = null;
-    if (has(R, 'cityPicture')) { try { src = R.cityPicture(state, W, H); } catch (e) { src = null; if (window.console) console.warn('Bricks World: cityPicture failed', e); } }
+    if (has(R, 'cityPicture')) { try { src = R.cityPicture(state, W, H, mapNow()); } catch (e) { src = null; if (window.console) console.warn('Bricks World: cityPicture failed', e); } }
+    box.classList.remove('changing');
     if (cv.width !== W) cv.width = W; if (cv.height !== H) cv.height = H;
     var x = cv.getContext('2d'); if (!x) return;
     x.clearRect(0, 0, W, H);
@@ -2611,7 +2637,7 @@ window.BF = window.BF || {};
   }
   // until the real city picture exists: the plots as a plan, each set's bricks seen from above
   function drawCityFallback(x, W, H) {
-    var CI = C && C.CITY && C.CITY.size ? C.CITY : null;
+    var CI = mapNow(); if (CI && !CI.size) CI = null;
     x.fillStyle = '#9ccc7d'; x.fillRect(0, 0, W, H);
     if (!CI) return;
     var k = Math.min(W / CI.size.w, H / CI.size.d) * 0.96, ox = (W - CI.size.w * k) / 2, oz = (H - CI.size.d * k) / 2;
@@ -2636,8 +2662,11 @@ window.BF = window.BF || {};
     saveNow();
     // "Walk inside" starts at this set's plot (the plot's id; the set's id when there is no city yet)
     var at = undefined;
-    if (walkFrom === 'build' && curId) { at = curId; plotsList().forEach(function (pl) { if (pl.set === curId && pl.id && C && C.CITY) at = pl.id; }); }
-    var opts = { container: el.walkView, state: state, save: saveNow, onExit: exitWalk };
+    // (version 15: on the map that set stands on; "Walk in the city" walks the selected map. auto: the page was reloaded during a walk)
+    if (walkFrom === 'build' && curId) at = curId;
+    var opts = { container: el.walkView, state: state, save: saveNow, onExit: exitWalk, city: state.city, resume: !!auto };
+    // after a journey "Back" leads to the home screen, on the map where the player is now
+    opts.onTravel = function () { walkFrom = 'home'; };
     if (at) opts.at = at;
     // for a walk that does not know the city yet: this set's own plate
     var wid = (walkFrom === 'build' && curId) || state.current || 'gatehouse'; opts.pieces = subOf(state, wid).pieces.slice(); opts.building = buildingById(wid);
@@ -2696,7 +2725,7 @@ window.BF = window.BF || {};
 
   // ================================================================ init
   function grab() {
-    ['build', 'walkView', 'home', 'plots', 'cityPic', 'cityCanvas', 'cityWalkBtn', 'homeHow', 'homeSound', 'cityBtn', 'setName',
+    ['build', 'walkView', 'home', 'plots', 'cityPic', 'cityCanvas', 'mapRow', 'cityWalkBtn', 'homeHow', 'homeSound', 'cityBtn', 'setName',
       'progBricks', 'progBar', 'walkBtn', 'soundBtn', 'photoBtn', 'menuBtn', 'menu', 'mHow', 'mReset', 'mResetT', 'mResetS', 'mSave', 'mLoad', 'mCopy', 'mPaste', 'mUndoLoad', 'gfxAuto', 'gfxLow', 'gfxHigh',
       'guide', 'page', 'chStrip', 'rows', 'pagePrev', 'pageNext', 'pageNo', 'chBtn', 'chPop', 'chList',
       'finish', 'finTitle', 'finPic', 'finPct', 'finBar', 'finList', 'finWalk', 'helpFind',

@@ -3147,6 +3147,26 @@ window.BF = window.BF || {};
     for (var z = gof.z || 8; z < d; z += 8) pts.push(0, y, z, w, y, z);
     var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x2f7f3f })));
+    /* version 18: the studs of the base plate, one per place, so a brick's place can be counted on the green too (the owner: the green of the
+       booklet had no place marks). Flat colours as the slab has: a darker body and a lighter top; on a large plate only the tops. Not on the path. */
+    try {
+      var prS = null; if (b) { try { prS = pathRect(b, { w: w, d: d }); } catch (e) { prS = null; } }
+      var spots = [], sx, sz;
+      for (sx = 0; sx < w; sx++) for (sz = 0; sz < d; sz++) {
+        if (prS && prS.w > 0 && prS.d > 0 && sx + 0.5 > prS.x0 && sx + 0.5 < prS.x0 + prS.w && sz + 0.5 > prS.z0 && sz + 0.5 < prS.z0 + prS.d) continue;
+        spots.push(sx + 0.5, sz + 0.5);
+      }
+      var nS = spots.length / 2, mS = new THREE.Matrix4(), big = nS > 1600;
+      var tops = new THREE.InstancedMesh(studCapGeometry(), new THREE.MeshBasicMaterial({ color: 0xbdf0c4 }), nS);
+      var body = big ? null : new THREE.InstancedMesh(studLowGeometry(), new THREE.MeshBasicMaterial({ color: 0x2c8743 }), nS);
+      for (var qi = 0; qi < nS; qi++) {
+        mS.makeScale(STUD_R, STUD_H, STUD_R); mS.setPosition(spots[qi * 2], 0.03, spots[qi * 2 + 1]); tops.setMatrixAt(qi, mS);
+        if (body) { mS.setPosition(spots[qi * 2], 0.02, spots[qi * 2 + 1]); body.setMatrixAt(qi, mS); }
+      }
+      tops.frustumCulled = false; tops.instanceMatrix.needsUpdate = true; tops.renderOrder = 1;
+      if (body) { body.frustumCulled = false; body.instanceMatrix.needsUpdate = true; g.add(body); }
+      g.add(tops);
+    } catch (e) {}
     if (b) { try { var pr = pathRect(b, { w: w, d: d }); if (pr.w > 0 && pr.d > 0) { var pm = new THREE.Mesh(new THREE.BoxGeometry(pr.w, 0.06, pr.d), new THREE.MeshBasicMaterial({ color: 0xe6d3a3 })); pm.position.set(pr.x0 + pr.w / 2, 0.03, pr.z0 + pr.d / 2); g.add(pm); } } catch (e) {} }
     // the start of the path that leaves the plate at the front (the same path lies on the grass in the build view): it tells front from back
     if (b) { try {

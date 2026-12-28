@@ -3261,7 +3261,38 @@ var BF = (typeof window !== 'undefined') ? (window.BF = window.BF || {}) : {};
         res[e] = { placed: pi, same: same }; usedPlaced[pi] = 1; break;
       }
     }
+    /* version 18: a piece that stands alone on the base plate (a traffic cone beside the car) touches nothing the player could count from, and
+       the rest of the set may sit a few studs off the middle, so its exact stud cannot be known. Such a booklet piece is also matched by a
+       placed piece of the same shape and height within LOOSE studs of its place (shifted or not), the nearest first, the same colour first. */
+    var lone = lonePieces(building), LOOSE = 3;
+    if (lone.length) for (pass = 0; pass < 2; pass++) for (var li = 0; li < lone.length; li++) {
+      e = lone[li]; if (res[e]) continue;
+      var want = exp[e], sk = shapeKey(want), bestI = -1, bestD = 1e9;
+      for (var pj = 0; pj < (pieces ? pieces.length : 0); pj++) {
+        var q = pieces[pj]; if (usedPlaced[pj] || !validPiece(q) || shapeKey(q) !== sk) continue;
+        if (pass === 0 && (q.c | 0) !== want.c) continue;
+        var d1 = Math.max(Math.abs(q.x - want.x), Math.abs(q.z - want.z)), d2 = Math.max(Math.abs(q.x - want.x - d[0]), Math.abs(q.z - want.z - d[1])), dd = Math.min(d1, d2);
+        if (dd <= LOOSE && dd < bestD) { bestD = dd; bestI = pj; }
+      }
+      if (bestI >= 0) { res[e] = { placed: bestI, same: (pieces[bestI].c | 0) === want.c }; usedPlaced[bestI] = 1; }
+    }
     return { res: res, used: usedPlaced, shift: d };
+  }
+  // booklet pieces that stand on the base plate and touch no other booklet piece (not even at a corner), per building, found once
+  function lonePieces(building) {
+    if (building._lone) return building._lone;
+    var exp = building.pieces, out = [];
+    for (var i = 0; i < exp.length; i++) {
+      var a = exp[i]; if (a.y !== 0) continue;
+      var alone = true;
+      for (var j = 0; j < exp.length && alone; j++) {
+        if (j === i) continue; var c = exp[j];
+        if (c.x < a.x + a.sx + 1 && c.x + c.sx > a.x - 1 && c.z < a.z + a.sz + 1 && c.z + c.sz > a.z - 1 && c.y < a.y + a.sy + 1 && c.y + c.sy > a.y - 1) alone = false;
+      }
+      if (alone) out.push(i);
+    }
+    try { Object.defineProperty(building, '_lone', { value: out, enumerable: false }); } catch (er) { building._lone = out; }
+    return out;
   }
   function stepStatus(building, stepIndex, pieces) {
     var steps = stepList(building), st = steps[stepIndex | 0];
